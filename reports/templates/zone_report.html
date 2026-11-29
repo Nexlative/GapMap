@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 18mm; }
+  body { font-family: "DejaVu Sans", sans-serif; font-size: 11pt; color: #222; }
+  h1 { color: #1F5C8B; font-size: 18pt; margin-bottom: 2mm; }
+  .kpi { display: inline-block; width: 30%; padding: 3mm; margin-right: 2%; background: #E8F1F8; border-radius: 2mm; }
+  .kpi b { display: block; font-size: 15pt; color: #1F5C8B; }
+  table { width: 100%; border-collapse: collapse; margin-top: 4mm; }
+  th, td { border-bottom: 1px solid #ccd; padding: 2mm; text-align: left; }
+  .foot { margin-top: 8mm; font-size: 8.5pt; color: #666; }
+</style></head>
+<body>
+  <h1>{{ project }} – Why this zone?</h1>
+  <p>Hexagon <b>{{ zone.h3 }}</b></p>
+  <div class="kpi">Predicted download<b>{{ "%.1f"|format((zone.pred_download_kbps or 0) / 1000) }} Mb/s</b></div>
+  <div class="kpi">Status<b>{{ zone.status }}</b></div>
+  <div class="kpi">Priority score<b>{{ zone.priority if zone.priority is defined else "–" }}</b></div>
+
+  <h2>Main reasons (SHAP)</h2>
+  {% if reasons %}
+  <table>
+    <tr><th>Factor</th><th>Value</th><th>Effect on speed</th></tr>
+    {% for r in reasons %}
+    <tr><td>{{ r.label }}</td><td>{{ "%.2f"|format(r.value) }}</td><td>{{ "%+.3f"|format(r.shap) }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>Explanations will appear here once the model is trained.</p>
+  {% endif %}
+
+  <p class="foot">Threshold: 10 Mb/s (ITU / UN Tech Envoy 2030 target). Data: Speedtest® by Ookla® Open Data
+  (CC BY-NC-SA 4.0), OpenCelliD (CC BY-SA 4.0), WorldPop, OpenStreetMap contributors, Copernicus DEM.
+  Model output – a planning aid, not a coverage guarantee.</p>
+</body></html>

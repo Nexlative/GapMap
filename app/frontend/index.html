@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>GapMap Türkiye</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/h3-js@4/dist/h3-js.umd.js"></script>
+  <script src="https://unpkg.com/deck.gl@9/dist.min.js"></script>
+  <style>
+    html, body, #map { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    #panel { position: absolute; top: 12px; right: 12px; width: 300px; background: #fff;
+             border-radius: 8px; padding: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.2); font-size: 14px; }
+    #panel h3 { margin: 0 0 8px; color: #1F5C8B; }
+    .legend span { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: middle; }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <h3>GapMap Türkiye</h3>
+  <div class="legend">
+    <div><span style="background:#d64545"></span>Underserved (&lt; 10 Mb/s)</div>
+    <div><span style="background:#2ba36b"></span>Served</div>
+    <div><span style="background:#bbbbbb"></span>Unmeasured (predicted)</div>
+  </div>
+  <hr />
+  <div id="info">Click a hexagon to see why it was chosen.</div>
+</div>
+<script>
+const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8000";
+const COLORS = { underserved: [214, 69, 69, 170], served: [43, 163, 107, 120], unmeasured: [187, 187, 187, 120] };
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://demotiles.maplibre.org/style.json",
+  center: [35.2, 39.0], zoom: 5
+});
+
+const overlay = new deck.MapboxOverlay({ layers: [] });
+map.addControl(overlay);
+
+function showZone(d) {
+  const el = document.getElementById("info");
+  el.innerHTML = `<b>Hex</b> ${d.h3}<br>
+    <b>Predicted download</b> ${(d.pred_download_kbps / 1000).toFixed(1)} Mb/s<br>
+    <b>Status</b> ${d.status}<br>
+    <a href="${API}/api/zones/${d.h3}/report.pdf" target="_blank">Open PDF report</a>`;
+}
+
+fetch(`${API}/api/hexes`)
+  .then(r => r.ok ? r.json() : Promise.reject(r.statusText))
+  .then(data => overlay.setProps({ layers: [
+    new deck.H3HexagonLayer({
+      id: "hexes", data, pickable: true, extruded: false,
+      getHexagon: d => d.h3,
+      getFillColor: d => COLORS[d.status] || COLORS.unmeasured,
+      getLineColor: [255, 255, 255, 60], lineWidthMinPixels: 0.3,
+      onClick: ({ object }) => object && showZone(object)
+    })
+  ]}))
+  .catch(e => document.getElementById("info").textContent = "API not ready: " + e);
+</script>
+</body>
+</html>
