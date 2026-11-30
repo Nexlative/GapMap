@@ -122,6 +122,13 @@ uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8
 > WeasyPrint (PDF reports) needs the Pango library. On Windows, follow the
 > [WeasyPrint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html).
 
+## Documentation
+| Document | What it covers |
+|---|---|
+| [Literature, data & technology review (PDF)](docs/deliverables/GapMap_Turkiye_Literature_Data_Technology.pdf) | Part 1: literature review (21 studies, synthesis table) · Part 2: data research with BTK / TÜİK analysis · Part 3: technology comparison and choices ([Word version](docs/deliverables/GapMap_Turkiye_Literature_Data_Technology.docx)) |
+| [Project proposal](docs/deliverables/SIC20_AI_Capstone_Idea_Proposal.docx) | One-page idea proposal |
+| [Proposal presentation](docs/deliverables/SIC20_GapMap_Presentation.pptx) | Slides used to present the idea |
+
 ## Data sources
 | Dataset | Use | Licence |
 |---|---|---|
