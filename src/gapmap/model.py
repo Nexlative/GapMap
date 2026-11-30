@@ -32,3 +32,33 @@ def fit(X: pd.DataFrame, y: pd.Series, params: dict, sample_weight=None) -> lgb.
     m = lgb.LGBMRegressor(**params, verbose=-1)
     m.fit(X, y, sample_weight=sample_weight)
     return m
+
+
+def oof_predictions(X: pd.DataFrame, y: pd.Series, groups, params: dict, n_splits: int = 5,
+                    sample_weight=None) -> np.ndarray:
+    """Out-of-fold predictions: every row is predicted by a model that never saw its block."""
+    oof = np.full(len(y), np.nan)
+    for tr, te in GroupKFold(n_splits=n_splits).split(X, y, groups):
+        m = lgb.LGBMRegressor(**params, verbose=-1)
+        sw = None if sample_weight is None else np.asarray(sample_weight)[tr]
+        m.fit(X.iloc[tr], y.iloc[tr], sample_weight=sw)
+        oof[te] = m.predict(X.iloc[te])
+    return oof
+
+
+def speed_metrics(y_log: np.ndarray, p_log: np.ndarray, threshold_kbps: float = 10_000) -> dict:
+    """Metrics on log1p(kbps) targets, plus Mb/s errors and the < threshold classification."""
+    y_log, p_log = np.asarray(y_log), np.asarray(p_log)
+    y, p = np.expm1(y_log), np.expm1(p_log)
+    slow, pred_slow = y < threshold_kbps, p < threshold_kbps
+    tp = int((slow & pred_slow).sum())
+    return {
+        "n": len(y),
+        "r2_log": r2_score(y_log, p_log),
+        "mae_log": mean_absolute_error(y_log, p_log),
+        "median_abs_err_mbps": float(np.median(np.abs(y - p)) / 1000),
+        "median_ratio_err": float(np.median(np.exp(np.abs(y_log - p_log)))),   # 1.5 = typical 50% off
+        "slow_actual": int(slow.sum()),
+        "slow_recall": tp / slow.sum() if slow.sum() else float("nan"),
+        "slow_precision": tp / pred_slow.sum() if pred_slow.sum() else float("nan"),
+    }

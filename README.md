@@ -116,7 +116,10 @@ python scripts/build_population.py                     # -> population_r7.parque
 # 5) model table: one row per hex with features + fixed/mobile speed targets
 python scripts/build_features.py                       # -> data/processed/features_r7.parquet
 
-# 6) run the app (after the training notebook writes data/processed/predictions.parquet)
+# 6) first model: spatial CV report + predictions for every hex
+python scripts/train_model.py                          # -> predictions.parquet, cv_report.csv, models/
+
+# 7) run the app (after the training notebook writes data/processed/predictions.parquet)
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
 ```
 > WeasyPrint (PDF reports) needs the Pango library. On Windows, follow the

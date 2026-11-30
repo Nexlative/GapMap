@@ -42,7 +42,19 @@ features:
   site_count_radius_km: 5
 
 model:
-  target: log_download      # regression on log1p(download kbps)
+  target: fixed             # fixed | mobile – which Ookla speed to predict (log1p of download kbps)
+  min_tests_train: 5        # train only on hexes with at least this many tests
+  features:                 # columns of features_r7.parquet used by the model
+    - population
+    - log_population
+    - pop_density_km2
+    - population_k1
+    - dist_any_km
+    - dist_lte_km
+    - dist_turkcell_km
+    - dist_vodafone_km
+    - dist_turk_telekom_km
+    - sites_5km
   n_splits: 5
   random_state: 42
   lgbm_params:
