@@ -15,9 +15,19 @@ COLUMNS = ["radio", "mcc", "net", "area", "cell", "unit", "lon", "lat", "range",
 def download_url(token: str, mcc: int = 286) -> str:
     return f"https://opencellid.org/ocid/downloads?token={token}&type=mcc&file={mcc}.csv.gz"
 
+def _has_header(path) -> bool:
+    import gzip
+
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as f:
+        return f.readline().lower().startswith("radio")
+
 
 def read_cells(path, mcc: int = 286, operators: dict | None = None, radios=None) -> pd.DataFrame:
-    df = pd.read_csv(path, header=None, names=COLUMNS)
+    """Read an OpenCelliD CSV (with or without a header row) and filter it."""
+    df = pd.read_csv(path, header=0 if _has_header(path) else None, names=COLUMNS, low_memory=False)
+    for col in ["mcc", "net", "area", "cell", "range", "samples"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df[df["mcc"] == mcc]
     if radios:
         df = df[df["radio"].isin(radios)]

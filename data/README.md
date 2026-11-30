@@ -27,8 +27,9 @@ Create a free account at <https://opencellid.org>, copy the API token into `.env
 (`OPENCELLID_TOKEN=...`). The script downloads `286.csv.gz` (Turkey).
 
 ## 4. WorldPop population
-<https://www.worldpop.org> → Population Counts → Turkey → 100 m GeoTIFF (latest year).
-Save to `raw/worldpop/`.
+<https://hub.worldpop.org/geodata/listing?id=135> (Population Counts, individual countries
+2015–2030, 100 m, constrained, R2025A) → **Turkiye** → 2025 GeoTIFF. Save it in `raw/worldpop/`,
+then run `python scripts/build_population.py`. Licence CC BY 4.0.
 
 ## 5. OpenStreetMap
 <https://download.geofabrik.de/europe/turkey-latest.osm.pbf> → save to `raw/osm/`.

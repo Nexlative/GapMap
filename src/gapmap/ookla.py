@@ -70,3 +70,23 @@ def aggregate_to_h3(df: pd.DataFrame, resolution: int, valid_cells=None) -> pd.D
     agg["log_download"] = np.log1p(agg["download_kbps"])
     return agg[["h3", "download_kbps", "upload_kbps", "latency_ms", "log_download",
                 "tests", "devices", "n_tiles"]]
+
+def combine_periods(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """Merge several per-hex tables (e.g. four quarters) into one.
+
+    Speeds and latency are re-weighted by the number of tests, so the result equals the
+    test-weighted mean over all periods. `n_periods` counts in how many periods a hex had tests.
+    """
+    d = pd.concat(frames, ignore_index=True)
+    w = d["tests"].astype(float)
+    agg = pd.DataFrame({
+        "h3": d["h3"], "w": w,
+        "wd": d["download_kbps"] * w, "wu": d["upload_kbps"] * w, "wl": d["latency_ms"] * w,
+        "tests": d["tests"], "devices": d["devices"], "n_tiles": d["n_tiles"], "n_periods": 1,
+    }).groupby("h3", as_index=False).sum()
+    agg["download_kbps"] = agg["wd"] / agg["w"]
+    agg["upload_kbps"] = agg["wu"] / agg["w"]
+    agg["latency_ms"] = agg["wl"] / agg["w"]
+    agg["log_download"] = np.log1p(agg["download_kbps"])
+    return agg[["h3", "download_kbps", "upload_kbps", "latency_ms", "log_download",
+                "tests", "devices", "n_tiles", "n_periods"]]
