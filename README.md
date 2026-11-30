@@ -42,7 +42,7 @@ flowchart LR
 
 | Step | What | Where in code |
 |---|---|---|
-| 1. Grid | Turkey → H3 hexagons (res 7 ≈ 143k cells for prediction, res 6 ≈ 20k cells for siting) | `src/gapmap/grid.py` |
+| 1. Grid | Turkey → H3 hexagons (res 7 = 139,846 cells for prediction, res 6 = 19,992 cells for siting; geoBoundaries outline) | `src/gapmap/grid.py` |
 | 2. Speed data | Ookla tiles → test-weighted mean speed per hex | `src/gapmap/ookla.py` |
 | 3. Labels | `underserved` (< 10 Mb/s), `served`, or `unmeasured` (too few tests) | `src/gapmap/labels.py` |
 | 4. Features | Distance to nearest site (any / 4G / 5G / per operator), sites within 5 km, population, terrain, roads | `src/gapmap/features.py` |
@@ -71,8 +71,8 @@ flowchart LR
 
 ## Quick start
 ```bash
-git clone https://github.com/edasaruhan/SIC_AI_20_Capstone_Group_1.git
-cd SIC_AI_20_Capstone_Group_1
+git clone https://github.com/Nexlative/GapMap.git
+cd GapMap
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pip install -e .                                       # makes `import gapmap` work
@@ -81,13 +81,17 @@ pytest                                                 # all tests should pass
 # 1) put the Turkey outline at data/external/turkey_adm0.geojson (see data/README.md)
 python scripts/build_grid.py                           # -> data/interim/grid_r7.parquet, grid_r6.parquet
 
-# 2) speed data (reads the global file remotely, keeps Turkey only)
-python scripts/download_ookla.py --type fixed --year 2025 --quarter 4
+# 2) speed data (reads the global file remotely, keeps Turkey only) – one run per quarter, then combine
+python scripts/download_ookla.py --type fixed --year 2025 --quarter 4   # repeat for quarters 1-3
+python scripts/combine_ookla.py --type fixed --year 2025                # -> ookla_fixed_2025_r7.parquet
 
 # 3) cell sites (free token from opencellid.org; copy .env.example to .env)
 python scripts/download_opencellid.py
 
-# 4) run the app (after the training notebook writes data/processed/predictions.parquet)
+# 4) population (put the WorldPop GeoTIFF in data/raw/worldpop/, see data/README.md)
+python scripts/build_population.py                     # -> population_r7.parquet
+
+# 5) run the app (after the training notebook writes data/processed/predictions.parquet)
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
 ```
 > WeasyPrint (PDF reports) needs the Pango library. On Windows, follow the
@@ -109,8 +113,12 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 ## Roadmap
 - [x] Proposal, presentation, literature / data / technology review (`docs/deliverables/`)
 - [x] Repository skeleton, config, H3 grid, Ookla and OpenCelliD loaders, siting algorithm, tests
-- [ ] Download data and run EDA (`notebooks/01_eda.ipynb`)
-- [ ] Population, terrain and road features
+- [x] H3 grid of Turkey built (139,846 hexes at res 7)
+- [x] Ookla fixed 2025 (4 quarters combined), OpenCelliD (MCC 286) and WorldPop population on the grid
+- [x] First EDA: 87.5% of the population lives in hexes with reliable speed data; ~10.6 M people (12.4%) in hexes with no or few tests
+- [ ] Ookla mobile 2025
+- [ ] Terrain (Copernicus DEM) and road (OSM) features
+- [ ] EDA notebook with charts and maps (`notebooks/01_eda.ipynb`)
 - [ ] Train LightGBM with spatial CV, compare with XGBoost / Random Forest baselines
 - [ ] SHAP reasons and priority score
 - [ ] Site recommendations and validation against BTK / TÜİK figures
