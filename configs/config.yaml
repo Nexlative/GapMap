@@ -12,6 +12,7 @@ paths:
   processed: data/processed
   external: data/external
   boundary: data/external/turkey_adm0.geojson   # country outline (see data/README.md)
+  provinces: data/external/turkey_adm1.geojson  # 81 province outlines (see data/README.md)
 
 grid:
   analysis_resolution: 7    # ~5.6 km² per hex in Turkey, 139,846 cells (prediction unit)
@@ -41,6 +42,12 @@ labels:
 features:
   site_count_radius_km: 5
 
+context:
+  places:                   # distance-to-place features: name -> minimum people in a res-7 hex
+    town: 2000
+    city: 20000
+  btk_province_csv: data/reference/btk_province_2025.csv
+
 model:
   target: fixed             # fixed | mobile – which Ookla speed to predict (log1p of download kbps)
   min_tests_train: 5        # train only on hexes with at least this many tests
@@ -54,7 +61,12 @@ model:
     - dist_turkcell_km
     - dist_vodafone_km
     - dist_turk_telekom_km
-    - sites_5km  
+    - sites_5km
+    - dist_town_km
+    - dist_city_km
+    - prov_fixed_bb_per100
+    - prov_fiber_share
+    - prov_mobile_bb_per100
   n_splits: 5
   random_state: 42
   lgbm_params:
