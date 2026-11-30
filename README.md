@@ -4,6 +4,11 @@
 *SIC 20 AI Capstone · Group 1 · Samsung Innovation Campus*
 *Team: Yağız Sedat Metin, Burak Evren*
 
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+![SDG 9](https://img.shields.io/badge/UN%20SDG-9.c-FD6925)
+![Status](https://img.shields.io/badge/status-in%20development-orange)
+
 ![Turkey on an H3 hexagon grid](docs/img/turkey_hex.png)
 
 GapMap Türkiye splits Turkey into hexagons, predicts the broadband speed of every
@@ -20,6 +25,23 @@ a hexagon whose speed is below 10 Mb/s is **underserved**.
 
 Official Turkish statistics (BTK, TÜİK) are published only per province or region. They cannot
 show *where inside a province* the gaps are. GapMap works at roughly 5–6 km² resolution.
+
+## Key findings so far
+First results from the 2025 data, before any modelling (fixed broadband, H3 resolution 7):
+
+| | Value |
+|---|---|
+| Hexagons covering Turkey | 139,846 |
+| Hexagons with at least one Ookla test (2025, 4 quarters) | 24,523 |
+| Hexagons with reliable data (≥ 5 tests) | 12,952 (9.3%) |
+| Population in hexagons with reliable data | 74.7 M (87.5%) |
+| Population in hexagons with **no or few tests** | **≈ 10.6 M (12.4%)** |
+| Population in reliable hexagons below 10 Mb/s | 506 k (0.7%) |
+| Hexagons with ≥ 1,000 people but **zero tests** in 2025 | **497** (≈ 791 k people) |
+
+Speed tests are concentrated in cities. The places where data is missing are mostly rural –
+exactly where the model has to predict. Population: WorldPop 2025 (total 85.3 M, 99.1% of the
+TÜİK 2025 figure). Speed: Speedtest® by Ookla® open data.
 
 ## How it works
 
@@ -126,14 +148,17 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [ ] Final report and demo
 
 ## Team
-| Name | Role |
-|---|---|
-| Yağız Sedat Metin | _to be assigned_ |
-| Burak Evren | _to be assigned_ |
+| Name | GitHub | Role |
+|---|---|---|
+| Yağız Sedat Metin | [@Nexlative](https://github.com/Nexlative) | _to be agreed_ |
+| Burak Evren | – | _to be agreed_ |
+
+Programme: Samsung Innovation Campus (SIC) 20 – AI Capstone, Group 1.
 
 ## Attribution
 Speedtest® by Ookla® Global Fixed and Mobile Network Performance Maps. Ookla trademarks used under
 license and reprinted with permission. Map data © OpenStreetMap contributors. Cell data © OpenCelliD.
 
 ## License
-_To be decided by the team._ The code licence does not change the licences of the datasets above.
+Code: [MIT](LICENSE). The code licence does not change the licences of the datasets above –
+in particular, Ookla data may only be used for non-commercial purposes (CC BY-NC-SA 4.0).
