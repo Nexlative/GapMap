@@ -18,3 +18,13 @@ def test_model_and_shap_on_synthetic_data():
     sv = shap_values(m, X)
     far = int(X["dist_lte_km"].idxmax())
     assert top_reasons(X.iloc[far], sv[far], k=1)[0]["feature"] == "dist_lte_km"
+
+
+def test_speed_metrics_perfect_and_slow_recall():
+    import numpy as np
+
+    from gapmap.model import speed_metrics
+
+    y = np.log1p(np.array([5000.0, 20000.0, 50000.0]))
+    m = speed_metrics(y, y, 10_000)
+    assert m["r2_log"] == 1.0 and m["slow_recall"] == 1.0 and m["median_abs_err_mbps"] == 0.0
