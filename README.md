@@ -113,7 +113,10 @@ python scripts/download_opencellid.py
 # 4) population (put the WorldPop GeoTIFF in data/raw/worldpop/, see data/README.md)
 python scripts/build_population.py                     # -> population_r7.parquet
 
-# 5) run the app (after the training notebook writes data/processed/predictions.parquet)
+# 5) model table: one row per hex with features + fixed/mobile speed targets
+python scripts/build_features.py                       # -> data/processed/features_r7.parquet
+
+# 6) run the app (after the training notebook writes data/processed/predictions.parquet)
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
 ```
 > WeasyPrint (PDF reports) needs the Pango library. On Windows, follow the
@@ -138,7 +141,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] H3 grid of Turkey built (139,846 hexes at res 7)
 - [x] Ookla fixed 2025 (4 quarters combined), OpenCelliD (MCC 286) and WorldPop population on the grid
 - [x] First EDA: 87.5% of the population lives in hexes with reliable speed data; ~10.6 M people (12.4%) in hexes with no or few tests
-- [ ] Ookla mobile 2025
+- [x] Ookla mobile 2025
+- [x] Feature table (population, neighbour population, distances to cell sites per radio/operator, sites within 5 km, fixed + mobile speed)
 - [ ] Terrain (Copernicus DEM) and road (OSM) features
 - [ ] EDA notebook with charts and maps (`notebooks/01_eda.ipynb`)
 - [ ] Train LightGBM with spatial CV, compare with XGBoost / Random Forest baselines
