@@ -14,8 +14,8 @@ paths:
   boundary: data/external/turkey_adm0.geojson   # country outline (see data/README.md)
 
 grid:
-  analysis_resolution: 7    # ~5.6 km² per hex in Turkey, 143,157 cells (prediction unit)
-  siting_resolution: 6      # ~39 km² per hex in Turkey, 20,435 cells (candidate sites)
+  analysis_resolution: 7    # ~5.6 km² per hex in Turkey, 139,846 cells (prediction unit)
+  siting_resolution: 6      # ~39 km² per hex in Turkey, 19,992 cells (candidate sites)
   cv_block_resolution: 4    # parent cell used as a spatial block in cross-validation
 
 ookla:

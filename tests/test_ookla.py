@@ -35,3 +35,4 @@ def test_combine_periods_is_test_weighted():
     assert out.loc["b", "n_periods"] == 1
 
 
+
