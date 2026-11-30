@@ -9,7 +9,8 @@ import argparse
 import pandas as pd
 
 from gapmap.build import build_feature_table
-from gapmap.config import load_config
+from gapmap.config import REPO_ROOT, load_config
+from gapmap.context import assign_province, distance_to_places, load_provinces, province_features
 
 
 def _read(path, required=True):
@@ -37,6 +38,19 @@ def main() -> None:
         mobile=_read(inter / f"ookla_mobile_{a.year}_r{res}.parquet", required=False),
         site_radius_km=cfg["features"]["site_count_radius_km"],
     )
+    # context features: distance to towns / cities and BTK province statistics
+    ctx = cfg["context"]
+    for name, min_pop in ctx["places"].items():
+        table[f"dist_{name}_km"] = distance_to_places(table, min_pop)
+    adm1 = cfg["paths"]["provinces"]
+    if adm1.exists():
+        names, geoms = load_provinces(adm1)
+        table["province"] = assign_province(table, names, geoms)
+        btk = pd.read_csv(REPO_ROOT / ctx["btk_province_csv"])
+        table = table.merge(province_features(table, btk), on="h3", how="left")
+    else:
+        print(f"Warning: {adm1.name} not found – province features skipped (see data/README.md)")
+
     out = cfg["paths"]["processed"] / f"features_r{res}.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)
     table.to_parquet(out, index=False)

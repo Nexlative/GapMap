@@ -15,6 +15,11 @@ Download Turkey ADM0 (country) GeoJSON from geoBoundaries:
 <https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM0/> → open the `gjDownloadURL` link,
 save as `data/external/turkey_adm0.geojson`. (ADM1 = provinces, useful for validation maps.)
 
+### Province outlines – `external/turkey_adm1.geojson`
+Same site, ADM1 level: <https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM1/> → open the
+`gjDownloadURL` link, save as `data/external/turkey_adm1.geojson`. Used to attach BTK province
+statistics (`data/reference/btk_province_2025.csv`) to every hex.
+
 ## 2. Ookla Speedtest tiles – `scripts/download_ookla.py`
 Quarterly Parquet files, fixed and mobile, zoom-16 tiles (~610 m).
 Fields: `quadkey, tile, tile_x, tile_y, avg_d_kbps, avg_u_kbps, avg_lat_ms, avg_lat_down_ms,
