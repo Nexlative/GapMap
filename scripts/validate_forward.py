@@ -10,7 +10,8 @@ Writes: data/processed/validation_forward_{year}.csv  (classifier metrics),
 Test set = inhabited hexes that were UNMEASURED in the training year (< min_tests tests) but
 have >= min_tests fixed tests in the later year. None of them were in the training data, so
 this is the model's real use case: predicting blind spots. Label = later-year test-weighted
-mean download < 10 Mb/s. The regression model's predicted speed (pred_download_kbps) is
+mean download < 10 Mb/s. The regression model's predicted speed (pred_download_kbps,
+calibrated for blind spots, see src/gapmap/forward.py; the raw output is scored too) is
 scored on the same hexes against log1p(later-year speed), next to two baselines: the training
 median, and the hex's own prior-year speed (prior_log_kbps, training median where missing).
 Caveats: speeds may rise between years (fibre roll-out), and hexes that gain tests are not a
@@ -23,7 +24,8 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 from gapmap.config import load_config, resolution_args
 from gapmap.model import bootstrap_r2, speed_metrics, training_label
 
-MODEL, BASE_MEDIAN, BASE_PRIOR = "model (regression)", "baseline: training median", "baseline: prior-year speed"
+MODEL, MODEL_RAW = "model (regression, calibrated)", "model (regression, raw)"
+BASE_MEDIAN, BASE_PRIOR = "baseline: training median", "baseline: prior-year speed"
 
 
 def evaluate(y: np.ndarray, score: np.ndarray) -> dict:
@@ -39,6 +41,8 @@ def regression_report(test: pd.DataFrame, train_median_log: float, thr: float,
     y = np.log1p(test["kbps_later"].to_numpy(float))
     preds = {
         MODEL: np.log1p(test["pred_download_kbps"].to_numpy(float)),
+        **({MODEL_RAW: np.log1p(test["pred_download_kbps_raw"].to_numpy(float))}
+           if "pred_download_kbps_raw" in test else {}),
         BASE_MEDIAN: np.full(len(test), train_median_log),
         BASE_PRIOR: test["prior_log_kbps"].fillna(train_median_log).to_numpy(float),
     }

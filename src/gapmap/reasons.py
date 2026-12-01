@@ -52,9 +52,11 @@ GROUPS = {
     "settlement_group": ["population", "log_population", "pop_density_km2", "population_k1", "road_km_k1"],
     "own_group": ["own_log_kbps", "own_tests"],
     "prior_group": ["prior_log_kbps", "prior_tests"],
+    "neighbour_group": ["nb2_log_kbps", "nb2_slow_share", "nb2_log_tests",
+                        "nb5_log_kbps", "nb5_slow_share", "nb5_log_tests"],
 }
 # measurement group -> its test-count column (see top_reasons)
-MEASUREMENT_GROUPS = {"own_group": "own_tests", "prior_group": "prior_tests"}
+MEASUREMENT_GROUPS = {"own_group": "own_tests", "prior_group": "prior_tests", "neighbour_group": "nb5_log_tests"}
 # Year labels in the measurement sentences; scripts/explain_zones.py sets them from config.yaml.
 YEARS = {"own": "2025", "prior": "2023–24"}
 
@@ -80,6 +82,18 @@ def _prior_sentence(row: pd.Series) -> str:
     return f"Earlier measurement ({YEARS['prior']}): mean {m[0]} from {m[1]}"
 
 
+def _neighbour_sentence(row: pd.Series) -> str:
+    # res-8 hexes: 2 rings ≈ 1.5 km, 5 rings ≈ 4 km around the hex
+    for k, dist in ((2, "1.5"), (5, "4")):
+        tests = row.get(f"nb{k}_log_tests", np.nan)
+        if tests is not None and np.isfinite(tests) and tests > 0:
+            n = int(round(np.expm1(tests)))
+            return (f"Measured hexes within ~{dist} km ({YEARS['own']}): mean "
+                    f"{np.expm1(row[f'nb{k}_log_kbps']) / 1000:.1f} Mb/s, "
+                    f"{100 * row[f'nb{k}_slow_share']:.0f}% of {n} tests below 10 Mb/s")
+    return f"No measured hex within ~4 km in {YEARS['own']}"
+
+
 def _settlement_sentence(row: pd.Series) -> str:
     parts = []
     if "population" in row:
@@ -93,7 +107,7 @@ def _settlement_sentence(row: pd.Series) -> str:
 
 
 GROUP_SENTENCES = {"settlement_group": _settlement_sentence, "own_group": _own_sentence,
-                   "prior_group": _prior_sentence}
+                   "prior_group": _prior_sentence, "neighbour_group": _neighbour_sentence}
 
 
 def format_value(feature: str, value: float) -> str:
