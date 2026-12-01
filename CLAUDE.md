@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (56 tests as of the measurement signals).
+- `pytest` must pass before every commit (59 tests as of the measurement signals).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -72,6 +72,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Forward validation | `download_ookla.py --year 2026 --quarter 1..3` → `combine_ookla.py --year 2026` → `python scripts/validate_forward.py` | `validation_forward_2026*.csv` (read by the web panel) |
 | Earlier years (once, for `prior_*` features, before build_features) | `download_ookla.py --year 2024 --quarter 1..4`, `--year 2023 --quarter 2..4` → `combine_ookla.py --year 2024` / `2023` | `ookla_fixed_{2023,2024}_r8.parquet` |
 | Signal ablation (optional) | `python scripts/compare_signals.py` (~5 min) | `signal_ablation.csv` |
+| Province check vs BTK / TÜİK | `python scripts/validate_provinces.py` (TÜİK part only if `data/reference/tuik_province_2025.csv` exists) | `validation_provinces.csv`, `validation_provinces_corr.csv` |
 | Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
@@ -279,7 +280,16 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   unchanged. Effect: 1.2% of demand removed, 47 of 50 zones unchanged, Diyarbakır OSB zone and
   two Samsun zones replaced. Dense mixed hexes (e.g. İstanbul Bağcılar, ~31 k people, 58%
   "industrial") are only partly discounted – people do live there.
-- External validation: province-level aggregates vs BTK / TÜİK.
+- **External validation vs BTK / TÜİK – done** (branch `feature/province-validation`,
+  `validate_provinces.py`, Spearman over 81 provinces). Independent: Ookla tests vs BTK
+  subscriptions 0.96; tests per subscription vs uptake 0.72 (Ookla oversamples high-uptake /
+  tourist provinces: Kars ~56 vs Muğla ~470 tests per 1,000 subs); Ookla speed vs fibre share 0.49;
+  WorldPop vs TÜİK 0.999, median ratio 1.006, 80/81 within ±10% (WorldPop high in earthquake
+  provinces Malatya 1.10, Hatay 1.09; low on coasts Yalova 0.94, Rize 0.95 – coast pixels dropped).
+  Circular (BTK rates are model features): risk share vs uptake −0.31, vs fibre −0.32; high-band
+  share vs uptake −0.11 (n.s.) with the own/prior model (OSM model: −0.22 / −0.34 / −0.05)
+  → "consistent, not confirmed". TÜİK table is from nufusu.com
+  (official portal not downloadable), sums exactly to 86,092,168.
 - Update `docs/deliverables/GapMap_Turkiye_Literature_Data_Technology.docx` Part 2 (still says the
   tile data could not be downloaded) with the real findings; final report and demo.
 - Possible tasks for Burak: web app and PDF report (independent of model work).
