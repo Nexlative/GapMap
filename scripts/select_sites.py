@@ -6,7 +6,7 @@ Writes: data/processed/sites.parquet and sites.csv
 
 Demand of a hex = population × risk, where risk = 1 for measured underserved hexes,
 0 for measured served hexes and P(slow) for unmeasured hexes. Demand is summed into
-siting-resolution cells (res 6, ~36 km²); a chosen zone covers its own cell + k rings.
+siting-resolution cells (res 6, ~39 km² in Turkey); a chosen zone covers its own cell + k rings.
 'Risk-weighted people' is a ranking score, not a count of people below 10 Mb/s.
 """
 import h3

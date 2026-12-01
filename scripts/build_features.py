@@ -1,7 +1,7 @@
 """Build the model table data/processed/features_r{res}.parquet.
 
 Usage:  python scripts/build_features.py [--year 2025] [--res 8]
-Needs:  grid_r7, population_r7, opencellid_tur and ookla_{fixed,mobile}_{year}_r7 parquet files
+Needs:  grid_r{res}, population_r{res}, opencellid_tur and ookla_{fixed,mobile}_{year}_r{res} parquet files
         in data/interim/ (a missing Ookla file is skipped with a warning).
 """
 import h3

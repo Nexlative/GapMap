@@ -1,7 +1,7 @@
 """Train the 'below 10 Mb/s?' classifier and update predictions for the map.
 
-Usage:  python scripts/train_classifier.py [--res 8]   (run scripts/train_model.py first, same --res)
-Reads:  data/processed/features_r7.parquet, data/processed/predictions.parquet
+Usage:  python scripts/train_classifier.py [--res N]   (run scripts/train_model.py first, same --res)
+Reads:  data/processed/features_r{res}.parquet, data/processed/predictions.parquet
 Writes: models/lgbm_{target}_slow.txt, data/processed/cv_report_classifier.csv,
         data/processed/predictions.parquet (adds p_underserved and risk_band, updates status/priority)
 

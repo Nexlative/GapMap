@@ -32,7 +32,9 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (26 tests as of the risk/SHAP/siting step).
+- `pytest` must pass before every commit (27 tests as of PR #16, risk/SHAP/siting).
+- Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
+  multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
 
 ## 4. Git workflow
@@ -93,15 +95,18 @@ WorldPop 2025 constrained 100 m R2025A (CC BY 4.0), BTK 2025 province table
 
 ## 7. Results so far (fixed broadband, Ookla 2025, all 4 quarters)
 Data facts:
-- WorldPop total on the grid 85.29 M = 99.1% of TÜİK 2025 (86,092,168).
+- WorldPop raster total 87.58 M. On the res-8 grid 86.86 M = 100.9% of TÜİK 2025 (86,092,168);
+  on the res-7 grid only 85.29 M (99.1%) because coarser hexes drop more coast/border pixels.
+  Not a bug – each pixel centre goes to exactly one hex.
 - OpenCelliD: 20,164 cells (Turkcell 7,891, Türk Telekom 7,001, Vodafone 5,272); 5G (NR) almost
   absent (5G launched in Turkey on 1 April 2026). Cell positions are estimates – use distances/densities,
   not "tower counts".
 - Mobile Ookla does **not** fill blind spots (covers less population than fixed).
-- Res 8: reliable fixed data (≥ 5 tests) for 80.1% of population; **no test of any kind: 301,540
-  inhabited hexes, 9.70 M people (11.2%)**.
-- Res 7 findings (README "Key findings"): 87.5% of population in reliable hexes; ≈ 10.6 M people
-  (12.4%) in hexes with no/few tests; 497 hexes with ≥ 1,000 people and zero tests.
+- Res 8 (README "Key findings"): reliable fixed data (≥ 5 tests) in 28,254 hexes = 80.0% of
+  population; 17.35 M (20.0%) in hexes with no/few tests; **no test of any kind: 301,540
+  inhabited hexes, 9.70 M people (11.2%)**; 629 hexes with ≥ 1,000 people and zero fixed tests
+  (≈ 1.05 M people); 424 k people in reliable hexes below 10 Mb/s.
+- Old res-7 numbers (87.5% reliable, 10.6 M no/few tests, 497 hexes) are superseded.
 
 Model comparison (spatial CV):
 
@@ -120,18 +125,28 @@ Model comparison (spatial CV):
 - Weak spot: sparsely populated (rural) hexes – exactly where the blind spots are.
 
 ## 8. Current state and next steps
-**In progress (branch `feature/risk-shap-siting`, not merged yet):**
-risk bands in `train_classifier.py`, `src/gapmap/reasons.py` + `scripts/explain_zones.py`
-(LightGBM pred_contrib TreeSHAP → top-3 plain-language reasons), `scripts/select_sites.py`
-(greedy coverage at res 6), `tests/test_reasons_sites.py`.
-`train_classifier.py` must drop old `p_underserved`/`risk_band` columns before merging new ones
-(fix already in the branch files). Next actions:
-1. `pytest` → `python scripts/train_classifier.py` → `explain_zones.py` → `select_sites.py`;
-   check the status table, risk bands, most frequent reasons, top-15 zones (provinces plausible?).
-2. User commits and opens the PR.
+**Done (PR #16, merged 1 Dec 2026):** risk bands, SHAP reasons, expansion zones.
+- Status (res 8): served 26,385 hexes / 69.09 M; underserved 1,578 / 0.42 M; unmeasured
+  341,106 / 17.27 M; uninhabited (< 1 person) 610,012 / 0.08 M. 291 hexes with ≥ 5 tests have
+  < 1 person and count as uninhabited.
+- Risk bands (unmeasured): high 34,111 hexes / 0.76 M people (mean P 0.84); medium 68,221 /
+  1.94 M (0.62); low 238,774 / 14.57 M (0.19).
+- Reasons: the four population features are merged into one "Settlement size: X people in the
+  hex, Y with its 6 neighbours" reason (summed SHAP). It is reason 1 for 99.6% of explained hexes
+  (SHAP baseline = mostly urban training hexes); reasons 2–3 carry the information
+  (dist_city_km, operator distances, province subscription rates). Do not call it "sparsely
+  populated": the neighbourhood is often not sparse, the hex itself is small.
+  Known oddity: short dist_city_km (e.g. 0.9 km) sometimes appears as a risk reason;
+  OpenCelliD gaps can give very large operator distances (e.g. 94 km).
+- 50 zones cover 16.7% of risk-weighted people. Provinces: Şanlıurfa 13, Ordu 6, Trabzon 5,
+  Hatay 4, Samsun 4, Diyarbakır 3, others 1–2. Plausible but not externally validated;
+  Antalya #2 is driven by 31 measured underserved hexes – worth a look.
+- Leftovers from the res-8 experiment: `cv_report_r8.csv`, `cv_report_classifier_r8.csv`,
+  `models/lgbm_fixed_r8.txt`, `models/lgbm_fixed_slow_r8.txt` are byte-identical to the main
+  outputs; `predictions_r8.parquet` differs (older, stale). Main outputs have no suffix now that
+  res 8 is the config resolution (`features_r8.parquet` is the main feature table, keep it).
 
-**Then (rough priority):**
-- README "Key findings" + config comments → res-8 numbers.
+**Next (rough priority):**
 - Web app (`app/`): statuses/legend for served/underserved/unmeasured/uninhabited, risk colour
   scale, reasons in the click panel, zone layer from `sites.parquet`. ~1 M hexes: send only
   inhabited hexes or aggregate to res 7/6 at low zoom.
