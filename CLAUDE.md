@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (38 tests as of the OSM land-use step).
+- `pytest` must pass before every commit (42 tests as of the OSM features step).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
@@ -64,6 +64,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Classifier | `python scripts/train_classifier.py` (after train_model) | updates `predictions.parquet` |
 | SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
 | OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
+| OSM infrastructure (after build_landuse) | `python scripts/build_osm_features.py` (~6 min, cached) | `osm_points_*.parquet`, `osm_features_r{res}.parquet` → re-run build_features |
+| Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -111,36 +113,48 @@ Data facts:
 
 Model comparison (spatial CV):
 
-| | Res 7 | Res 8 |
-|---|---|---|
-| Training hexes (≥ 5 tests) | 12,952 | 28,254 |
-| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 |
-| Regression R², lowest-density 25% | −0.004 | 0.074 |
-| Classifier ROC-AUC | 0.743 | 0.781 |
-| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) |
-| Classifier rural ROC-AUC | 0.592 | 0.603 |
+| | Res 7 | Res 8 | **Res 8 + OSM (current)** |
+|---|---|---|---|
+| Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 |
+| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | **0.319 / 0.422** |
+| Regression R², lowest-density 25% | −0.004 | 0.074 | **0.108** |
+| Classifier ROC-AUC | 0.743 | 0.781 | **0.798** |
+| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | **0.159** (0.057) |
+| Classifier rural ROC-AUC | 0.592 | 0.603 | **0.638** |
 
-- Most important features (res 8): `dist_city_km` (~31% gain), `population_k1`, province fibre share,
-  distances to operator cells.
+- OSM features (Dec 2026, `build_osm_features.py`, ablation `compare_features.py` →
+  `feature_ablation.csv`, same 5 spatial folds, paired): roads (`dist_major_road_km`,
+  `dist_minor_road_km`, `road_km_k1`) + `share_special` improved R² in 5/5 folds (+0.024…+0.031)
+  and the classifier most in rural hexes. `buildings_k1` raised regression R² further (0.338 with
+  all OSM) but is **excluded**: OSM building mapping varies 55× per person by province (Muş 34,
+  Kilis 1,866 per 1,000 people; post-2023-earthquake mapping) and 46% of unmeasured hexes have
+  none vs 5.5% of training hexes. `dist_telecom_km` excluded: only 57 exchanges in OSM.
+  (Ablation numbers differ slightly from train_classifier.py's – compare within one script only.)
+- Most important features (res 8 + OSM): `dist_city_km` (28% gain), `population_k1` (10%),
+  `road_km_k1` (8%), province fibre share, sites within 5 km, operator distances, main-road distance.
+- **Stability:** switching to the OSM model kept only 52% of the old high-risk band and 30/50
+  zones (Spearman of P(slow) 0.74), but the provinces stayed the same. Present zones/regions as
+  priorities, not single hexes as certain.
 - Noise test: training only on ≥ 20 tests did not improve R² → the limit is missing features, not label noise.
-- Weak spot: sparsely populated (rural) hexes – exactly where the blind spots are.
+- Weak spot: sparsely populated (rural) hexes – still weakest, though OSM roads helped most there.
 
 ## 8. Current state and next steps
 **Done (PR #16, merged 1 Dec 2026):** risk bands, SHAP reasons, expansion zones.
 - Status (res 8): served 26,385 hexes / 69.09 M; underserved 1,578 / 0.42 M; unmeasured
   341,106 / 17.27 M; uninhabited (< 1 person) 610,012 / 0.08 M. 291 hexes with ≥ 5 tests have
   < 1 person and count as uninhabited.
-- Risk bands (unmeasured): high 34,111 hexes / 0.76 M people (mean P 0.84); medium 68,221 /
-  1.94 M (0.62); low 238,774 / 14.57 M (0.19).
-- Reasons: the four population features are merged into one "Settlement size: X people in the
-  hex, Y with its 6 neighbours" reason (summed SHAP). It is reason 1 for 99.6% of explained hexes
+- Risk bands (unmeasured, OSM model): high 34,111 hexes / 0.66 M people (mean P 0.83); medium
+  68,221 / 1.83 M (0.59); low 238,774 / 14.78 M (0.18).
+- Reasons: the four population features **and `road_km_k1`** (corr 0.90 with population_k1) are
+  merged into one `settlement_group` reason: "Settlement size: X people in the hex, Y with its 6
+  neighbours; Z km of road nearby" (summed SHAP). It is reason 1 for 99.8% of explained hexes
   (SHAP baseline = mostly urban training hexes); reasons 2–3 carry the information
-  (dist_city_km, operator distances, province subscription rates). Do not call it "sparsely
-  populated": the neighbourhood is often not sparse, the hex itself is small.
+  (reason 2: dist_city_km 45%, dist_major_road_km 21%, province rates, operator distances).
+  Do not call it "sparsely populated": the neighbourhood is often not sparse, the hex itself is small.
   Known oddity: short dist_city_km (e.g. 0.9 km) sometimes appears as a risk reason;
   OpenCelliD gaps can give very large operator distances (e.g. 94 km).
-- 50 zones cover 16.6% of risk-weighted people (after the OSM land-use correction). Provinces:
-  Şanlıurfa 14, Ordu 6, Trabzon 5, Hatay 4, Samsun 4, Diyarbakır 2, Mardin 2, Antalya 2, others 1.
+- 50 zones cover 16.9% of risk-weighted people (OSM model + land-use correction). Provinces:
+  Şanlıurfa 16, Samsun 5, Ordu 5, Hatay 3, Trabzon 3, Antalya/Mersin/Rize/Mardin 2, others 1.
   Plausible but not externally validated;
   Antalya #2 is driven by 31 measured underserved hexes – worth a look.
 - Leftovers from the res-8 experiment: `cv_report_r8.csv`, `cv_report_classifier_r8.csv`,
@@ -166,7 +180,8 @@ Model comparison (spatial CV):
 
 **Next (rough priority):**
 - PDF "Why this zone?" report (`reports/templates/zone_report.html`, WeasyPrint/Pango on Windows).
-- More features for rural accuracy: terrain (Copernicus DEM), distance to main roads (OSM).
+- More features for rural accuracy: terrain (Copernicus DEM) is next; OSM roads are done
+  (branch `feature/osm-features`). Test every new feature with `compare_features.py`.
 - **Special land use (user's idea, done on branch `feature/osm-landuse`, 1 Dec 2026):**
   Geofabrik Turkey extract (625 MB, MD5-checked; the server is slow, ~0.2–0.5 MB/s, and reset the
   connection once – use `curl -C - --retry-all-errors`). `build_landuse.py` → 11,736 OSM areas

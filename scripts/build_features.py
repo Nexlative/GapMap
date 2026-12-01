@@ -2,7 +2,8 @@
 
 Usage:  python scripts/build_features.py [--year 2025] [--res 8]
 Needs:  grid_r{res}, population_r{res}, opencellid_tur and ookla_{fixed,mobile}_{year}_r{res} parquet files
-        in data/interim/ (a missing Ookla file is skipped with a warning).
+        in data/interim/ (a missing Ookla file is skipped with a warning); optional
+        osm_features_r{res}.parquet from scripts/build_osm_features.py.
 """
 import h3
 import pandas as pd
@@ -49,6 +50,10 @@ def main() -> None:
         table = table.merge(province_features(table, btk), on="h3", how="left")
     else:
         print(f"Warning: {adm1.name} not found – province features skipped (see data/README.md)")
+    # OSM roads / buildings / telecom / special land use (scripts/build_osm_features.py)
+    osm = _read(inter / f"osm_features_r{res}.parquet", required=False)
+    if osm is not None:
+        table = table.merge(osm, on="h3", how="left")
 
     out = cfg["paths"]["processed"] / f"features_r{res}.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)

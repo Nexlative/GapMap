@@ -44,6 +44,17 @@ def test_population_features_become_one_reason():
     c = pd.DataFrame({"population": [0.6], "pop_density_km2": [-0.1], "population_k1": [1.0],
                       "dist_city_km": [0.8], "dist_vodafone_km": [0.3], "bias": [-3.0]})
     r = top_reasons(X, c, k=3).iloc[0]
-    assert r.reason1_feature == "population_group" and np.isclose(r.reason1_shap, 1.5)
+    assert r.reason1_feature == "settlement_group" and np.isclose(r.reason1_shap, 1.5)
     assert r.reason1 == "Settlement size: 120 people in the hex, 354 with its 6 neighbours"
     assert [r.reason2_feature, r.reason3_feature] == ["dist_city_km", "dist_vodafone_km"]
+
+
+def test_road_length_joins_the_settlement_reason():
+    # Hand-made SHAP values, NOT model output: group = 0.9 (population_k1) + 1.1 (road_km_k1) = 2.0
+    X = pd.DataFrame({"population": [80.0], "population_k1": [300.0], "road_km_k1": [9.9], "dist_city_km": [40.0]})
+    c = pd.DataFrame({"population": [0.0], "population_k1": [0.9], "road_km_k1": [1.1], "dist_city_km": [0.5],
+                      "bias": [-3.0]})
+    r = top_reasons(X, c, k=2).iloc[0]
+    assert r.reason1_feature == "settlement_group" and np.isclose(r.reason1_shap, 2.0)
+    assert r.reason1 == "Settlement size: 80 people in the hex, 300 with its 6 neighbours; 9.9 km of road nearby"
+    assert r.reason2_feature == "dist_city_km"
