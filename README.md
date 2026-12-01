@@ -122,7 +122,7 @@ flowchart LR
 ## Repository structure
 ```
 ├── app/
-│   ├── backend/main.py        # FastAPI: /api/hexes, /api/hex/{h3}, /api/summary, /api/sites, /api/zones/{h3}/report.pdf
+│   ├── backend/main.py        # FastAPI: /api/hexes, /api/hex/{h3}, /api/summary, /api/sites, /report/zone/{rank}
 │   └── frontend/index.html    # MapLibre + deck.gl map: overview / selection / zones panel, res 5 → 8 by zoom
 ├── configs/config.yaml        # all parameters (resolutions, 10 Mb/s threshold, model, budget)
 ├── data/                      # NOT committed – see data/README.md
@@ -178,7 +178,9 @@ python scripts/validate_forward.py                     # -> validation_forward_2
 # 7) run the app
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
 ```
-> WeasyPrint (PDF reports) needs the Pango library. On Windows, follow the
+> Zone reports open at `http://127.0.0.1:8000/report/zone/1` (or "Open report" in the zone panel);
+> use the browser's **Print → Save as PDF**. Direct PDF rendering (`/report/zone/1.pdf`) is optional
+> and needs WeasyPrint with the Pango library – on Windows, follow the
 > [WeasyPrint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html).
 
 ## Documentation
@@ -221,7 +223,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] Web app: zoom-dependent hex map (status, risk bands), expansion zones, SHAP reasons in the click panel
 - [x] Web app redesign: overview KPIs and 2026 check, rich hex panel (reasons, comparison with all hexes,
       neighbourhood, 2026 measurement), zone list, province search, shareable links (`?hex=…`, `?zone=…`)
-- [ ] PDF "Why this zone?" report (WeasyPrint needs Pango on Windows)
+- [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
+      `/report/zone/<rank>.pdf` renders directly once WeasyPrint + Pango are installed)
 - [ ] Final report and demo
 
 ## Team
