@@ -281,8 +281,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   two Samsun zones replaced. Dense mixed hexes (e.g. İstanbul Bağcılar, ~31 k people, 58%
   "industrial") are only partly discounted – people do live there.
 - **External validation vs BTK / TÜİK – done** (branch `feature/province-validation`,
-  `validate_provinces.py`, Spearman over 81 provinces). Independent: Ookla tests vs BTK
-  subscriptions 0.96; tests per subscription vs uptake 0.72 (Ookla oversamples high-uptake /
+  `validate_provinces.py`, Spearman over 81 provinces). Independent: Ookla tests per person vs
+  BTK subscriptions per person 0.89 (raw counts 0.96, but that is mostly province size); tests per subscription vs uptake 0.72 (Ookla oversamples high-uptake /
   tourist provinces: Kars ~56 vs Muğla ~470 tests per 1,000 subs); Ookla speed vs fibre share 0.49;
   WorldPop vs TÜİK 0.999, median ratio 1.006, 80/81 within ±10% (WorldPop high in earthquake
   provinces Malatya 1.10, Hatay 1.09; low on coasts Yalova 0.94, Rize 0.95 – coast pixels dropped).

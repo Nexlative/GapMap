@@ -22,8 +22,10 @@ from .context import norm_name
 
 # (x, y, kind, what it checks)
 PAIRS = [
-    ("ookla_tests", "fixed_broadband", "independent",
-     "Ookla test volume follows the number of real subscriptions"),
+    # Per capita on both sides: raw counts (tests vs subscriptions) correlate mainly through
+    # province size (each has rho ~0.85-0.93 with population).
+    ("tests_per_100_people", "fixed_bb_per100", "independent",
+     "Ookla tests per person follow broadband uptake per person"),
     ("tests_per_1000_subs", "fixed_bb_per100", "independent",
      "Ookla oversamples provinces with high broadband uptake"),
     ("ookla_speed_mbps", "fiber_share", "independent",
@@ -91,7 +93,8 @@ def province_table(hexes: pd.DataFrame, btk: pd.DataFrame, tuik: pd.DataFrame | 
 
     g["fixed_bb_per100"] = 100 * g["fixed_broadband"] / g["population"]
     g["fiber_share"] = g["fiber"] / g["fixed_broadband"]
-    g["tests_per_1000_subs"] = 1000 * g["ookla_tests"] / g["fixed_broadband"]
+    g["tests_per_100_people"] = 100 * g["ookla_tests"] / g["population"]
+    g["tests_per_1000_subs"] =1000 * g["ookla_tests"] / g["fixed_broadband"]
     g["ookla_speed_mbps"] = g["kbps_x_tests"] / g["ookla_tests"].where(g["ookla_tests"] > 0) / 1000
     g["measured_share"] = g["measured_people"] / g["population"]
     g["slow_share_measured"] = g["slow_people"] / g["measured_people"].where(g["measured_people"] > 0)

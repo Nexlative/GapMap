@@ -26,6 +26,7 @@ def test_province_table_aggregates_and_matches_names():
     t = province_table(_hexes(), _btk()).set_index("province")
     ank, mer = t.loc["Ankara"], t.loc["İçel"]
     assert ank["population"] == 400 and ank["ookla_tests"] == 40
+    assert ank["tests_per_100_people"] == pytest.approx(10)
     assert ank["ookla_speed_mbps"] == pytest.approx((10 * 20 + 30 * 40) / 40)   # test-weighted
     assert ank["fixed_bb_per100"] == pytest.approx(20) and ank["fiber_share"] == pytest.approx(0.5)
     assert ank["risk_share"] == 0 and ank["measured_share"] == 1
