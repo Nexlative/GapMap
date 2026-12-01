@@ -14,6 +14,7 @@ import h3
 import numpy as np
 import pandas as pd
 
+from .around import zone_around
 from .reasons import LABELS
 from .webdata import CATEGORIES, CONTEXT, MapData
 
@@ -143,7 +144,7 @@ def report_data(data: MapData, rank: int) -> dict | None:
     # unmeasured hexes with the most gap-weighted people (people × gap score) – ranking by the score
     # alone listed hexes with 1–2 inhabitants – with their first informative reason and later measurement
     unm = inside[inside["status"] == "unmeasured"].assign(rwp=lambda d: d["population"] * d["p_underserved"])
-    unm = unm.sort_values("rwp", ascending=False).head(8)
+    unm = unm.sort_values("rwp", ascending=False).head(5)
     top_hexes = []
     for h in unm.itertuples(index=False):
         reason = ""
@@ -183,8 +184,8 @@ def report_data(data: MapData, rank: int) -> dict | None:
         "underserved_hexes": int((inside["status"] == "underserved").sum()),
         "hexes": len(inside), "special_hexes": int((inside["share_special"] >= 0.5).sum()),
         "status_mix": status_mix, "reasons": reason_rows, "explained": explained, "top_hexes": top_hexes,
+        "around": zone_around(data.osm, cells, inside,
+                              data.around.reindex(inside["h3"]) if data.around is not None else None),
         "compare": compare, "check": check, "validation": data.validation, "n_zones": len(data.sites),
         "svg": svg_map(around, cells), "lat": float(z["lat"]), "lon": float(z["lon"]),
-        "legend": [{"label": CAT_LABELS[c], "colour": COLOURS[c], "style": SWATCH[c]}
-                   for c in ["underserved", "high", "medium", "low", "served", "sparse"]],
     }

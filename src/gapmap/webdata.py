@@ -18,6 +18,8 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
+from .around import TERRAIN, hex_around, load_around, load_osm_points
+
 FINE_COLUMNS = ["h3", "lat", "lon", "population", "status", "risk_band", "p_underserved", "p_slow_cal",
                 "fixed_tests", "fixed_download_kbps", "pred_download_kbps", "province", "risk",
                 "share_special", "landuse_class"]
@@ -57,6 +59,8 @@ class MapData:
     later: pd.DataFrame | None = None
     later_year: int | None = None
     prior_label: str | None = None                       # e.g. "2023–24" (years of prior_* columns)
+    around: pd.DataFrame | None = None                   # OSM + terrain context per hex, indexed by h3 (around.py)
+    osm: dict | None = None                              # OSM points / river / lake samples for zone reports
     _index: dict = field(default_factory=dict, repr=False)   # h3 -> row number in fine
 
     def __post_init__(self):
@@ -197,6 +201,7 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
     key = "sparse" if out.get("status") == "sparse" else out.get("risk_band")
     if v and out.get("status") in ("unmeasured", "sparse") and key in v["bands"]:
         out["band_check"] = {"year": v["year"], "slow_share": v["bands"][key]}
+    out["around"] = hex_around(data.around.loc[h3_id]) if data.around is not None and h3_id in data.around.index else None
     out["zone_rank"] = None
     if data.sites is not None and len(data.sites):
         parent = h3.cell_to_parent(h3_id, 6)
@@ -294,6 +299,11 @@ def load(cfg: dict) -> MapData:
     for r in (5, 6, 7):
         if r < res:
             data.coarse[r] = aggregate(fine, r)
+    # "what is around": OSM context (scripts/build_osm_context.py) + terrain (build_terrain.py)
+    terrain = pd.read_parquet(feat_path, columns=["h3", *[c for c in TERRAIN if c in have]]) \
+        if any(c in have for c in TERRAIN) else None
+    data.around = load_around(cfg["paths"]["interim"], res, pd.Index(fine["h3"]), terrain)
+    data.osm = load_osm_points(cfg["paths"]["interim"], cfg["grid"]["siting_resolution"])
     if (proc / "reasons.parquet").exists():
         data.reasons = pd.read_parquet(proc / "reasons.parquet").set_index("h3")
     if (proc / "sites.parquet").exists():

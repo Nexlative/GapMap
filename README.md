@@ -295,6 +295,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] Web app: zoom-dependent hex map (status, gap bands), expansion zones, SHAP reasons in the click panel
 - [x] Web app redesign: overview KPIs and 2026 check, rich hex panel (reasons, comparison with all hexes,
       neighbourhood, 2026 measurement), zone list, province search, shareable links (`?hex=…`, `?zone=…`)
+- [x] "What is around" a hexagon and a zone: nearest named place, schools / hospitals / health centres /
+      pharmacies mapped in OpenStreetMap, peaks, rivers, lakes, road bridges, terrain (Copernicus DEM)
 - [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
       `/report/zone/<rank>.pdf` renders directly once WeasyPrint + Pango are installed)
 - [ ] Final report and demo
