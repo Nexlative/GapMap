@@ -38,7 +38,7 @@ def main() -> None:
     ctx = cfg["context"]
     # thresholds are people per hex at the configured resolution; scale them by hex area so
     # "town" and "city" mean the same population density at any resolution
-    scale = h3.average_hexagon_area(res, "km^2") / h3.average_hexagon_area(cfg["grid"]["analysis_resolution"], "km^2")
+    scale = h3.average_hexagon_area(res, "km^2") / h3.average_hexagon_area(ctx.get("reference_resolution", 7), "km^2")
     for name, min_pop in ctx["places"].items():
         table[f"dist_{name}_km"] = distance_to_places(table, min_pop * scale)
     adm1 = cfg["paths"]["provinces"]
