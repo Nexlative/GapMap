@@ -31,6 +31,8 @@ LABELS = {
     "dist_minor_road_km": ("Distance to nearest secondary road", "km"),
     "road_km_k1": ("Road length in the hex and its 6 neighbours", "km"),
     "share_special": ("Share of industrial / airport / military land", "share"),
+    "slope_mean_deg": ("Mean slope of the terrain", "deg"),
+    "elev_std_m": ("Terrain ruggedness (elevation spread in the hex)", "m"),
 }
 
 
@@ -80,6 +82,13 @@ def format_value(feature: str, value: float) -> str:
         return f"{value:.1f}"
     if unit == "share":
         return f"{100 * value:.0f}%"
+    if unit == "deg":
+        # qualifier helps the reader: in the data, flat plains (< 1°) AND steep land are slower
+        # than gently sloped towns (U-shape, Dec 2026 analysis)
+        q = " (flat)" if value < 2 else " (steep)" if value >= 15 else ""
+        return (f"{value:.1f}°" if value < 10 else f"{value:.0f}°") + q
+    if unit == "m":
+        return f"{value:.0f} m"
     return f"{value:.3g}"
 
 

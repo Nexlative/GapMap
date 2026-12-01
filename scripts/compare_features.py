@@ -4,8 +4,10 @@ Usage:  python scripts/compare_features.py [--res 8]
 Reads:  data/processed/features_r{res}.parquet
 Writes: data/processed/feature_ablation{sfx}.csv
 
-Every variant = config features + one group, evaluated on the SAME spatial folds as the
-baseline, so differences are paired per fold. Reported per variant:
+Baseline = the features in config.yaml (minus any candidate below); every variant = baseline +
+one candidate set, evaluated on the SAME spatial folds, so differences are paired per fold.
+History: OSM roads + share_special were tested here and adopted (Dec 2026, see CLAUDE.md);
+buildings_k1 and dist_telecom_km were rejected. Reported per variant:
   regression R² (log speed), all and lowest-density 25%;
   classifier (< 10 Mb/s) ROC-AUC and PR-AUC, all and lowest-density 25%;
   folds_better = in how many of the 5 folds the regression R² beat the baseline.
@@ -19,12 +21,12 @@ from sklearn.model_selection import GroupKFold
 from gapmap.config import load_config, resolution_args
 from gapmap.model import spatial_groups
 
-# dist_telecom_km is built but not tested: OSM has only 57 telecom exchanges in Turkey (Dec 2026),
-# so the feature would be a coarse location proxy, not a copper-loop distance.
-GROUPS = {
-    "roads": ["dist_major_road_km", "dist_minor_road_km", "road_km_k1"],
-    "buildings": ["buildings_k1"],
-    "landuse": ["share_special"],
+# Candidate feature sets (name -> columns). Mean elevation alone can act as a location proxy
+# (the east is high), so slope / ruggedness are also tested without it.
+CANDIDATES = {
+    "terrain (elev+slope+std)": ["elev_mean_m", "slope_mean_deg", "elev_std_m"],
+    "slope+std only": ["slope_mean_deg", "elev_std_m"],
+    "elevation only": ["elev_mean_m"],
 }
 
 
@@ -60,16 +62,14 @@ def main() -> None:
     params = {**mc["lgbm_params"], "random_state": mc["random_state"]}
     thr = cfg["labels"]["underserved_kbps"]
     rural = (train["pop_density_km2"] < train["pop_density_km2"].quantile(0.25)).to_numpy()
-    base_feats = [f for f in mc["features"] if f not in sum(GROUPS.values(), [])]
-    missing = [f for g in GROUPS.values() for f in g if f not in train]
+    cand_cols = {c for cols in CANDIDATES.values() for c in cols}
+    base_feats = [f for f in mc["features"] if f not in cand_cols]
+    missing = sorted(c for c in cand_cols if c not in train)
     if missing:
-        raise SystemExit(f"Missing columns {missing} – run build_osm_features.py and build_features.py")
+        raise SystemExit(f"Missing columns {missing} – build them and re-run build_features.py")
 
     variants = {"baseline": base_feats}
-    variants.update({f"+{g}": base_feats + cols for g, cols in GROUPS.items()})
-    # OSM building coverage is uneven across Turkey, so also test the set without buildings
-    variants["+roads+landuse"] = base_feats + GROUPS["roads"] + GROUPS["landuse"]
-    variants["+all OSM"] = base_feats + sum(GROUPS.values(), [])
+    variants.update({f"+{name}": base_feats + cols for name, cols in CANDIDATES.items()})
 
     rows, base_fold = [], None
     for name, feats in variants.items():
@@ -85,7 +85,7 @@ def main() -> None:
                      "folds_better": int((fold_r2 > base_fold + 1e-9).sum()),
                      "fold_r2_delta_min": (fold_r2 - base_fold).min(),
                      "fold_r2_delta_max": (fold_r2 - base_fold).max()})
-        print(f"{name:12s} R² {allm['r2']:.3f}  rural {rur['r2']:.3f}  ROC {allm['roc_auc']:.3f}  "
+        print(f"{name:28s} R² {allm['r2']:.3f}  rural {rur['r2']:.3f}  ROC {allm['roc_auc']:.3f}  "
               f"rural ROC {rur['roc_auc']:.3f}  PR {allm['pr_auc']:.3f}", flush=True)
     out = pd.DataFrame(rows).set_index("variant")
     pd.set_option("display.width", 200)

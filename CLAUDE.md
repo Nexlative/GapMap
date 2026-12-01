@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (42 tests as of the OSM features step).
+- `pytest` must pass before every commit (45 tests as of the terrain step).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
@@ -65,6 +65,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
 | OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
 | OSM infrastructure (after build_landuse) | `python scripts/build_osm_features.py` (~6 min, cached) | `osm_points_*.parquet`, `osm_features_r{res}.parquet` → re-run build_features |
+| DEM download (once) | `python scripts/download_dem.py` | `data/raw/dem/*.tif` (118 tiles) |
+| Terrain | `python scripts/build_terrain.py` (~1.5 min) | `terrain_r{res}.parquet` → re-run build_features |
 | Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
@@ -113,14 +115,21 @@ Data facts:
 
 Model comparison (spatial CV):
 
-| | Res 7 | Res 8 | **Res 8 + OSM (current)** |
-|---|---|---|---|
-| Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 |
-| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | **0.319 / 0.422** |
-| Regression R², lowest-density 25% | −0.004 | 0.074 | **0.108** |
-| Classifier ROC-AUC | 0.743 | 0.781 | **0.798** |
-| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | **0.159** (0.057) |
-| Classifier rural ROC-AUC | 0.592 | 0.603 | **0.638** |
+| | Res 7 | Res 8 | Res 8 + OSM | **+ terrain (current)** |
+|---|---|---|---|---|
+| Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 | 28,254 |
+| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | 0.319 / 0.422 | **0.331 / 0.428** |
+| Regression R², lowest-density 25% | −0.004 | 0.074 | 0.108 | **0.126** |
+| Classifier ROC-AUC | 0.743 | 0.781 | 0.798 | **0.803** |
+| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | 0.159 | **0.165** (0.057) |
+| Classifier rural ROC-AUC | 0.592 | 0.603 | 0.638 | **0.642** |
+
+- Terrain (Dec 2026, Copernicus DEM GLO-90, `download_dem.py` 118 tiles / 464 MB / < 1 min from
+  AWS, `build_terrain.py`): adopted `slope_mean_deg` + `elev_std_m` (R² better in 4/5 folds,
+  worst fold −0.001). `elev_mean_m` rejected (weakest, least stable, likely a location proxy).
+  Slope vs slowness is **U-shaped**: flat plains (< 1°) 6.8% slow, gentle slopes 3.8%, steep
+  (> 11°) 9.7%; not a Şanlıurfa artefact (same without it). In reasons it mostly appears as
+  "Mean slope of the terrain: 0.3° (flat)". Switching kept 59% of the high band and 37/50 zones.
 
 - OSM features (Dec 2026, `build_osm_features.py`, ablation `compare_features.py` →
   `feature_ablation.csv`, same 5 spatial folds, paired): roads (`dist_major_road_km`,
@@ -180,8 +189,8 @@ Model comparison (spatial CV):
 
 **Next (rough priority):**
 - PDF "Why this zone?" report (`reports/templates/zone_report.html`, WeasyPrint/Pango on Windows).
-- More features for rural accuracy: terrain (Copernicus DEM) is next; OSM roads are done
-  (branch `feature/osm-features`). Test every new feature with `compare_features.py`.
+- More features for rural accuracy: OSM roads and terrain are done. Test every new feature with
+  `compare_features.py` (edit `CANDIDATES`).
 - **Special land use (user's idea, done on branch `feature/osm-landuse`, 1 Dec 2026):**
   Geofabrik Turkey extract (625 MB, MD5-checked; the server is slow, ~0.2–0.5 MB/s, and reset the
   connection once – use `curl -C - --retry-all-errors`). `build_landuse.py` → 11,736 OSM areas

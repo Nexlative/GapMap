@@ -76,6 +76,10 @@ model:
     - dist_minor_road_km
     - road_km_k1
     - share_special
+    # Terrain (scripts/build_terrain.py, Copernicus DEM GLO-90), chosen by compare_features.py.
+    # elev_mean_m is NOT used: weakest and least stable alone, and a likely location proxy.
+    - slope_mean_deg
+    - elev_std_m
   n_splits: 5
   random_state: 42
   lgbm_params:

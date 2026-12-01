@@ -11,6 +11,10 @@ def test_format_and_sentence():
     assert format_value("dist_town_km", 3.25) == "3.2 km"
     assert format_value("prov_fiber_share", 0.42) == "42%"
     assert sentence("dist_city_km", 48.2) == "Distance to nearest city: 48 km"
+    assert format_value("slope_mean_deg", 0.4) == "0.4° (flat)"
+    assert format_value("slope_mean_deg", 6.25) == "6.2°"
+    assert format_value("slope_mean_deg", 21.0) == "21° (steep)"
+    assert format_value("elev_std_m", 108.3) == "108 m"
 
 
 def test_risk_bands_relative():

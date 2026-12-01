@@ -3,7 +3,8 @@
 Usage:  python scripts/build_features.py [--year 2025] [--res 8]
 Needs:  grid_r{res}, population_r{res}, opencellid_tur and ookla_{fixed,mobile}_{year}_r{res} parquet files
         in data/interim/ (a missing Ookla file is skipped with a warning); optional
-        osm_features_r{res}.parquet from scripts/build_osm_features.py.
+        osm_features_r{res}.parquet from scripts/build_osm_features.py and
+        terrain_r{res}.parquet from scripts/build_terrain.py.
 """
 import h3
 import pandas as pd
@@ -54,6 +55,10 @@ def main() -> None:
     osm = _read(inter / f"osm_features_r{res}.parquet", required=False)
     if osm is not None:
         table = table.merge(osm, on="h3", how="left")
+    # terrain from Copernicus DEM (scripts/build_terrain.py)
+    terrain = _read(inter / f"terrain_r{res}.parquet", required=False)
+    if terrain is not None:
+        table = table.merge(terrain, on="h3", how="left")
 
     out = cfg["paths"]["processed"] / f"features_r{res}.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)
