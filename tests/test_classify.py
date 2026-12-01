@@ -28,3 +28,15 @@ def test_classifier_learns_simple_signal():
     p = oof_probabilities(X, y, groups, {"n_estimators": 100, "learning_rate": 0.1, "num_leaves": 15}, 4)
     m = classification_metrics(y, p, pick_threshold(y, p))
     assert m["roc_auc"] > 0.9 and m["pr_auc"] > y.mean()
+
+
+def test_sparse_mask_needs_few_people_and_an_empty_neighbourhood():
+    from gapmap.classify import sparse_mask
+    pop = [10, 10, 10, 40, 0.5, 10]
+    k1 = [50, 500, 50, 50, 1, 50]
+    measured = [False, False, True, False, False, False]
+    m = sparse_mask(pop, k1, measured, 15, 100)
+    # village edge (k1 500), measured hex, 40 people and uninhabited (< 1) are not sparse
+    assert m.tolist() == [True, False, False, False, False, True]
+    assert not sparse_mask(pop, k1, measured, None, 100).any()          # rule disabled
+    assert sparse_mask(pop, k1, measured, 15, None).tolist() == [True, True, False, False, False, True]

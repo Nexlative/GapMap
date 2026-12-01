@@ -38,6 +38,12 @@ labels:
   # ITU / UN Tech Envoy 2030 target: fixed broadband subscriptions >= 10 Mb/s
   underserved_kbps: 10000
   min_tests: 5              # hexes with fewer tests are treated as "unmeasured"
+  # "sparse" (user decision, Dec 2026): an unmeasured hex with <= sparse_max_people people AND fewer
+  # than sparse_max_people_k1 people together with its 6 neighbours (so hexes at the edge of a
+  # village stay). Left out of risk bands, expansion zones and KPIs; still in population totals.
+  # Measured hexes (>= min_tests) are never sparse. null disables the rule.
+  sparse_max_people: 15
+  sparse_max_people_k1: 100
 
 features:
   site_count_radius_km: 5

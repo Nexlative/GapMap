@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (69 tests as of the OSM context).
+- `pytest` must pass before every commit (71 tests as of the sparse status).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -104,7 +104,14 @@ WorldPop 2025 constrained 100 m R2025A (CC BY 4.0), BTK 2025 province table
   **unmeasured hexes get a risk score + relative risk band (high = top 10%, medium = next 20%)**,
   not an "underserved" label. Never present "N million people below 10 Mb/s" from classifier flags.
 - Hex status values: `served`, `underserved` (measured), `unmeasured` (inhabited, < 5 tests),
-  `uninhabited`.
+  `sparse`, `uninhabited`. **`sparse` (user decision, Dec 2026, branch `feature/sparse-status`)** =
+  unmeasured with ≤ 15 people AND < 100 people together with the 6 neighbours
+  (`labels.sparse_max_people` / `sparse_max_people_k1`, `classify.sparse_mask`; the neighbour
+  condition keeps hexes where a hex border cuts a village). Named "sparse", not "rural": villages
+  (100–2,000 people) are the project's core target. Sparse hexes keep P(slow) (shown "not ranked"
+  in the panel) but are out of risk bands, zones, priority and KPIs; still in population totals.
+  Measured hexes are never sparse. Why: ≤ 15-people hexes were 56% of inhabited hexes / 1.2% of
+  people but filled 75% of the high band.
 - Expansion-zone demand = population × risk (1 measured-underserved, 0 measured-served,
   P(slow) unmeasured). "Risk-weighted people" is a ranking score, not a head count.
 
@@ -190,10 +197,12 @@ provinces similar. Re-check all of this with 2026 Q4.
 test = 5,666 hexes unmeasured in 2025 (< 5 tests) with ≥ 5 fixed tests in 2026 Q1–Q3 (1.94 M
 people), 10.2% slow (vs 5.7% in training). Current model ROC-AUC 0.776, PR-AUC 0.290 (own/prior model 0.760 / 0.277; random
 0.102); baselines: distance to city 0.594 / 0.125, fewer people 0.622 / 0.141. Slow share in 2026
-by 2025 risk band: high 40.6%, medium 23.5%, low 6.9% (high = 5.9× low; own/prior model 36.1 / 21.8 /
-7.0%, 5.1×; OSM model: 26.0 / 19.9 / 8.1%, 3.2×). 61% of the test set had 1–4 tests in 2025 (vs 7% of all unmeasured hexes), so the
+by 2025 risk band (with the sparse rule): high 37.1% (375 hexes), medium 20.4%, low 6.2% (high =
+5.95× low), sparse 17.4% (282 hexes – excluded for having few people, not for being fast); before
+the sparse rule 40.6 / 23.5 / 6.9%; own/prior model 36.1 / 21.8 / 7.0%, 5.1×; OSM model 26.0 /
+19.9 / 8.1%, 3.2×. ROC on all 5,666 blind spots unchanged by the rule (0.776); ranked hexes only 0.780. 61% of the test set had 1–4 tests in 2025 (vs 7% of all unmeasured hexes), so the
 set over-represents the group where the new features help most. **The score is not
-calibrated** (high band mean score 0.92 vs 41% real) → panel says "Risk score (relative, 0–1)"
+calibrated** (high band mean score 0.88 vs 37% real) → panel says "Risk score (relative, 0–1)"
 and shows the band's real share (from `validation_forward_2026_bands.csv`). Bootstrap (1,000,
 paired): OSM vs before ROC +0.014 [−0.000, +0.028]; terrain vs OSM −0.008 [−0.018, +0.004].
 Test set is skewed to the west coast (İzmir, Antalya, Muğla, Aydın) and to the low band.
@@ -253,11 +262,12 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 ## 8. Current state and next steps
 **Done (PR #16, merged 1 Dec 2026):** risk bands, SHAP reasons, expansion zones.
 - Status (res 8): served 26,385 hexes / 69.09 M; underserved 1,578 / 0.42 M; unmeasured
-  341,106 / 17.27 M; uninhabited (< 1 person) 610,012 / 0.08 M. 291 hexes with ≥ 5 tests have
+  203,871 / 16.69 M; sparse 137,235 / 0.59 M; uninhabited (< 1 person) 610,012 / 0.08 M. 291 hexes with ≥ 5 tests have
   < 1 person and count as uninhabited.
-- Risk bands (unmeasured, current model): high 34,111 hexes / 0.72 M people (mean P 0.91);
-  medium 68,221 / 1.81 M (0.67); low 238,774 / 14.73 M (0.17). (own/prior model: 0.70 / 2.00 / 14.58 M;
-  OSM model: 0.66 / 1.83 / 14.78 M.)
+- Risk bands (unmeasured, current model + sparse rule): high 20,388 hexes / 0.92 M people (mean P
+  0.88); medium 40,774 / 2.07 M (0.58); low 142,709 / 13.70 M (0.13). Of the 34,111 high-band hexes
+  before the rule, 19,596 became sparse. (Before the rule: 0.72 / 1.81 / 14.73 M; own/prior model:
+  0.70 / 2.00 / 14.58 M; OSM model: 0.66 / 1.83 / 14.78 M.)
 - Reasons: the four population features **and `road_km_k1`** (corr 0.90 with population_k1) are
   merged into one `settlement_group` reason: "Settlement size: X people in the hex, Y with its 6
   neighbours; Z km of road nearby" (summed SHAP). It is reason 1 for 99.8% of explained hexes
@@ -266,8 +276,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   Do not call it "sparsely populated": the neighbourhood is often not sparse, the hex itself is small.
   Known oddity: short dist_city_km (e.g. 0.9 km) sometimes appears as a risk reason;
   OpenCelliD gaps can give very large operator distances (e.g. 94 km).
-- 50 zones cover 16.6% of risk-weighted people (current model + land-use correction; own/prior
-  model 15.2%, OSM model 16.9%). Provinces: Şanlıurfa 13, Ordu 6, Samsun 4, Hatay/Rize/Trabzon 3,
+- 50 zones cover 17.6% of risk-weighted people (current model + land-use correction + sparse rule;
+  all 50 zones unchanged by the rule; before it 16.6%, own/prior model 15.2%, OSM model 16.9%). Provinces: Şanlıurfa 13, Ordu 6, Samsun 4, Hatay/Rize/Trabzon 3,
   Antalya/Mersin/Diyarbakır 2, others 1. Reasons now: the six nb* features are one
   `neighbour_group` reason ("Measured hexes within ~1.5 km (2025): mean X Mb/s, Y% of N tests below
   10 Mb/s", ~4 km if no 2-ring neighbours), only when the hex has measured neighbours. Reason 1:
@@ -298,7 +308,11 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   low `#6aabf1` / medium `#257de0` / high `#0f4a96`; coarse view blue sequential
   `#cce3fd → #0e3d7e`; zones and selection = ink `#191919` outline with white halo. Rejected:
   orange zone outline (too close to the red, ΔE 12) and violet (merges with blue under CVD),
-  served grey `#b4b4b4` (too close to low-risk blue).
+  served grey `#b4b4b4` (too close to low-risk blue). **Sparse** = outline, not fill: grey `#9b9b97`
+  1.2 px line (2.67:1 vs basemap) on a near-transparent fill (#fafaf8 @ 40, keeps it clickable).
+  Every pale fill tested (8 warm neutrals at alpha 150/190) was within ΔE 1–5 of the served grey as
+  drawn (#ddddd9), far below the validator's normal-vision floor of 15. Legend / report swatch =
+  white with an inset grey ring.
 - Zoom < 6 → res-5 aggregates (whole country, 3,079 cells, 0.4 MB); 6–7.5 → res 6, 7.5–9 → res 7,
   ≥ 9 → res-8 hexes (category + population), all in the viewport. Uninhabited hexes are never sent.
   Coarse colour = risk-weighted people / people (bins 5/15/30/50%), opacity by population.

@@ -7,6 +7,8 @@ Writes: models/lgbm_{target}_slow.txt, data/processed/cv_report_classifier.csv,
 
 Status per hex:  served / underserved  – measured (>= min_tests tests), from the real speed
                  unmeasured            – inhabited but too few tests; ranked by p_underserved
+                 sparse                – unmeasured with <= 15 people and < 100 with its 6 neighbours
+                                         (labels.sparse_*); P(slow) kept, not ranked, no priority
                  uninhabited           – no people
 The classifier ranks well but its yes/no flags have low precision, so unmeasured hexes get a
 risk score and a relative risk band (high = top 10 %, medium = next 20 %) instead of a label.
@@ -15,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from gapmap.classify import (classification_metrics, fit_classifier, oof_probabilities, pick_threshold,
-                             risk_bands)
+                             risk_bands, sparse_mask)
 from gapmap.config import REPO_ROOT, load_config, resolution_args
 from gapmap.model import spatial_groups, training_label
 
@@ -62,12 +64,17 @@ def main() -> None:
     measured = pred["measured"].to_numpy()
     inhabited = (pred["population"] >= 1).to_numpy()
     actual_slow = (pred[f"{kind}_download_kbps"] < thr_kbps).to_numpy()
-    pred["status"] = np.select(
-        [~inhabited, measured & actual_slow, measured],
-        ["uninhabited", "underserved", "served"], default="unmeasured")
-    pred["risk_band"] = risk_bands(pred["p_underserved"], pred["status"] == "unmeasured")
-    risk = np.where(measured, actual_slow.astype(float), pred["p_underserved"])
     pop_k1 = t.set_index("h3").loc[pred["h3"], "population_k1"].to_numpy()
+    lab = cfg["labels"]
+    sparse = sparse_mask(pred["population"], pop_k1, measured, lab.get("sparse_max_people"),
+                         lab.get("sparse_max_people_k1"))
+    pred["status"] = np.select(
+        [~inhabited, measured & actual_slow, measured, sparse],
+        ["uninhabited", "underserved", "served", "sparse"], default="unmeasured")
+    pred["risk_band"] = risk_bands(pred["p_underserved"], pred["status"] == "unmeasured")
+    # sparse hexes keep their P(slow) (shown in the panel) but get no priority
+    risk = np.where(measured, actual_slow.astype(float),
+                    np.where(pred["status"] == "unmeasured", pred["p_underserved"], 0.0))
     pred["priority"] = risk * np.log1p(pop_k1)
     pred["priority"] = (pred["priority"] / pred["priority"].max()).round(3)
     pred.to_parquet(proc / f"predictions{sfx}.parquet", index=False)

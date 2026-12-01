@@ -61,12 +61,13 @@ they are exactly the kind of place the model has to predict, and none of them wa
 
 | 2025 risk band | Hexagons in the 2026 test | Really below 10 Mb/s in 2026 |
 |---|---|---|
-| High (top 10%) | 293 | **40.6%** |
-| Medium (next 20%) | 537 | 23.5% |
-| Low | 4,836 | 6.9% |
+| High (top 10%) | 375 | **37.1%** |
+| Medium (next 20%) | 545 | 20.4% |
+| Low | 4,464 | 6.2% |
+| Sparse (not ranked, see below) | 282 | 17.4% |
 
-The high band is slow **5.9×** as often as the low band. The score ranks well but is **not a
-probability** (the high band's mean score is 0.92 against 41% really slow), so the map shows it
+The high band is slow **5.95×** as often as the low band. The score ranks well but is **not a
+probability** (the high band's mean score is 0.88 against 37% really slow), so the map shows it
 as a relative score next to these real shares. The 2026 test set leans towards the west coast;
 61% of it had 1–4 tests in 2025 (vs 7% of all unmeasured hexagons), so it over-represents the
 group where the own-test feature helps most; the own/earlier-test variant was chosen on this
@@ -135,7 +136,11 @@ and steep land are both slower than gently sloped towns).
 
 The classifier's yes/no flags have low precision. Unmeasured
 hexagons therefore get a **risk score and a relative risk band** (high = top 10%, medium = next
-20%), not an "underserved" label. Single-hexagon rankings are sensitive to the feature set (only
+20%), not an "underserved" label. **Sparse hexagons** – at most 15 people and fewer than 100
+together with their 6 neighbours (137 k hexagons, 0.59 M people) – are left out of the bands and
+the expansion zones: before this rule, near-empty hexagons filled three quarters of the high band.
+They still count in the population totals and are drawn as outlines on the map. They are not
+"fine": 17% of the sparse hexagons that got enough tests in 2026 were below 10 Mb/s. Single-hexagon rankings are sensitive to the feature set (only
 about half of the high-risk band stayed the same when roads were added, and again when
 own / earlier tests were added), while the provinces and
 regions with the most risk stayed stable – read the map as regional priorities. The model is still

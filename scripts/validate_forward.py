@@ -76,12 +76,15 @@ def main() -> None:
     later = later.rename(columns={"tests": "tests_later", "download_kbps": "kbps_later"})
 
     feat_cols = ["h3", "province", "dist_city_km", "own_tests", "prior_log_kbps", "prior_tests"]
-    d = (pred[pred["status"] == "unmeasured"].merge(later, on="h3", how="inner")
+    # blind spots = unmeasured + sparse (sparse hexes are not ranked, but the model still scores them)
+    blind = pred["status"].isin(["unmeasured", "sparse"])
+    d = (pred[blind].merge(later, on="h3", how="inner")
          .merge(feats[feat_cols], on="h3", how="left"))
     test = d[d["tests_later"] >= m].copy()
     test["slow_later"] = (test["kbps_later"] < thr).astype(int)
     n, pos = len(test), int(test["slow_later"].sum())
-    print(f"Unmeasured in the training year: {int((pred.status == 'unmeasured').sum()):,} hexes")
+    print(f"Unmeasured in the training year: {int(blind.sum()):,} hexes "
+          f"({int((pred.status == 'sparse').sum()):,} of them sparse)")
     print(f"... of which >= {m} fixed tests in {a.year}: {n:,} hexes, {test.population.sum():,.0f} people; "
           f"{pos:,} slow (< {thr / 1000:g} Mb/s) = {100 * pos / max(n, 1):.1f}%")
     if n == 0 or pos == 0 or pos == n:
@@ -97,15 +100,20 @@ def main() -> None:
     rural = (test["population"] < test["population"].quantile(0.5)).to_numpy()
     if 0 < y[rural].sum() < rural.sum():
         rows["model, less populated half"] = evaluate(y[rural], test["p_underserved"].to_numpy()[rural])
+    ranked = (test["status"] == "unmeasured").to_numpy()
+    if ranked.sum() < n and 0 < y[ranked].sum() < ranked.sum():
+        rows["model, ranked hexes only (no sparse)"] = evaluate(y[ranked], test["p_underserved"].to_numpy()[ranked])
     report = pd.DataFrame(rows).T
     report.insert(0, "n", n)
     pd.set_option("display.width", 160)
     print("\n", report.round(3).to_string())
     report.to_csv(proc / f"validation_forward_{a.year}{sfx}.csv")
 
-    bands = test.groupby("risk_band").agg(hexes=("h3", "size"), people=("population", "sum"),
-                                          slow_later=("slow_later", "mean"), mean_p=("p_underserved", "mean"))
-    bands = bands.reindex(["high", "medium", "low"]).dropna(how="all")
+    group = np.where(test["status"] == "sparse", "sparse", test["risk_band"])
+    bands = test.assign(group=group).groupby("group").agg(hexes=("h3", "size"), people=("population", "sum"),
+                                                          slow_later=("slow_later", "mean"),
+                                                          mean_p=("p_underserved", "mean"))
+    bands = bands.reindex(["high", "medium", "low", "sparse"]).dropna(how="all").rename_axis("risk_band")
     bands["lift_vs_low"] = bands["slow_later"] / bands.loc["low", "slow_later"] if "low" in bands.index else np.nan
     print(f"\nShare slow in {a.year}, by the risk band the {cfg['ookla']['year']} model gave:")
     print(bands.round({"people": 0, "slow_later": 3, "mean_p": 3, "lift_vs_low": 2}).to_string())
