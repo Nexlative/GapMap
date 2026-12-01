@@ -1,35 +1,158 @@
 <!doctype html>
-<html><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
+<title>GapMap Türkiye – Zone #{{ z.rank }} ({{ z.province }})</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  @page { size: A4; margin: 18mm; }
-  body { font-family: "DejaVu Sans", sans-serif; font-size: 11pt; color: #222; }
-  h1 { color: #1F5C8B; font-size: 18pt; margin-bottom: 2mm; }
-  .kpi { display: inline-block; width: 30%; padding: 3mm; margin-right: 2%; background: #E8F1F8; border-radius: 2mm; }
-  .kpi b { display: block; font-size: 15pt; color: #1F5C8B; }
-  table { width: 100%; border-collapse: collapse; margin-top: 4mm; }
-  th, td { border-bottom: 1px solid #ccd; padding: 2mm; text-align: left; }
-  .foot { margin-top: 8mm; font-size: 8.5pt; color: #666; }
+  /* A4 report. Colours = the web map's validated palette. Print with the browser ("Save as PDF"). */
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  :root { --ink: #191919; --ink-2: #5f5f5f; --line: #e2e2df; --plane: #f6f6f4; --accent: #1b64be; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 10pt/1.45 system-ui, -apple-system, "Segoe UI", "DejaVu Sans", sans-serif; color: var(--ink); background: #e9e9e6; }
+  .sheet { width: 210mm; min-height: 297mm; margin: 10mm auto; padding: 14mm; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.12); }
+  @media print { body { background: #fff; } .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; } .no-print { display: none !important; } }
+  @media screen and (max-width: 230mm) { .sheet { width: auto; margin: 0; padding: 16px; } }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid var(--ink); padding-bottom: 3mm; }
+  header .kicker { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+  h1 { font-size: 19pt; margin: 1mm 0 0; letter-spacing: -.01em; }
+  header .meta { text-align: right; font-size: 8.5pt; color: var(--ink-2); }
+  h2 { font-size: 9pt; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 6mm 0 2.5mm; break-after: avoid; }
+  .lead { font-size: 10.5pt; margin: 4mm 0 0; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin-top: 4mm; }
+  .tile { border: 1px solid var(--line); border-radius: 2.5mm; padding: 2.5mm 3mm; }
+  .tile b { display: block; font-size: 15pt; letter-spacing: -.01em; }
+  .tile span { font-size: 8pt; color: var(--ink-2); line-height: 1.25; display: block; }
+  .two { display: grid; grid-template-columns: 1.45fr 1fr; gap: 6mm; align-items: start; }
+  .map { border: 1px solid var(--line); border-radius: 2.5mm; overflow: hidden; line-height: 0; }
+  .legend { display: grid; gap: 1.2mm; font-size: 8.5pt; }
+  .legend div { display: flex; align-items: center; gap: 2mm; }
+  .sw { width: 3mm; height: 3mm; border-radius: .7mm; flex: none; }
+  .zone-sw { width: 4mm; height: 0; border-top: 2px solid var(--ink); }
+  .stack { display: flex; height: 3.5mm; border-radius: 1mm; overflow: hidden; gap: .5mm; margin-top: 1mm; }
+  .stack span { display: block; min-width: .6mm; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.8pt; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); border-bottom: 1px solid var(--ink); padding: 1.2mm 1.5mm; font-size: 8pt; }
+  td { border-bottom: 1px solid var(--line); padding: 1.3mm 1.5mm; vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr { break-inside: avoid; }
+  .bar { height: 2mm; background: var(--plane); border-radius: 0 1mm 1mm 0; margin-top: .8mm; }
+  .bar i { display: block; height: 100%; background: #257de0; border-radius: 0 1mm 1mm 0; }
+  .note { font-size: 8pt; color: var(--ink-2); margin: 1.5mm 0 0; }
+  .box { background: var(--plane); border-radius: 2.5mm; padding: 3mm 4mm; margin-top: 3mm; font-size: 8.8pt; }
+  .warn { border-left: 3px solid #d99a00; background: #fff6df; padding: 2mm 3mm; font-size: 8.8pt; margin-top: 3mm; }
+  .page-break { break-before: page; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 8pt; }
+  .ok { color: #0a7a1e; font-weight: 600; } .bad { color: #b3261e; font-weight: 600; }
+  footer { margin-top: 6mm; padding-top: 2mm; border-top: 1px solid var(--line); font-size: 7.5pt; color: var(--ink-2); }
+  .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; justify-content: center; padding: 10px; background: #e9e9e6; }
+  .toolbar button, .toolbar a { font: 600 13px system-ui, sans-serif; padding: 8px 14px; border-radius: 8px; border: 1px solid #c9c9c5; background: #fff; color: var(--ink); cursor: pointer; text-decoration: none; }
 </style></head>
 <body>
-  <h1>{{ project }} – Why this zone?</h1>
-  <p>Hexagon <b>{{ zone.h3 }}</b></p>
-  <div class="kpi">Predicted download<b>{{ "%.1f"|format((zone.pred_download_kbps or 0) / 1000) }} Mb/s</b></div>
-  <div class="kpi">Status<b>{{ zone.status }}</b></div>
-  <div class="kpi">Priority score<b>{{ zone.priority if zone.priority is defined else "–" }}</b></div>
+<div class="toolbar no-print">
+  <button onclick="window.print()">Save as PDF / Print</button>
+  <a href="/?zone={{ z.rank }}#9.3/{{ '%.4f'|format(z.lat) }}/{{ '%.4f'|format(z.lon) }}">Open on the map</a>
+</div>
+<div class="sheet">
+  <header>
+    <div>
+      <div class="kicker">GapMap Türkiye · Why this zone?</div>
+      <h1>Expansion zone #{{ z.rank }} – {{ z.province }}</h1>
+    </div>
+    <div class="meta">Rank {{ z.rank }} of {{ z.n_zones }}<br>Generated {{ z.generated }}<br>Fixed broadband · Ookla 2025</div>
+  </header>
 
-  <h2>Main reasons (SHAP)</h2>
-  {% if reasons %}
+  <p class="lead">This zone covers <b>{{ z.people|big }}</b> people in {{ z.hexes|num }} inhabited hexagons (~0.8 km² each).
+    {{ z.unmeasured_people|big }} of them live where there were too few speed tests to measure, and
+    {{ z.underserved_hexes|num }} hexagon{{ "" if z.underserved_hexes == 1 else "s" }} were measured below 10 Mb/s.
+    It was chosen because it covers the most <i>risk-weighted people</i> not already covered by a higher-ranked zone.</p>
+
+  <div class="tiles">
+    <div class="tile"><b>{{ z.risk_weighted_people|num }}</b><span>risk-weighted people (ranking score)</span></div>
+    <div class="tile"><b>{{ z.people|big }}</b><span>people in the zone</span></div>
+    <div class="tile"><b>{{ z.high_risk_people|big }}</b><span>people in high-risk unmeasured hexes</span></div>
+    <div class="tile"><b>{{ z.underserved_hexes|num }}</b><span>hexes measured below 10 Mb/s</span></div>
+  </div>
+
+  <div class="two">
+    <div>
+      <h2>Map of the zone</h2>
+      <div class="map">{{ z.svg|safe }}</div>
+      <p class="note">Each hexagon ≈ 0.8 km². Uninhabited land is left blank. Outline = the zone (a res-6 cell and its neighbours).</p>
+    </div>
+    <div>
+      <h2>Legend</h2>
+      <div class="legend">
+        {% for l in z.legend %}<div><span class="sw" style="background:{{ l.colour }}"></span>{{ l.label }}</div>{% endfor %}
+        <div><span class="zone-sw"></span>Expansion zone</div>
+      </div>
+      <h2>People by status</h2>
+      <div class="stack">{% for s in z.status_mix %}<span style="flex:{{ s.people }};background:{{ s.colour }}"></span>{% endfor %}</div>
+      <table style="margin-top:2mm">
+        {% for s in z.status_mix %}<tr><td><span class="sw" style="background:{{ s.colour }};display:inline-block;vertical-align:middle;margin-right:1.5mm"></span>{{ s.label.split(' (')[0] }}</td>
+          <td class="n">{{ s.people|big }}</td><td class="n">{{ s.share|pct }}</td></tr>{% endfor %}
+      </table>
+    </div>
+  </div>
+
+  <h2>Why the model sees risk here</h2>
+  {% if z.reasons %}
   <table>
-    <tr><th>Factor</th><th>Value</th><th>Effect on speed</th></tr>
-    {% for r in reasons %}
-    <tr><td>{{ r.label }}</td><td>{{ "%.2f"|format(r.value) }}</td><td>{{ "%+.3f"|format(r.shap) }}</td></tr>
-    {% endfor %}
+    <tr><th>Factor that raises the risk score</th><th class="n">Among top-3 reasons in</th></tr>
+    {% for r in z.reasons %}<tr><td>{{ r.label }}<div class="bar"><i style="width:{{ 100 * r.share }}%"></i></div></td>
+      <td class="n">{{ r.hexes|num }} of {{ z.explained|num }} hexes ({{ r.share|pct }})</td></tr>{% endfor %}
   </table>
-  {% else %}
-  <p>Explanations will appear here once the model is trained.</p>
-  {% endif %}
+  <p class="note">From SHAP explanations of the classifier for the zone's measured-slow and highest-priority unmeasured hexes. "Small settlement / sparse road network" combines population and road length, which carry the same signal.</p>
+  {% else %}<p class="note">No SHAP explanations for hexes in this zone.</p>{% endif %}
 
-  <p class="foot">Threshold: 10 Mb/s (ITU / UN Tech Envoy 2030 target). Data: Speedtest® by Ookla® Open Data
-  (CC BY-NC-SA 4.0), OpenCelliD (CC BY-SA 4.0), WorldPop, OpenStreetMap contributors, Copernicus DEM.
-  Model output – a planning aid, not a coverage guarantee.</p>
+  <div class="page-break"></div>
+  {% if z.special_hexes %}<div class="warn" style="margin-top:0">{{ z.special_hexes }} hexagon{{ "" if z.special_hexes == 1 else "s" }} in this zone {{ "is" if z.special_hexes == 1 else "are" }} at least half industrial, airport, military or port land (OpenStreetMap). WorldPop can count those buildings as homes, so their people are discounted in the ranking.</div>{% endif %}
+
+  <h2>Unmeasured hexagons with the most people at risk</h2>
+  {% if z.top_hexes %}
+  <table>
+    <tr><th>Hexagon (H3)</th><th class="n">People</th><th class="n">Risk score</th><th>Strongest specific reason</th><th class="n">{{ z.validation.year if z.validation else "Later" }} measurement</th></tr>
+    {% for h in z.top_hexes %}<tr><td class="mono">{{ h.h3 }}</td><td class="n">{{ h.people|num }}</td><td class="n">{{ '%.2f'|format(h.score) }} ({{ h.band }})</td>
+      <td>{{ h.reason or "–" }}</td>
+      <td class="n">{% if h.later and h.later.tests >= 5 %}<span class="{{ 'bad' if h.later.mbps < 10 else 'ok' }}">{{ '%.1f'|format(h.later.mbps) }} Mb/s</span>{% elif h.later %}<span class="note">{{ h.later.tests }} test{{ "" if h.later.tests == 1 else "s" }}</span>{% else %}–{% endif %}</td></tr>{% endfor %}
+  </table>
+  <p class="note">Sorted by people × risk score. The risk score ranks hexagons (0–1); it is not a probability. A later measurement needs ≥ 5 tests to count.</p>
+  {% else %}<p class="note">No unmeasured hexagons in this zone.</p>{% endif %}
+
+  <div class="two" style="grid-template-columns:1fr 1fr">
+    <div>
+      <h2>Zone compared with Türkiye</h2>
+      <table>
+        <tr><th>Median of inhabited hexes</th><th class="n">Zone</th><th class="n">Türkiye</th></tr>
+        {% for c in z.compare %}<tr><td>{{ c.label }}</td><td class="n">{{ c.zone }}</td><td class="n">{{ c.turkey }}</td></tr>{% endfor %}
+      </table>
+      <p class="note">Cell positions are OpenCelliD estimates; very large distances can mean a gap in that data.</p>
+    </div>
+    <div>
+      <h2>How reliable is the risk score?</h2>
+      {% if z.validation %}
+      <div class="box">The 2025 model was checked against {{ z.validation.year }} measurements of hexagons it had to predict
+        (unmeasured in 2025, ≥ 5 tests in {{ z.validation.year }}). Share really below 10 Mb/s by the band the model gave:
+        <b>high {{ z.validation.bands.high|pct }}</b>, medium {{ z.validation.bands.medium|pct }}, low {{ z.validation.bands.low|pct }}.</div>
+      {% endif %}
+      {% if z.check %}<p class="note" style="margin-top:2mm">In this zone, {{ z.check.hexes }} previously unmeasured hexagon{{ "" if z.check.hexes == 1 else "s" }} got ≥ 5 tests in {{ z.check.year }};
+        {{ z.check.slow }} of them {{ "was" if z.check.slow == 1 else "were" }} below 10 Mb/s.</p>{% endif %}
+    </div>
+  </div>
+
+  <h2>Method in brief</h2>
+  <div class="box">
+    Türkiye is split into H3 hexagons (res 8, ~0.8 km²). Hexagons with ≥ 5 fixed-broadband speed tests (Ookla 2025) are
+    <i>measured</i>; for the others a LightGBM classifier gives a risk score for "below 10 Mb/s", the ITU / UN 2030 target.
+    Features: population, distances to cities, roads and mobile cells (per operator), OpenStreetMap land use and BTK
+    province statistics.{% if metrics.cv_roc %} Validation: spatial block cross-validation (ROC-AUC {{ '%.2f'|format(metrics.cv_roc) }}){% endif %}{% if metrics.fwd_roc %}
+    and a forward check on {{ z.validation.year if z.validation else "later" }} data (ROC-AUC {{ '%.2f'|format(metrics.fwd_roc) }}){% endif %}. Zones: greedy maximal coverage of people × risk (measured slow = 1, measured fast = 0,
+    unmeasured = risk score), at least 63% of the optimum. This is a planning aid that ranks where to look first –
+    not a coverage guarantee and not a count of people below 10 Mb/s.
+  </div>
+
+  <footer>
+    Data: Speedtest® by Ookla® Global Fixed and Mobile Network Performance Maps (CC BY-NC-SA 4.0) · WorldPop 2025 (CC BY 4.0) ·
+    OpenCelliD (CC BY-SA 4.0) · © OpenStreetMap contributors (ODbL) · BTK 2025 · geoBoundaries. Non-commercial academic project:
+    SIC 20 AI Capstone, Group 1 (Samsung Innovation Campus). Zone centre {{ '%.4f'|format(z.lat) }}, {{ '%.4f'|format(z.lon) }}.
+  </footer>
+</div>
 </body></html>

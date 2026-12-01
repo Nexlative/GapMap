@@ -32,10 +32,12 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (47 tests as of the web redesign).
+- `pytest` must pass before every commit (49 tests as of the zone report).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
-- WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
+- WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
+  report + browser "Save as PDF" for now, maybe Pango later). Headless Edge `--print-to-pdf` is
+  how to check the printed layout here.
 
 ## 4. Git workflow
 1. `git checkout main && git pull`
@@ -225,7 +227,15 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 - Visual check without a GUI: headless Edge `--screenshot --virtual-time-budget=60000`.
 
 **Next (rough priority):**
-- PDF "Why this zone?" report (`reports/templates/zone_report.html`, WeasyPrint/Pango on Windows).
+- "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):
+  `src/gapmap/zone_report.py` (data + server-side SVG map from H3 boundaries, no tiles) +
+  `reports/templates/zone_report.html` (A4, 2 pages: lead, KPI tiles, map, people by status,
+  top-3 reason frequencies, unmeasured hexes sorted by people × risk with 2026 measurement,
+  zone vs Türkiye medians, validation box, method, licences). Routes `/report/zone/{rank:int}`
+  (HTML) and `/report/zone/{rank:int}.pdf` (501 without Pango). The `:int` converter matters:
+  without it "1.pdf" hits the HTML route and returns 422. ROC numbers in the method box come
+  from `cv_report_classifier.csv` / `validation_forward_<year>.csv`, not hard-coded.
+  Finding: OpenCelliD Türk Telekom cells are sparse – national median distance 43 km.
 - More features for rural accuracy: OSM roads are in; terrain tested and left out. Test every
   new feature with `compare_features.py` (edit `CANDIDATES`) **and** `validate_forward.py`.
 - When Ookla 2026 Q4 is published: re-run the forward test (bigger test set), re-test terrain.

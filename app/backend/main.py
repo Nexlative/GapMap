@@ -7,8 +7,10 @@ Endpoints
   GET /api/health                         data / PDF availability
   GET /api/hexes?res=6|7|8&bbox=...       map layer; res 8 (and 7) need bbox=min_lon,min_lat,max_lon,max_lat
   GET /api/hex/{h3}                       click panel: status, speeds, risk, reasons, zone
+  GET /api/summary                        country totals, provinces, zone list
   GET /api/sites                          expansion zones as GeoJSON outlines
-  GET /api/zones/{h3}/report.pdf          "Why this zone?" PDF (needs WeasyPrint + Pango)
+  GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
+  GET /report/zone/{rank}.pdf             same as a PDF file (needs WeasyPrint + Pango)
 """
 from __future__ import annotations
 
@@ -16,10 +18,11 @@ from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from gapmap import webdata
+from gapmap import webdata, zone_report
 from gapmap.config import REPO_ROOT, load_config
+from gapmap.report import render_html
 
 cfg = load_config()
 FRONTEND = REPO_ROOT / "app" / "frontend"
@@ -116,13 +119,26 @@ def sites():
     return webdata.site_geojson(data.sites, data.coverage_k)
 
 
-@app.get("/api/zones/{h3_id}/report.pdf")
-def zone_report(h3_id: str):
+def _report_context(rank: int) -> dict:
+    z = zone_report.report_data(get_data(), rank)
+    if z is None:
+        raise HTTPException(404, f"No expansion zone with rank {rank}")
+    return {"z": z, "metrics": zone_report.load_metrics(cfg["paths"]["processed"])}
+
+
+@app.get("/report/zone/{rank:int}", response_class=HTMLResponse)   # :int so "1.pdf" goes to the PDF route
+def zone_report_html(rank: int):
+    """'Why this zone?' report as an A4 page; the browser's Print → Save as PDF makes the PDF."""
+    return HTMLResponse(render_html(_report_context(rank)))
+
+
+@app.get("/report/zone/{rank:int}.pdf")
+def zone_report_pdf(rank: int):
+    """Same report as a PDF file – only when WeasyPrint and Pango are installed."""
     if not _pdf_available():
-        raise HTTPException(501, "PDF reports need WeasyPrint with the Pango library (not installed)")
+        raise HTTPException(501, "PDF rendering needs WeasyPrint with the Pango library (not installed) – "
+                                 f"open /report/zone/{rank} and use the browser's Save as PDF")
     from gapmap.report import render_pdf
 
-    zone = hex_detail(h3_id)
-    ctx = {"zone": zone, "reasons": zone["reasons"], "project": cfg["project"]["name"]}
-    return Response(render_pdf(ctx), media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="gapmap_{h3_id}.pdf"'})
+    return Response(render_pdf(_report_context(rank)), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="gapmap_zone_{rank}.pdf"'})
