@@ -144,7 +144,7 @@ def load(cfg: dict) -> MapData:
     feats = pd.read_parquet(proc / f"features_r{res}.parquet", columns=["h3", "lat", "lon", "province"])
     fine = build_fine(pred, feats)
     data = MapData(fine=fine, resolution=res, coverage_k=cfg["siting"]["coverage_k"])
-    for r in (6, 7):
+    for r in (5, 6, 7):
         if r < res:
             data.coarse[r] = aggregate(fine, r)
     if (proc / "reasons.parquet").exists():

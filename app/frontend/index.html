@@ -61,15 +61,17 @@ const FINE = {   // res 8: status, unmeasured split by relative risk band
   low:         { c: [199, 211, 221, 150], label: "Unmeasured – low risk" },
 };
 const BINS = [0.05, 0.15, 0.30, 0.50];   // coarse: risk-weighted people / people
-const SEQ = [[255, 255, 204, 120], [254, 217, 118, 160], [253, 141, 60, 180], [227, 26, 28, 190], [128, 0, 38, 210]];
+const SEQ = [[255, 247, 204], [254, 217, 118], [253, 141, 60], [222, 45, 38], [140, 20, 45]];
 const SEQ_LABELS = ["< 5%", "5–15%", "15–30%", "30–50%", "≥ 50%"];
 
 const fineColor = d => d.status === "unmeasured" ? (FINE[d.risk_band] || FINE.low).c : (FINE[d.status] || FINE.low).c;
 // opacity grows with population (10 people ≈ faint, 10,000+ ≈ full), so empty rural cells do not
 // dominate the picture
-const coarseAlpha = p => Math.max(35, Math.min(220, 40 + 45 * Math.log10(Math.max(p, 1))));
-const coarseColor = d => [...SEQ[BINS.filter(b => d.risk_share >= b).length].slice(0, 3), coarseAlpha(d.people)];
-const resForZoom = z => z < 7 ? 6 : z < 9 ? 7 : 8;
+const coarseAlpha = p => Math.max(25, Math.min(175, 25 + 37 * Math.log10(Math.max(p, 1))));
+const coarseColor = d => [...SEQ[BINS.filter(b => d.risk_share >= b).length], coarseAlpha(d.people)];
+// country view uses big res-5 cells (smooth picture); finer cells only when zoomed in
+const resForZoom = z => z < 6 ? 5 : z < 7.5 ? 6 : z < 9 ? 7 : 8;
+const LABEL_ZOOM = 6.5;   // zone numbers from this zoom on
 
 // ---- helpers ---------------------------------------------------------------------------------
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -86,7 +88,7 @@ function renderLegend(res) {
     el.innerHTML = Object.values(FINE).map(f => `<div><span class="sw" style="background:rgba(${f.c.slice(0, 3)},.85)"></span>${esc(f.label)}</div>`).join("")
       + `<p class="note">Uninhabited hexes are not drawn. Risk bands rank unmeasured hexes; they are not a "below 10 Mb/s" label.</p>`;
   } else {
-    el.innerHTML = SEQ.map((c, i) => `<div><span class="sw" style="background:rgba(${c.slice(0, 3)},.85)"></span>${SEQ_LABELS[i]}</div>`).join("")
+    el.innerHTML = SEQ.map((c, i) => `<div><span class="sw" style="background:rgb(${c})"></span>${SEQ_LABELS[i]}</div>`).join("")
       + `<p class="note">Risk-weighted share of people: measured underserved counts 1, measured served 0, unmeasured P(slow). A ranking score, not the share of people below 10 Mb/s. Fainter cells have fewer people. Zoom in for single hexes.</p>`;
   }
 }
@@ -152,25 +154,54 @@ const map = new maplibregl.Map({
   center: [35.2, 39.0], zoom: 5.3, minZoom: 4, maxZoom: 14, hash: true,   // URL #zoom/lat/lon = shareable view
   attributionControl: { customAttribution: "Speedtest® by Ookla® open data · WorldPop · OpenCelliD · © CARTO" },
 });
-const overlay = new deck.MapboxOverlay({ layers: [] });
+// interleaved: hexes are drawn inside the basemap, below its place labels
+const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [] });
+let labelLayerId;   // first symbol layer of the basemap style
+map.on("style.load", () => {
+  labelLayerId = (map.getStyle().layers.find(l => l.type === "symbol") || {}).id;
+  redraw();
+});
 map.addControl(overlay);
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 
-let hexLayer = null, zoneLayers = [], showZones = true, currentRes = null;
-const cache = { 6: null };
+let hexLayer = null, zoneData = null, showZones = true, currentRes = null;
+const cache = { 5: null };
 let ctrl = null;
 
-function redraw() { overlay.setProps({ layers: [hexLayer, ...(showZones ? zoneLayers : [])].filter(Boolean) }); }
+function zoneLayers() {
+  if (!zoneData || !showZones) return [];
+  const near = map.getZoom() >= LABEL_ZOOM;
+  return [
+    new deck.GeoJsonLayer({
+      id: "zones", data: zoneData, filled: false, stroked: true, pickable: true,
+      getLineColor: [31, 58, 147, near ? 230 : 170], lineWidthUnits: "pixels",
+      getLineWidth: near ? 2.5 : 1.2, updateTriggers: { getLineColor: near, getLineWidth: near },
+      onClick: ({ object }) => object && showZone(object.properties),
+    }),
+    new deck.TextLayer({
+      id: "zone-labels", data: zoneData.features, visible: near,
+      getPosition: f => [f.properties.lon, f.properties.lat],
+      getText: f => String(f.properties.rank), getSize: 13, getColor: [31, 58, 147, 255],
+      fontWeight: 700, outlineWidth: 3, outlineColor: [255, 255, 255, 230],
+      fontSettings: { sdf: true }, characterSet: "0123456789",
+    }),
+  ];
+}
+
+function redraw() {
+  const hex = hexLayer && labelLayerId ? hexLayer.clone({ beforeId: labelLayerId }) : hexLayer;
+  overlay.setProps({ layers: [hex, ...zoneLayers()].filter(Boolean) });
+}
 
 async function loadHexes() {
   const res = resForZoom(map.getZoom());
   if (res !== currentRes) renderLegend(res);
   currentRes = res;
   let items;
-  if (res === 6 && cache[6]) items = cache[6];
+  if (res === 5 && cache[5]) items = cache[5];
   else {
     const b = map.getBounds();
-    const q = res === 6 ? "" : `&bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(",")}`;
+    const q = res === 5 ? "" :`&bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(",")}`;
     if (ctrl) ctrl.abort();
     ctrl = new AbortController();
     showStatus("Loading…");
@@ -179,7 +210,7 @@ async function loadHexes() {
       if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
       const j = await r.json();
       items = j.items;
-      if (res === 6) cache[6] = items;
+      if (res === 5) cache[5] = items;
       showStatus(j.truncated ? "Too many hexes in view – showing the most populated. Zoom in for all." : "");
     } catch (e) {
       if (e.name !== "AbortError") showStatus("API error: " + e.message);
@@ -200,20 +231,7 @@ async function loadZones() {
   try {
     const r = await fetch(`${API}/api/sites`);
     if (!r.ok) return;
-    const fc = await r.json();
-    zoneLayers = [
-      new deck.GeoJsonLayer({
-        id: "zones", data: fc, filled: false, stroked: true, pickable: true,
-        getLineColor: [31, 58, 147, 230], lineWidthUnits: "pixels", getLineWidth: 2.5,
-        onClick: ({ object }) => object && showZone(object.properties),
-      }),
-      new deck.TextLayer({
-        id: "zone-labels", data: fc.features, getPosition: f => [f.properties.lon, f.properties.lat],
-        getText: f => String(f.properties.rank), getSize: 13, getColor: [31, 58, 147, 255],
-        fontWeight: 700, outlineWidth: 3, outlineColor: [255, 255, 255, 230],
-        fontSettings: { sdf: true }, characterSet: "0123456789",
-      }),
-    ];
+    zoneData = await r.json();
     redraw();
   } catch (e) { /* zones are optional */ }
 }

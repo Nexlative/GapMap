@@ -148,9 +148,12 @@ Model comparison (spatial CV):
 
 **Web app (branch `feature/web-app`):** `src/gapmap/webdata.py` (data layer, tested in
 `tests/test_webdata.py`), `app/backend/main.py`, `app/frontend/index.html`.
-- Zoom < 7 → res-6 aggregates (whole country, ~20 k cells); 7–9 → res 7 in the viewport;
-  ≥ 9 → res-8 hexes in the viewport (status + risk band). Uninhabited hexes are never sent.
+- Zoom < 6 → res-5 aggregates (whole country, 3,079 cells, 0.4 MB); 6–7.5 → res 6, 7.5–9 → res 7,
+  ≥ 9 → res-8 hexes (status + risk band), all in the viewport. Uninhabited hexes are never sent.
   Coarse colour = risk-weighted people / people (bins 5/15/30/50%), opacity by population.
+  (User feedback: res 6 for the whole country looked pixelated/noisy → res 5 first.)
+- Hexes are interleaved below the basemap's labels (`interleaved: true` + `beforeId`); zone
+  numbers appear from zoom 6.5, thin outlines only before that.
 - The panel shows **measured** speed only. The regression's predicted speed is hidden on purpose:
   it regresses to the mean (finds ~1% of slow hexes) and contradicts the risk score
   (e.g. P(slow) 0.88 but 88 Mb/s predicted).
