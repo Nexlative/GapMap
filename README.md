@@ -122,8 +122,8 @@ flowchart LR
 ## Repository structure
 ```
 ├── app/
-│   ├── backend/main.py        # FastAPI: /api/hexes, /api/hex/{h3}, /api/sites, /api/zones/{h3}/report.pdf
-│   └── frontend/index.html    # MapLibre + deck.gl H3 map (res 6 → 7 → 8 by zoom, zones, reasons)
+│   ├── backend/main.py        # FastAPI: /api/hexes, /api/hex/{h3}, /api/summary, /api/sites, /api/zones/{h3}/report.pdf
+│   └── frontend/index.html    # MapLibre + deck.gl map: overview / selection / zones panel, res 5 → 8 by zoom
 ├── configs/config.yaml        # all parameters (resolutions, 10 Mb/s threshold, model, budget)
 ├── data/                      # NOT committed – see data/README.md
 │   ├── raw/  interim/  processed/  external/
@@ -219,6 +219,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [ ] Compare with XGBoost / Random Forest baselines
 - [ ] Validation against BTK / TÜİK province figures
 - [x] Web app: zoom-dependent hex map (status, risk bands), expansion zones, SHAP reasons in the click panel
+- [x] Web app redesign: overview KPIs and 2026 check, rich hex panel (reasons, comparison with all hexes,
+      neighbourhood, 2026 measurement), zone list, province search, shareable links (`?hex=…`, `?zone=…`)
 - [ ] PDF "Why this zone?" report (WeasyPrint needs Pango on Windows)
 - [ ] Final report and demo
 

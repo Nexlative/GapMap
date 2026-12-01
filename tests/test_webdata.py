@@ -57,6 +57,7 @@ def test_hex_detail_hides_predicted_speed_and_finds_zone():
     fine = webdata.build_fine(pred, feats)
     unm = fine[fine.risk_band == "high"].h3.iloc[0]
     reasons = pd.DataFrame({"h3": [unm], "reason1": ["Distance to nearest city: 48 km"],
+                            "reason1_feature": ["dist_city_km"], "reason1_shap": [0.7],
                             "reason2": [None], "reason3": [None]}).set_index("h3")
     sites = pd.DataFrame({"h3_r6": [h3.cell_to_parent(CENTRE, 6)], "rank": [1], "province": ["Ankara"],
                           "lat": [39.93], "lon": [32.85], "people_in_zone": [700.0],
@@ -65,9 +66,13 @@ def test_hex_detail_hides_predicted_speed_and_finds_zone():
     data = webdata.MapData(fine=fine, reasons=reasons, sites=sites)
     d = webdata.hex_detail(data, unm)
     assert "pred_download_kbps" not in d
-    assert d["reasons"] == ["Distance to nearest city: 48 km"]
+    assert d["reasons"] == [{"text": "Distance to nearest city: 48 km", "feature": "dist_city_km", "shap": 0.7}]
     assert d["zone_rank"] == 1 and d["fixed_download_kbps"] is None
     assert webdata.hex_detail(data, "8800000000fffff") is None
+    # neighbourhood: 2 rings = 18 hexes; the toy grid has 6 other cells (1 of them uninhabited)
+    nb = d["neighbourhood"]["counts"]
+    assert sum(nb.values()) == 18 and nb["uninhabited"] == 18 - 5
+    assert nb["served"] == 2 and nb["underserved"] == 1 and nb["low"] == 1 and nb["medium"] == 1
 
     fc = webdata.site_geojson(sites, k=1)
     assert fc["features"][0]["properties"]["rank"] == 1
@@ -94,6 +99,32 @@ def test_validation_bands_reach_the_panel(tmp_path):
     assert webdata.hex_detail(data, served)["band_check"] is None            # measured: no band check
 
 
+def test_context_percentiles_risk_pct_later_and_summary():
+    pred, feats = _toy()
+    feats["dist_city_km"] = [5.0, 10.0, 40.0, 20.0, 30.0, 50.0, 1.0]       # synthetic distances
+    fine = webdata.build_fine(pred, feats)
+    later = pd.DataFrame({"tests": [12], "download_kbps": [8000.0]},
+                         index=pd.Index([fine[fine.risk_band == "high"].h3.iloc[0]], name="h3"))
+    data = webdata.MapData(fine=fine, later=later, later_year=2026)
+    high = fine[fine.risk_band == "high"].h3.iloc[0]
+    d = webdata.hex_detail(data, high)
+    ctx = {c["feature"]: c for c in d["context"]}
+    assert ctx["dist_city_km"]["value"] == 40.0
+    assert np.isclose(ctx["dist_city_km"]["pct"], 1.0)                 # farthest of the 6 inhabited hexes
+    assert np.isclose(d["risk_pct"], 1.0) and d["category"] == "high"  # highest P among the 3 unmeasured
+    assert d["later"] == {"year": 2026, "tests": 12, "kbps": 8000.0}
+    served = fine[fine.status == "served"].h3.iloc[0]
+    assert webdata.hex_detail(data, served)["risk_pct"] is None and webdata.hex_detail(data, served)["later"] is None
+
+    s = webdata.summary(data)
+    assert s["people"] == 700 and s["hexes"] == 6
+    assert s["categories"]["high"] == {"people": 200.0, "hexes": 1}
+    assert np.isclose(s["measured_share"], (100 + 50 + 300) / 700)
+    p = s["provinces"][0]
+    assert p["name"] == "Ankara" and p["people"] == 700 and np.isclose(p["risk_share"], 231 / 700, atol=1e-4)
+    assert p["bbox"][0] < p["bbox"][2] and p["bbox"][1] < p["bbox"][3]
+
+
 def test_records_rounds_and_nulls():
     df = pd.DataFrame({"h3": ["a", "b"], "x": [0.123456, np.nan]})
     assert webdata.records(df, ["h3", "x"], decimals=2) == [{"h3": "a", "x": 0.12}, {"h3": "b", "x": None}]
@@ -118,6 +149,7 @@ def test_api_hexes(client):
     assert client.get("/api/hexes?res=8&bbox=33,40,32,39").status_code == 400    # min > max
     assert client.get("/api/hexes?res=5").status_code == 400
     j = client.get("/api/hexes?res=8&bbox=32,39.5,33.5,40.5").json()
-    assert j["count"] == 6 and set(j["items"][0]) == {"h3", "status", "risk_band"}
+    assert j["count"] == 6 and set(j["items"][0]) == {"h3", "category", "population"}
+    assert client.get("/api/summary").json()["people"] == 700
     assert client.get("/api/hex/8800000000fffff").status_code == 404
     assert client.get("/api/sites").status_code == 503                           # no sites in toy data

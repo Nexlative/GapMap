@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (46 tests as of the forward-validation step).
+- `pytest` must pass before every commit (47 tests as of the web redesign).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
@@ -184,12 +184,36 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   outputs; `predictions_r8.parquet` differs (older, stale). Main outputs have no suffix now that
   res 8 is the config resolution (`features_r8.parquet` is the main feature table, keep it).
 
-**Web app (branch `feature/web-app`):** `src/gapmap/webdata.py` (data layer, tested in
-`tests/test_webdata.py`), `app/backend/main.py`, `app/frontend/index.html`.
+**Web app:** `src/gapmap/webdata.py` (data layer, tested in `tests/test_webdata.py`),
+`app/backend/main.py`, `app/frontend/index.html` (single file, no build step – keep it that way).
+- Redesign (branch `feature/web-redesign`, user feedback: panel too small / too little info,
+  colours too loud): full-height 400 px side panel with tabs Overview (KPI tiles, people by
+  status, 2026 check bars, legend with clickable category filters, top provinces) / Selection
+  (hex: hero speed-vs-10-Mb/s scale or risk score + percentile, 2026 measurement, SHAP bars,
+  "compared with all inhabited hexes" percentile strips, 2-ring neighbourhood mix, land-use
+  warning, zone link; also coarse cell / zone / province views) / Zones (list of 50, fly-to).
+  Hover tooltips, selection outline, province search, links `?hex=<h3>` / `?zone=<rank>`.
+  API: `/api/summary` (country, provinces with bbox, zones), `/api/hex/{h3}` (+ context with
+  percentiles, risk_pct, reasons with SHAP, neighbourhood, later-year measurement).
+- **Colours (validated with the dataviz skill's validate_palette.js in headless Edge – no Node
+  on this machine – against basemap land #fafaf8):** served `#c8c8c4` (receding neutral),
+  measured underserved `#dc3c3d` (status red), unmeasured risk bands one blue ordinal ramp
+  low `#6aabf1` / medium `#257de0` / high `#0f4a96`; coarse view blue sequential
+  `#cce3fd → #0e3d7e`; zones and selection = ink `#191919` outline with white halo. Rejected:
+  orange zone outline (too close to the red, ΔE 12) and violet (merges with blue under CVD),
+  served grey `#b4b4b4` (too close to low-risk blue).
 - Zoom < 6 → res-5 aggregates (whole country, 3,079 cells, 0.4 MB); 6–7.5 → res 6, 7.5–9 → res 7,
-  ≥ 9 → res-8 hexes (status + risk band), all in the viewport. Uninhabited hexes are never sent.
+  ≥ 9 → res-8 hexes (category + population), all in the viewport. Uninhabited hexes are never sent.
   Coarse colour = risk-weighted people / people (bins 5/15/30/50%), opacity by population.
   (User feedback: res 6 for the whole country looked pixelated/noisy → res 5 first.)
+- An unfilled `H3HexagonLayer` drew nothing for the selection outline → use a `PathLayer` from
+  `h3.cellToBoundary`. Headless Edge cannot go below ~500 px width (narrow screenshots crop).
+- Readability (user feedback: place names hard to read, zones drawn over names): every data
+  layer incl. zone outlines and selection goes **below** the basemap labels (`beforeId` = first
+  symbol layer); only zone numbers stay on top. Basemap label paint is overridden on load (dark
+  text, 1.5–2 px white halo). Fine-hex fill alpha 150 (served) / 190; coarse max 175.
+  Selected zone = "spotlight": world polygon with the zone as a hole, dimmed (#fafaf8 @ 150),
+  plus an ink outline – no fill inside the zone.
 - Hexes are interleaved below the basemap's labels (`interleaved: true` + `beforeId`); zone
   numbers appear from zoom 6.5, thin outlines only before that.
 - The panel shows **measured** speed only. The regression's predicted speed is hidden on purpose:
