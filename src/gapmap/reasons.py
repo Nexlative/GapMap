@@ -27,6 +27,10 @@ LABELS = {
     "prov_fixed_bb_per100": ("Fixed-broadband subscriptions per 100 people (province)", "per100"),
     "prov_fiber_share": ("Fibre share of fixed broadband (province)", "share"),
     "prov_mobile_bb_per100": ("Mobile-broadband subscriptions per 100 people (province)", "per100"),
+    "dist_major_road_km": ("Distance to nearest main road", "km"),
+    "dist_minor_road_km": ("Distance to nearest secondary road", "km"),
+    "road_km_k1": ("Road length in the hex and its 6 neighbours", "km"),
+    "share_special": ("Share of industrial / airport / military land", "share"),
 }
 
 
@@ -35,22 +39,27 @@ LABELS = {
 # always got "few people" as reason 1 (and sometimes 2 and 3), which says little to a planner.
 # The sentence is neutral ("settlement size") on purpose: the group can raise the risk because the
 # hex itself is small even when its neighbours are not, so "sparsely populated" would be wrong.
+# road_km_k1 belongs here too: it correlates 0.90 with population_k1 (log, training hexes), so on
+# its own it took reason 1 for 75% of hexes with sentences like "31 km of road" as a risk.
 # group name -> member features
 GROUPS = {
-    "population_group": ["population", "log_population", "pop_density_km2", "population_k1"],
+    "settlement_group": ["population", "log_population", "pop_density_km2", "population_k1", "road_km_k1"],
 }
 
 
-def _population_sentence(row: pd.Series) -> str:
+def _settlement_sentence(row: pd.Series) -> str:
     parts = []
     if "population" in row:
         parts.append(f"{format_value('population', row['population'])} people in the hex")
     if "population_k1" in row:
         parts.append(f"{format_value('population_k1', row['population_k1'])} with its 6 neighbours")
-    return "Settlement size: " + (", ".join(parts) if parts else "unknown")
+    text = "Settlement size: " + (", ".join(parts) if parts else "unknown")
+    if "road_km_k1" in row:
+        text += f"; {format_value('road_km_k1', row['road_km_k1'])} of road nearby"
+    return text
 
 
-GROUP_SENTENCES = {"population_group": _population_sentence}
+GROUP_SENTENCES = {"settlement_group": _settlement_sentence}
 
 
 def format_value(feature: str, value: float) -> str:

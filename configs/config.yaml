@@ -69,6 +69,13 @@ model:
     - prov_fixed_bb_per100
     - prov_fiber_share
     - prov_mobile_bb_per100
+    # OSM (scripts/build_osm_features.py), chosen by scripts/compare_features.py, Dec 2026.
+    # buildings_k1 is NOT used: OSM building mapping varies 55x per person between provinces and
+    # 46% of unmeasured hexes have none (5.5% of training hexes) – it measures mapping, not housing.
+    - dist_major_road_km
+    - dist_minor_road_km
+    - road_km_k1
+    - share_special
   n_splits: 5
   random_state: 42
   lgbm_params:
