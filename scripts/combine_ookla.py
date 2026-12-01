@@ -1,25 +1,20 @@
 """Combine several quarters of per-hex Ookla data into one table.
 
-Usage:  python scripts/combine_ookla.py --type fixed --year 2025
+Usage:  python scripts/combine_ookla.py --type fixed --year 2025 [--res 8]
 Reads   data/interim/ookla_{type}_{year}q{1..4}_r{res}.parquet (whichever exist)
 Writes  data/interim/ookla_{type}_{year}_r{res}.parquet
 Note: `devices` is summed over quarters, so the same device can be counted more than once.
 """
-import argparse
-
 import pandas as pd
 
-from gapmap.config import load_config
+from gapmap.config import load_config, resolution_args
 from gapmap.ookla import combine_periods
 
 
 def main() -> None:
     cfg = load_config()
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--type", default=cfg["ookla"]["type"])
-    ap.add_argument("--year", type=int, default=cfg["ookla"]["year"])
-    a = ap.parse_args()
-    res = cfg["grid"]["analysis_resolution"]
+    a, res, _ = resolution_args(cfg, extra=[(("--type",), {"default": cfg["ookla"]["type"]}),
+                                            (("--year",), {"type": int, "default": cfg["ookla"]["year"]})])
     inter = cfg["paths"]["interim"]
 
     frames = []

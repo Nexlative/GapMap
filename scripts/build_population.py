@@ -1,22 +1,20 @@
 """Aggregate the WorldPop raster to the H3 grid.
 
-Usage:  python scripts/build_population.py [path/to/worldpop.tif]
+Usage:  python scripts/build_population.py [--tif path/to/worldpop.tif] [--res 8]
 Default input: the first .tif found in data/raw/worldpop/
 Writes  data/interim/population_r{res}.parquet  (hexes with no people get population 0)
 """
-import sys
-
 import pandas as pd
 
-from gapmap.config import load_config
+from gapmap.config import load_config, resolution_args
 from gapmap.population import raster_to_h3
 
 
 def main() -> None:
     cfg = load_config()
-    res = cfg["grid"]["analysis_resolution"]
-    if len(sys.argv) > 1:
-        tif = sys.argv[1]
+    a, res, _ = resolution_args(cfg, extra=[(("--tif",), {"default": None})])
+    if a.tif:
+        tif = a.tif
     else:
         tifs = sorted((cfg["paths"]["raw"] / "worldpop").glob("*.tif"))
         if not tifs:
