@@ -1,15 +1,14 @@
 """Build the model table data/processed/features_r{res}.parquet.
 
-Usage:  python scripts/build_features.py [--year 2025]
+Usage:  python scripts/build_features.py [--year 2025] [--res 8]
 Needs:  grid_r7, population_r7, opencellid_tur and ookla_{fixed,mobile}_{year}_r7 parquet files
         in data/interim/ (a missing Ookla file is skipped with a warning).
 """
-import argparse
-
+import h3
 import pandas as pd
 
 from gapmap.build import build_feature_table
-from gapmap.config import REPO_ROOT, load_config
+from gapmap.config import REPO_ROOT, load_config, resolution_args
 from gapmap.context import assign_province, distance_to_places, load_provinces, province_features
 
 
@@ -24,10 +23,7 @@ def _read(path, required=True):
 
 def main() -> None:
     cfg = load_config()
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--year", type=int, default=cfg["ookla"]["year"])
-    a = ap.parse_args()
-    res = cfg["grid"]["analysis_resolution"]
+    a, res, _ = resolution_args(cfg, extra=[(("--year",), {"type": int, "default": cfg["ookla"]["year"]})])
     inter = cfg["paths"]["interim"]
 
     table = build_feature_table(
@@ -40,8 +36,11 @@ def main() -> None:
     )
     # context features: distance to towns / cities and BTK province statistics
     ctx = cfg["context"]
+    # thresholds are people per hex at the configured resolution; scale them by hex area so
+    # "town" and "city" mean the same population density at any resolution
+    scale = h3.average_hexagon_area(res, "km^2") / h3.average_hexagon_area(cfg["grid"]["analysis_resolution"], "km^2")
     for name, min_pop in ctx["places"].items():
-        table[f"dist_{name}_km"] = distance_to_places(table, min_pop)
+        table[f"dist_{name}_km"] = distance_to_places(table, min_pop * scale)
     adm1 = cfg["paths"]["provinces"]
     if adm1.exists():
         names, geoms = load_provinces(adm1)

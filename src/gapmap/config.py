@@ -17,3 +17,22 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
         cfg = yaml.safe_load(f)
     cfg["paths"] = {k: (REPO_ROOT / v) for k, v in cfg.get("paths", {}).items()}
     return cfg
+
+
+def resolution_args(cfg: dict[str, Any], argv=None, extra=None):
+    """Parse `--res N` (plus any extra arguments) for the pipeline scripts.
+
+    Returns (args, res, suffix). `suffix` is "" for the configured analysis resolution and
+    "_r{N}" otherwise, so experiments at another resolution never overwrite the main outputs
+    (predictions.parquet, cv_report.csv, model files).
+    """
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--res", type=int, default=cfg["grid"]["analysis_resolution"],
+                    help="H3 resolution (default: grid.analysis_resolution in config.yaml)")
+    for args, kwargs in (extra or []):
+        ap.add_argument(*args, **kwargs)
+    a = ap.parse_args(argv)
+    suffix = "" if a.res == cfg["grid"]["analysis_resolution"] else f"_r{a.res}"
+    return a, a.res, suffix

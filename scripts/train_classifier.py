@@ -1,6 +1,6 @@
 """Train the 'below 10 Mb/s?' classifier and update predictions for the map.
 
-Usage:  python scripts/train_classifier.py        (run scripts/train_model.py first)
+Usage:  python scripts/train_classifier.py [--res 8]   (run scripts/train_model.py first, same --res)
 Reads:  data/processed/features_r7.parquet, data/processed/predictions.parquet
 Writes: models/lgbm_{target}_slow.txt, data/processed/cv_report_classifier.csv,
         data/processed/predictions.parquet (adds p_underserved, updates status and priority)
@@ -9,13 +9,14 @@ import numpy as np
 import pandas as pd
 
 from gapmap.classify import classification_metrics, fit_classifier, oof_probabilities, pick_threshold
-from gapmap.config import REPO_ROOT, load_config
+from gapmap.config import REPO_ROOT, load_config, resolution_args
 from gapmap.model import spatial_groups
 
 
 def main() -> None:
     cfg = load_config()
-    mc, res = cfg["model"], cfg["grid"]["analysis_resolution"]
+    _, res, sfx = resolution_args(cfg)
+    mc = cfg["model"]
     thr_kbps, kind = cfg["labels"]["underserved_kbps"], mc["target"]
     beta = mc.get("classifier_beta", 1.0)
     proc = cfg["paths"]["processed"]
@@ -39,13 +40,13 @@ def main() -> None:
     print(f"\nThreshold with the best F{beta:g} score: P(slow) >= {cut:.3f}")
     print("PR-AUC baseline (random guess) = share of slow hexes =", round(y.mean(), 3))
     print("\n", report.round(3).to_string())
-    report.to_csv(proc / "cv_report_classifier.csv")
+    report.to_csv(proc / f"cv_report_classifier{sfx}.csv")
 
     model = fit_classifier(X, y, params)
     (REPO_ROOT / "models").mkdir(exist_ok=True)
-    (REPO_ROOT / "models" / f"lgbm_{kind}_slow.txt").write_text(model.booster_.model_to_string(), encoding="utf-8")
+    (REPO_ROOT / "models" / f"lgbm_{kind}_slow{sfx}.txt").write_text(model.booster_.model_to_string(), encoding="utf-8")
 
-    pred = pd.read_parquet(proc / "predictions.parquet")
+    pred = pd.read_parquet(proc / f"predictions{sfx}.parquet")
     pred = pred.merge(pd.DataFrame({"h3": t["h3"], "p_underserved": model.predict_proba(t[feats])[:, 1]}),
                       on="h3", how="left")
     measured = pred["measured"].to_numpy()
@@ -56,7 +57,7 @@ def main() -> None:
     pop_k1 = t.set_index("h3").loc[pred["h3"], "population_k1"].to_numpy()
     pred["priority"] = risk * np.log1p(pop_k1)
     pred["priority"] = (pred["priority"] / pred["priority"].max()).round(3)
-    pred.to_parquet(proc / "predictions.parquet", index=False)
+    pred.to_parquet(proc / f"predictions{sfx}.parquet", index=False)
 
     inh = pred[pred.population >= 1]
     blind = inh[~inh.measured]
