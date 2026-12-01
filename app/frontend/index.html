@@ -11,7 +11,7 @@
   <script src="https://unpkg.com/deck.gl@9.1.14/dist.min.js"></script>
   <style>
     /* Colours: validated with the dataviz palette validator against the basemap land (#fafaf8).
-       Risk bands = one blue ordinal ramp (model estimate); measured underserved = status red
+       Gap bands = one blue ordinal ramp (model estimate); measured underserved = status red
        (a measured fact); served = receding neutral; outlines = ink. */
     :root {
       --surface: #ffffff; --plane: #f6f6f4; --ink: #191919; --ink-2: #5f5f5f; --line: #e7e7e5;
@@ -160,18 +160,18 @@
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8000";
 
 // ---------- colours & labels ----------------------------------------------------------------
-const CAT = {   // map category: measured status, or risk band of an unmeasured hex
+const CAT = {   // map category: measured status, or gap band of an unmeasured hex
   served:      { hex: "#c8c8c4", label: "Served",            long: "Measured ≥ 10 Mb/s" },
   underserved: { hex: "#dc3c3d", label: "Underserved",       long: "Measured < 10 Mb/s" },
-  high:        { hex: "#0f4a96", label: "High risk",         long: "Unmeasured · top 10% risk" },
-  medium:      { hex: "#257de0", label: "Medium risk",       long: "Unmeasured · next 20%" },
-  low:         { hex: "#6aabf1", label: "Low risk",          long: "Unmeasured · remaining 70%" },
+  high:        { hex: "#0f4a96", label: "High gap",         long: "Unmeasured · top 10% gap score" },
+  medium:      { hex: "#257de0", label: "Medium gap",       long: "Unmeasured · next 20%" },
+  low:         { hex: "#6aabf1", label: "Low gap",          long: "Unmeasured · remaining 70%" },
   // sparse = drawn as an outline, not a fill: every pale fill tested was within ΔE 5 of the served
   // grey on the map (palette validator, Dec 2026), so the encoding is "no fill" instead
   sparse:      { hex: "#9b9b97", label: "Sparse",            long: "≤ 15 people, almost empty around · not ranked", outline: true },
 };
 const CAT_ORDER = ["underserved", "high", "medium", "low", "served", "sparse"];
-const SEQ = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"];   // coarse: risk-weighted share
+const SEQ = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"];   // coarse: gap-weighted share
 const BINS = [0.05, 0.15, 0.30, 0.50];
 const SEQ_LABELS = ["< 5%", "5–15%", "15–30%", "30–50%", "≥ 50%"];
 const INK = [25, 25, 25], WHITE = [255, 255, 255];
@@ -216,10 +216,10 @@ function legendHtml() {
   if (state.res === 8) {
     return `<div class="legend">` + CAT_ORDER.map(k => `<div class="row toggle ${state.hidden.has(k) ? "off" : ""}" data-cat="${k}"
         title="Click to show / hide">${catSwatch(k)}<span><b>${esc(CAT[k].label)}</b> <span class="muted">· ${esc(CAT[k].long)}</span></span></div>`).join("")
-      + `</div><p class="note">Blue = model estimate for hexes with &lt; 5 speed tests; red and grey = measured. Outlined = sparse: at most 15 people and fewer than 100 with the 6 neighbours, left out of the risk ranking and the expansion zones. Click an entry to hide it. Uninhabited hexes are not drawn.</p>`;
+      + `</div><p class="note">Blue = <b>gap score</b> for hexes with &lt; 5 speed tests: the model's 0–1 score for "below 10 Mb/s", used to rank hexes (darker = larger likely gap). Red and grey = measured. Outlined = sparse: at most 15 people and fewer than 100 with the 6 neighbours, left out of the gap ranking and the expansion zones. Click an entry to hide it. Uninhabited hexes are not drawn.</p>`;
   }
   return `<div class="legend">` + SEQ.map((c, i) => `<div class="row">${swatch(c)}<span>${SEQ_LABELS[i]}</span></div>`).join("")
-    + `</div><p class="note">Risk-weighted share of people in each cell (measured slow = 1, measured fast = 0, unmeasured = risk score). A ranking score, not the share of people below 10 Mb/s. Fainter cells have fewer people. Zoom in to see single hexes.</p>`;
+    + `</div><p class="note">Gap-weighted share of people in each cell (measured slow = 1, measured fast = 0, unmeasured = gap score). A ranking score, not the share of people below 10 Mb/s. Fainter cells have fewer people. Zoom in to see single hexes.</p>`;
 }
 
 function renderOverview() {
@@ -230,7 +230,7 @@ function renderOverview() {
   let html = `<div class="tiles">
       <div class="tile"><div class="v">${pct(s.measured_share)}</div><div class="l">of people live in hexes with reliable speed data (≥ 5 tests)</div></div>
       <div class="tile"><div class="v">${big(unmeasured)}</div><div class="l">people in inhabited hexes without enough tests</div></div>
-      <div class="tile"><div class="v">${big(c.high.people)}</div><div class="l">people in high-risk unmeasured hexes</div></div>
+      <div class="tile"><div class="v">${big(c.high.people)}</div><div class="l">people in high-gap unmeasured hexes</div></div>
       <div class="tile"><div class="v">${s.zones.length}</div><div class="l">recommended expansion zones</div></div>
     </div>
     <h2>Where people live, by status</h2>
@@ -241,19 +241,19 @@ function renderOverview() {
   const v = s.validation;
   if (v) {
     const maxv = Math.max(...Object.values(v.bands));
-    html += `<h2>Does the risk score work? Check with ${v.year} data</h2>
+    html += `<h2>Does the gap score work? Check with ${v.year} data</h2>
       <div class="bars">${["high", "medium", "low"].filter(b => b in v.bands).map(b => `
         <div class="bar-row" title="${esc(CAT[b].label)}: ${pct(v.bands[b], 1)} were below 10 Mb/s in ${v.year}">
           <span>${esc(CAT[b].label)}</span>
           <div class="bar-track"><div class="bar-fill" style="width:${100 * v.bands[b] / maxv}%;background:${CAT[b].hex}"></div></div>
           <span class="num">${pct(v.bands[b])}</span></div>`).join("")}</div>
-      <p class="note">Hexes unmeasured in 2025 that got ≥ 5 tests in ${v.year}: share really below 10 Mb/s, by the risk band the 2025 model gave them. The score ranks; it is not a probability.</p>`;
+      <p class="note">Hexes unmeasured in 2025 that got ≥ 5 tests in ${v.year}: share really below 10 Mb/s, by the gap band the 2025 model gave them. The score ranks; it is not a probability.</p>`;
   }
   html += `<h2>Legend <span class="muted">(H3 res ${state.res ?? "…"})</span></h2><div id="legend">${legendHtml()}</div>
     <h2>Layers</h2>
     <label class="legend row" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="show-zones" ${state.showZones !== false ? "checked" : ""}/>
       Recommended expansion zones (outlines)</label>
-    <h2>Highest risk share by province</h2>
+    <h2>Highest gap share by province</h2>
     ${s.provinces.slice(0, 8).map(p => `<div class="prov-item" data-prov="${esc(p.name)}"><span>${esc(p.name)}</span>
       <span class="muted">${pct(p.risk_share, 1)} · ${big(p.unmeasured_people)} unmeasured</span></div>`).join("")}
     <p class="note">Data: Speedtest® by Ookla® open data (CC BY-NC-SA), WorldPop 2025, OpenCelliD, OpenStreetMap, BTK. Non-commercial, academic use.</p>`;
@@ -279,11 +279,11 @@ function renderZones() {
   const z = state.summary?.zones || [], el = document.getElementById("tab-zones");
   if (!z.length) { el.innerHTML = `<div class="empty">No expansion zones – run scripts/select_sites.py</div>`; return; }
   const maxv = Math.max(...z.map(x => x.risk_weighted_people));
-  el.innerHTML = `<p class="note" style="margin-top:0">Greedy maximal coverage on people × risk; each zone is a res-6 cell and its neighbours (~270 km²).
-      Bar = risk-weighted people covered (a ranking score). Click a zone to fly there.</p>`
+  el.innerHTML = `<p class="note" style="margin-top:0">Greedy maximal coverage on people × gap score; each zone is a res-6 cell and its neighbours (~270 km²).
+      Bar = gap-weighted people covered (a ranking score). Click a zone to fly there.</p>`
     + z.map(x => `<div class="zone-item" data-rank="${x.rank}"><span class="rk">${x.rank}</span>
         <span><b>${esc(x.province)}</b> <span class="muted">· ${big(x.people_in_zone)} people</span></span>
-        <div class="bar-track" title="${num(x.risk_weighted_people)} risk-weighted people"><div class="bar-fill" style="width:${100 * x.risk_weighted_people / maxv}%;background:var(--ink-2)"></div></div></div>`).join("");
+        <div class="bar-track" title="${num(x.risk_weighted_people)} gap-weighted people"><div class="bar-fill" style="width:${100 * x.risk_weighted_people / maxv}%;background:var(--ink-2)"></div></div></div>`).join("");
   el.querySelectorAll(".zone-item").forEach(x => x.onclick = () => selectZone(+x.dataset.rank, true));
 }
 
@@ -310,16 +310,16 @@ async function selectHex(h3id, fly = false) {
       <div class="sub">Test-weighted mean download from ${num(d.fixed_tests)} Ookla tests in 2025</div>${speedScale(d.fixed_download_kbps)}</div>`;
   } else if (d.status === "sparse") {
     html += `<div class="hero"><div class="big">${num(d.population)} <small>people · sparse</small></div>
-      <div class="sub">At most 15 people here and fewer than 100 together with the 6 neighbouring hexes. Sparse hexes are left out of the risk ranking and the expansion zones; they still count in the population totals.</div>`;
+      <div class="sub">At most 15 people here and fewer than 100 together with the 6 neighbouring hexes. Sparse hexes are left out of the gap ranking and the expansion zones; they still count in the population totals.</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of sparse hexes that got enough tests really were below 10 Mb/s.</div>`;
     html += `<p class="note">The model's score here is ${d.p_underserved.toFixed(2)} (not ranked).${d.fixed_tests > 0 ? ` ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} in 2025, mean ${mbps(d.fixed_download_kbps)} Mb/s.` : ""}</p></div>`;
   } else {
-    html += `<div class="hero"><div class="big">${d.p_underserved.toFixed(2)} <small>risk score</small></div>
+    html += `<div class="hero"><div class="big">${d.p_underserved.toFixed(2)} <small>gap score</small></div>
       <div class="sub">Higher than ${pct(d.risk_pct)} of unmeasured hexes · ${esc(CAT[d.category].long)}</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of hexes in this band really were below 10 Mb/s.</div>`;
     const few = d.fixed_tests > 0
       ? `Only ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} here in 2025 (mean ${mbps(d.fixed_download_kbps)} Mb/s) – too few to count as measured; the model uses them as one input.`
-      : `No speed test here in 2025${d.prior ? "" : " (nor in earlier years)"}, so the model estimates the risk.`;
+      : `No speed test here in 2025${d.prior ? "" : " (nor in earlier years)"}, so the model estimates the gap score.`;
     html += `<p class="note">${few} The score ranks hexes; it is not a probability.</p></div>`;
   }
   if (d.prior) {
@@ -339,9 +339,9 @@ async function selectHex(h3id, fly = false) {
   }
   if (d.reasons.length) {
     const maxs = Math.max(...d.reasons.map(x => x.shap || 0));
-    html += `<h2>Why the model sees risk here</h2>` + d.reasons.map(x => `<div class="reason"><div class="t">${esc(x.text)}</div>
-        <div class="bar-track" title="Contribution to the risk score (log-odds): +${(x.shap || 0).toFixed(2)}"><div class="bar-fill" style="width:${100 * (x.shap || 0) / maxs}%;background:var(--c-medium)"></div></div></div>`).join("")
-      + `<p class="note">Bar = how strongly each factor raises the risk score compared with an average measured hex (SHAP).</p>`;
+    html += `<h2>Why the model sees a gap here</h2>` + d.reasons.map(x => `<div class="reason"><div class="t">${esc(x.text)}</div>
+        <div class="bar-track" title="Contribution to the gap score (log-odds): +${(x.shap || 0).toFixed(2)}"><div class="bar-fill" style="width:${100 * (x.shap || 0) / maxs}%;background:var(--c-medium)"></div></div></div>`).join("")
+      + `<p class="note">Bar = how strongly each factor raises the gap score compared with an average measured hex (SHAP).</p>`;
   } else if (!measured) {
     html += `<p class="note">Reasons are computed for the 20,000 highest-priority unmeasured hexes and all measured slow hexes.</p>`;
   }
@@ -373,9 +373,9 @@ function selectCoarse(o, res) {
   const [lat, lon] = h3.cellToLatLng(o.h3);
   const el = document.getElementById("tab-selection");
   el.innerHTML = `<div class="sel-head"><span class="where">Area overview</span><span class="badge">H3 res ${res}</span></div>
-    <div class="hero"><div class="big">${pct(o.risk_share)} <small>risk-weighted share</small></div>
+    <div class="hero"><div class="big">${pct(o.risk_share)} <small>gap-weighted share</small></div>
       <div class="sub">${num(o.people)} people in this cell</div></div>
-    <div class="facts"><div><b>${big(o.unmeasured_people)}</b>people unmeasured</div><div><b>${big(o.high_risk_people)}</b>in high-risk hexes</div>
+    <div class="facts"><div><b>${big(o.unmeasured_people)}</b>people unmeasured</div><div><b>${big(o.high_risk_people)}</b>in high-gap hexes</div>
       <div><b>${num(o.underserved_hexes)}</b>measured slow hexes</div></div>
     <button class="btn" id="zoom-in">Zoom in to single hexes</button>
     <p class="note">This cell sums the res-8 hexes inside it. Zoom in (or use the button) to click single hexes and see their reasons.</p>`;
@@ -390,8 +390,8 @@ function selectZone(rank, fly = false) {
   state.selected = { type: "zone", rank }; redraw();
   if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: 9.3 });
   document.getElementById("tab-selection").innerHTML = `<div class="sel-head"><span class="where">Expansion zone #${p.rank}</span><span class="badge">${esc(p.province)}</span></div>
-    <div class="hero"><div class="big">${num(p.risk_weighted_people)} <small>risk-weighted people</small></div>
-      <div class="sub">A ranking score: people × risk, with industrial / airport / military land discounted</div></div>
+    <div class="hero"><div class="big">${num(p.risk_weighted_people)} <small>gap-weighted people</small></div>
+      <div class="sub">A ranking score: people × gap score, with industrial / airport / military land discounted</div></div>
     <div class="facts"><div><b>${big(p.people_in_zone)}</b>people in zone</div><div><b>${big(p.unmeasured_people_in_zone)}</b>in unmeasured hexes</div>
       <div><b>${num(p.underserved_hexes_in_zone)}</b>measured slow hexes</div></div>
     ${p.special_landuse_hexes_in_zone ? `<div class="warn">${p.special_landuse_hexes_in_zone} ${p.special_landuse_hexes_in_zone === 1 ? "hex in this zone is" : "hexes in this zone are"} at least half industrial / airport / military land; their people are discounted.</div>` : ""}
@@ -410,9 +410,9 @@ function goToProvince(name) {
   setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false;
   state.selected = null; redraw();
   document.getElementById("tab-selection").innerHTML = `<div class="sel-head"><span class="where">${esc(p.name)}</span><span class="badge">Province</span></div>
-    <div class="hero"><div class="big">${pct(p.risk_share, 1)} <small>risk-weighted share</small></div>
+    <div class="hero"><div class="big">${pct(p.risk_share, 1)} <small>gap-weighted share</small></div>
       <div class="sub">${num(p.people)} people in inhabited hexes</div></div>
-    <div class="facts"><div><b>${big(p.unmeasured_people)}</b>people unmeasured</div><div><b>${big(p.high_risk_people)}</b>in high-risk hexes</div>
+    <div class="facts"><div><b>${big(p.unmeasured_people)}</b>people unmeasured</div><div><b>${big(p.high_risk_people)}</b>in high-gap hexes</div>
       <div><b>${p.zones}</b>expansion zones</div></div>
     <p class="note">${num(p.underserved_hexes)} hexes were measured below 10 Mb/s in 2025. Zoom in and click hexes for details.</p>`;
 }
@@ -456,7 +456,7 @@ function tooltip({ object, layer }) {
   if (!object || !layer) return null;
   const style = { background: "#fff", color: "#191919", borderRadius: "8px", boxShadow: "0 2px 10px rgba(0,0,0,.18)", padding: "7px 10px" };
   if (layer.id.startsWith("hex-8")) return { html: `<b>${esc(CAT[object.category]?.label)}</b><br>${num(object.population)} people · click for details`, style };
-  if (layer.id.startsWith("hex-")) return { html: `<b>${pct(object.risk_share)}</b> risk-weighted share<br>${big(object.people)} people`, style };
+  if (layer.id.startsWith("hex-")) return { html: `<b>${pct(object.risk_share)}</b> gap-weighted share<br>${big(object.people)} people`, style };
   if (layer.id === "zones") return { html: `<b>Expansion zone #${object.properties.rank}</b><br>${esc(object.properties.province)}`, style };
   return null;
 }

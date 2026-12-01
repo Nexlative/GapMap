@@ -114,6 +114,11 @@ WorldPop 2025 constrained 100 m R2025A (CC BY 4.0), BTK 2025 province table
   people but filled 75% of the high band.
 - Expansion-zone demand = population × risk (1 measured-underserved, 0 measured-served,
   P(slow) unmeasured). "Risk-weighted people" is a ranking score, not a head count.
+- **User-facing wording = "gap score", never "risk"** (user decision, Dec 2026: "risk" sounds
+  negative). Map, panel, zone report and README say gap score, high / medium / low gap (bands),
+  gap-weighted people / share. Code, data columns and API keys keep their names (`p_underserved`,
+  `risk_band`, `risk_weighted_people`, `risk_share`, `high_risk_people`) – renaming them would break
+  the data contract for no gain. This file still says "risk" in places; it means the gap score.
 
 ## 7. Results so far (fixed broadband, Ookla 2025, all 4 quarters)
 Data facts:
@@ -335,7 +340,25 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 - Basemap: CARTO Positron (free, attribution, non-commercial). URL hash `#zoom/lat/lon` = shareable view.
 - Visual check without a GUI: headless Edge `--screenshot --virtual-time-budget=60000`.
 
-**Next (rough priority):**
+**Roadmap (user, 2 Dec 2026; one branch per item, the user opens and merges the PRs):**
+1. Model improvement – done (`feature/model-backtest`, nothing adopted, see section 7).
+2. Sparse status – done (`feature/sparse-status`).
+3. "Risk" → "gap score" in user-facing text – done (`feature/gap-score`).
+4. Calibrate the score so the panel can say "≈ X% chance below 10 Mb/s" (now relative: high band
+   mean 0.88 vs 37% really slow). Learn on the 2024 → 2025 backtest, check on 2026.
+5. Hex context in the panel and zone report (`osm_context_r8.parquet` is built; schools / clinics
+   are incompletely mapped → "mapped in OSM", never "no school").
+6. Map: cell stations layer, POIs, 3D terrain / hillshade, Street View / Mapillary links.
+7. District level (geoBoundaries ADM2) + comparison with SEGE (Sanayi ve Teknoloji Bakanlığı
+   district socio-economic development index): readable for municipalities, external validation.
+8. Population check: VIIRS night lights, building footprints, district-level TÜİK population
+   (also test both as model features on the backtest).
+9. Investment: line of sight to cell sites (DEM), per-zone technology rule set (fibre / FWA 4G-5G /
+   satellite by density, distance to city and road, LoS; in line with Oughton's techno-economic
+   work – verify the papers before citing), rough cost and cost per covered person with explicit
+   unit-cost assumptions, zone ranking by gap and by cost per person.
+
+**Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):
   `src/gapmap/zone_report.py` (data + server-side SVG map from H3 boundaries, no tiles) +
   `reports/templates/zone_report.html` (A4, 2 pages: lead, KPI tiles, map, people by status,

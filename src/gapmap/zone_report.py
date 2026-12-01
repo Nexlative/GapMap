@@ -24,7 +24,7 @@ COLOURS = {"served": "#c8c8c4", "underserved": "#dc3c3d", "high": "#0f4a96", "me
 # (validator, Dec 2026), so the encoding is "no fill" instead of another colour
 SWATCH = {c: f"background:{h}" for c, h in COLOURS.items()} | {"sparse": "background:#fff;box-shadow:inset 0 0 0 1px #9b9b97"}
 CAT_LABELS = {"served": "Served (measured ≥ 10 Mb/s)", "underserved": "Underserved (measured < 10 Mb/s)",
-              "high": "Unmeasured – high risk", "medium": "Unmeasured – medium risk", "low": "Unmeasured – low risk",
+              "high": "Unmeasured – high gap", "medium": "Unmeasured – medium gap", "low": "Unmeasured – low gap",
               "sparse": "Sparse (≤ 15 people, not ranked)"}
 GROUP_LABELS = {"settlement_group": "Small settlement / sparse road network",
                 "own_group": "Few or no speed tests in the hex (training year)",
@@ -140,7 +140,7 @@ def report_data(data: MapData, rank: int) -> dict | None:
             label = GROUP_LABELS.get(feat) or LABELS.get(feat, (feat,))[0]
             reason_rows.append({"label": label, "hexes": int(cnt), "share": cnt / explained})
 
-    # unmeasured hexes with the most risk-weighted people (people × risk score) – ranking by the score
+    # unmeasured hexes with the most gap-weighted people (people × gap score) – ranking by the score
     # alone listed hexes with 1–2 inhabitants – with their first informative reason and later measurement
     unm = inside[inside["status"] == "unmeasured"].assign(rwp=lambda d: d["population"] * d["p_underserved"])
     unm = unm.sort_values("rwp", ascending=False).head(8)
