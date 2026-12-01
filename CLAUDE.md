@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (33 tests as of the web-app step).
+- `pytest` must pass before every commit (38 tests as of the OSM land-use step).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
@@ -63,6 +63,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Regression | `python scripts/train_model.py` | `predictions.parquet`, `cv_report.csv`, `models/` |
 | Classifier | `python scripts/train_classifier.py` (after train_model) | updates `predictions.parquet` |
 | SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
+| OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -138,8 +139,9 @@ Model comparison (spatial CV):
   populated": the neighbourhood is often not sparse, the hex itself is small.
   Known oddity: short dist_city_km (e.g. 0.9 km) sometimes appears as a risk reason;
   OpenCelliD gaps can give very large operator distances (e.g. 94 km).
-- 50 zones cover 16.7% of risk-weighted people. Provinces: Şanlıurfa 13, Ordu 6, Trabzon 5,
-  Hatay 4, Samsun 4, Diyarbakır 3, others 1–2. Plausible but not externally validated;
+- 50 zones cover 16.6% of risk-weighted people (after the OSM land-use correction). Provinces:
+  Şanlıurfa 14, Ordu 6, Trabzon 5, Hatay 4, Samsun 4, Diyarbakır 2, Mardin 2, Antalya 2, others 1.
+  Plausible but not externally validated;
   Antalya #2 is driven by 31 measured underserved hexes – worth a look.
 - Leftovers from the res-8 experiment: `cv_report_r8.csv`, `cv_report_classifier_r8.csv`,
   `models/lgbm_fixed_r8.txt`, `models/lgbm_fixed_slow_r8.txt` are byte-identical to the main
@@ -165,11 +167,19 @@ Model comparison (spatial CV):
 **Next (rough priority):**
 - PDF "Why this zone?" report (`reports/templates/zone_report.html`, WeasyPrint/Pango on Windows).
 - More features for rural accuracy: terrain (Copernicus DEM), distance to main roads (OSM).
-- **Special land use (user's note, 1 Dec 2026):** organised industrial zones (OSB), airports,
-  ports, military areas etc. may get wrong results: few residents in WorldPop but business/
-  dedicated connections, or few residential speed tests. Plan: take OSM polygons
-  (`landuse=industrial`, `aeroway=aerodrome`, …), flag affected hexes, and exclude or mark them
-  in status, risk bands, reasons and zone demand. Not started.
+- **Special land use (user's idea, done on branch `feature/osm-landuse`, 1 Dec 2026):**
+  Geofabrik Turkey extract (625 MB, MD5-checked; the server is slow, ~0.2–0.5 MB/s, and reset the
+  connection once – use `curl -C - --retry-all-errors`). `build_landuse.py` → 11,736 OSM areas
+  (OSB 219 by name, other industrial 8,904, military 2,465, airport 111, port 37); 16,193 hexes
+  touched, 2,707 ≥ 50% covered. OSB name match misses some (TEKNOSAB, "Sanayi Bölgesi/Sitesi")
+  – they still count as industrial, so the union (`share_special`) is complete.
+  Finding: WorldPop puts people into factory buildings (Diyarbakır OSB hex: 5,387 "people",
+  measured underserved) → old zone #14 got 72% of its demand from the OSB.
+  User decision: (1) zone demand × (1 − share_special) (`siting.discount_special_landuse`),
+  (2) warning in the map panel when ≥ 10% special. Model training and status/risk bands are
+  unchanged. Effect: 1.2% of demand removed, 47 of 50 zones unchanged, Diyarbakır OSB zone and
+  two Samsun zones replaced. Dense mixed hexes (e.g. İstanbul Bağcılar, ~31 k people, 58%
+  "industrial") are only partly discounted – people do live there.
 - External validation: province-level aggregates vs BTK / TÜİK.
 - Update `docs/deliverables/GapMap_Turkiye_Literature_Data_Technology.docx` Part 2 (still says the
   tile data could not be downloaded) with the real findings; final report and demo.

@@ -139,6 +139,7 @@ python scripts/build_features.py                       # -> data/processed/featu
 python scripts/train_model.py                          # regression -> predictions.parquet, cv_report.csv
 python scripts/train_classifier.py                     # risk score + risk band -> predictions.parquet
 python scripts/explain_zones.py                        # SHAP reasons -> reasons.parquet
+python scripts/build_landuse.py                        # OSM industrial/airport/military areas -> landuse_r8.parquet
 python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
 
 # 7) run the app

@@ -27,6 +27,7 @@
     td { padding: 2px 0; vertical-align: top; }
     td:first-child { color: var(--muted); width: 48%; }
     ol { margin: 4px 0 0; padding-left: 20px; }
+    .warn { background: #fff4d6; border-left: 3px solid #d99a00; padding: 6px 8px; margin: 8px 0; font-size: 13px; }
     #status { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); background: #fff;
               padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px rgba(0,0,0,.2); font-size: 13px; }
     label { cursor: pointer; }
@@ -98,6 +99,17 @@ let pdfAvailable = false;
 fetch(`${API}/api/health`).then(r => r.json()).then(h => { pdfAvailable = h.pdf_available; }).catch(() => {});
 
 const STATUS_TEXT = { served: "Served (measured)", underserved: "Underserved (measured)", unmeasured: "Unmeasured" };
+const LANDUSE_TEXT = { osb: "an organised industrial zone (OSB)", industrial: "industrial land", airport: "an airport",
+                       military: "a military area", port: "a port" };
+const LANDUSE_WARN_SHARE = 0.10;
+
+function landuseWarning(d) {
+  if (!(d.share_special >= LANDUSE_WARN_SHARE)) return "";
+  const what = LANDUSE_TEXT[d.landuse_class] || "special land use";
+  return `<div class="warn"><b>${pct(d.share_special)} of this hex is ${esc(what)}</b> (OpenStreetMap).
+    WorldPop can count factory or terminal buildings as homes, and connections here are often business lines,
+    so population, status and risk are less reliable. Expansion zones discount this share.</div>`;
+}
 
 async function showHex(h3) {
   const el = document.getElementById("info");
@@ -115,7 +127,7 @@ async function showHex(h3) {
   if (measured) pairs.push(["Measured download", `${(d.fixed_download_kbps / 1000).toFixed(1)} Mb/s <span class="note">(test-weighted mean)</span>`]);
   else pairs.push(["Risk score P(< 10 Mb/s)", d.p_underserved.toFixed(2)], ["Risk band", esc(d.risk_band)]);
   if (d.zone_rank) pairs.push(["Expansion zone", `#${d.zone_rank}`]);
-  let html = rows(pairs);
+  let html = landuseWarning(d) + rows(pairs);
   if (d.reasons.length) {
     html += `<h2>Why at risk?</h2><ol>${d.reasons.map(s => `<li>${esc(s)}</li>`).join("")}</ol>
              <p class="note">Top factors raising the model's risk score (SHAP), compared with an average measured hex.</p>`;
@@ -143,8 +155,9 @@ function showZone(p) {
     ["People in zone", num(p.people_in_zone)],
     ["People in unmeasured hexes", num(p.unmeasured_people_in_zone)],
     ["Measured underserved hexes", num(p.underserved_hexes_in_zone)],
+    ["Hexes ≥ 50% industrial / airport / military", num(p.special_landuse_hexes_in_zone)],
     ["Risk-weighted people", num(p.risk_weighted_people)],
-  ]) + `<p class="note">Chosen by greedy maximal coverage on people × risk (a res-6 cell and its neighbours, ~270 km²). Risk-weighted people is a ranking score, not a head count.</p>`;
+  ]) + `<p class="note">Chosen by greedy maximal coverage on people × risk (a res-6 cell and its neighbours, ~270 km²), with people in OSB, industrial, airport, military and port areas discounted. Risk-weighted people is a ranking score, not a head count.</p>`;
 }
 
 // ---- map -------------------------------------------------------------------------------------
