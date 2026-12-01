@@ -53,7 +53,7 @@ model:
   target: fixed             # fixed | mobile – which Ookla speed to predict (log1p of download kbps)
   min_tests_train: 5        # train only on hexes with at least this many tests
   classifier_beta: 1.0      # slow-hex classifier threshold = best F-beta (>1 favours recall)
-  features:                 # columns of features_r7.parquet used by the model
+  features:                 # columns of features_r{res}.parquet used by the model
     - population
     - log_population
     - pop_density_km2

@@ -1,7 +1,7 @@
 """Train the first speed model with spatial block cross-validation.
 
-Usage:  python scripts/train_model.py [--res 8]   (other resolutions write *_r8 outputs)
-Needs:  data/processed/features_r7.parquet (scripts/build_features.py)
+Usage:  python scripts/train_model.py [--res N]   (a resolution other than the config one writes *_rN outputs)
+Needs:  data/processed/features_r{res}.parquet (scripts/build_features.py)
 Writes: models/lgbm_{target}.txt, data/processed/predictions.parquet, data/processed/cv_report.csv
 """
 import numpy as np

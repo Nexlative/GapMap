@@ -24,30 +24,49 @@ SDG Target 9.c calls for universal and affordable Internet access. The ITU / UN 
 a hexagon whose speed is below 10 Mb/s is **underserved**.
 
 Official Turkish statistics (BTK, TÜİK) are published only per province or region. They cannot
-show *where inside a province* the gaps are. GapMap works at roughly 5–6 km² resolution.
+show *where inside a province* the gaps are. GapMap works at H3 resolution 8 (≈ 0.8 km² per
+hexagon in Turkey).
 
 ## Key findings so far
-First results from the 2025 data, before any modelling (fixed broadband, H3 resolution 7):
+Fixed broadband, Ookla 2025 (4 quarters), H3 resolution 8:
 
 | | Value |
 |---|---|
-| Hexagons covering Turkey | 139,846 |
-| Hexagons with at least one Ookla test (2025, 4 quarters) | 24,523 |
-| Hexagons with reliable data (≥ 5 tests) | 12,952 (9.3%) |
-| Population in hexagons with reliable data | 74.7 M (87.5%) |
-| Population in hexagons with **no or few tests** | **≈ 10.6 M (12.4%)** |
-| Population in reliable hexagons below 10 Mb/s | 506 k (0.7%) |
-| Hexagons with ≥ 1,000 people but **zero tests** in 2025 | **497** (≈ 791 k people) |
+| Hexagons covering Turkey | 979,081 |
+| Hexagons with at least one fixed Ookla test | 54,457 |
+| Hexagons with reliable data (≥ 5 tests) | 28,254 (2.9%) |
+| Population in hexagons with reliable data | 69.5 M (80.0%) |
+| Population in hexagons with **no or few tests** | **≈ 17.4 M (20.0%)** |
+| Population in hexagons with **no test at all** (neither fixed nor mobile) | **9.7 M (11.2%)** in 301,540 hexagons |
+| Population in reliable hexagons below 10 Mb/s | 424 k (0.6%) |
+| Hexagons with ≥ 1,000 people but **zero fixed tests** | **629** (≈ 1.05 M people) |
 
 Speed tests are concentrated in cities. The places where data is missing are mostly rural –
-exactly where the model has to predict. Population: WorldPop 2025 (total 85.3 M, 99.1% of the
-TÜİK 2025 figure). Speed: Speedtest® by Ookla® open data.
+exactly where the model has to predict. Population: WorldPop 2025 (86.9 M on the grid, 100.9% of
+the TÜİK 2025 figure of 86.1 M; the raster itself sums to 87.6 M). Speed: Speedtest® by Ookla®
+open data (test averages per tile; we use the test-weighted mean per hexagon).
+
+**Model (spatial block cross-validation, 28,254 hexagons with ≥ 5 tests):**
+
+| | Spatial CV | Random CV |
+|---|---|---|
+| Regression R² (log download speed) | 0.29 | 0.41 |
+| Regression R², lowest-density 25% of hexagons | 0.07 | – |
+| Median baseline R² | 0.00 | – |
+| "Below 10 Mb/s" classifier ROC-AUC | 0.78 | – |
+| Classifier PR-AUC (random baseline = 0.057) | 0.15 | – |
+| Classifier ROC-AUC, lowest-density 25% | 0.60 | – |
+
+The classifier ranks hexagons well, but its yes/no flags have low precision (~15%). Unmeasured
+hexagons therefore get a **risk score and a relative risk band** (high = top 10%, medium = next
+20%), not an "underserved" label. The model is weakest in sparsely populated hexagons – exactly
+where the blind spots are; more features (terrain, roads) are the next step.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Ookla speed tiles] --> G[H3 grid<br/>res 7]
+    A[Ookla speed tiles] --> G[H3 grid<br/>res 8]
     B[OpenCelliD sites] --> F
     C[WorldPop] --> F
     D[OSM roads] --> F
@@ -64,12 +83,12 @@ flowchart LR
 
 | Step | What | Where in code |
 |---|---|---|
-| 1. Grid | Turkey → H3 hexagons (res 7 = 139,846 cells for prediction, res 6 = 19,992 cells for siting; geoBoundaries outline) | `src/gapmap/grid.py` |
+| 1. Grid | Turkey → H3 hexagons (res 8 = 979,081 cells for prediction, res 6 = 19,992 cells for siting; geoBoundaries outline) | `src/gapmap/grid.py` |
 | 2. Speed data | Ookla tiles → test-weighted mean speed per hex | `src/gapmap/ookla.py` |
 | 3. Labels | `underserved` (< 10 Mb/s), `served`, or `unmeasured` (too few tests) | `src/gapmap/labels.py` |
 | 4. Features | Distance to nearest site (any / 4G / 5G / per operator), sites within 5 km, population, terrain, roads | `src/gapmap/features.py` |
 | 5. Model | LightGBM, validated with **spatial block cross-validation** | `src/gapmap/model.py` |
-| 6. Explain | SHAP → top reasons in plain language | `src/gapmap/explain.py` |
+| 6. Explain | LightGBM TreeSHAP → top-3 reasons in plain language | `src/gapmap/reasons.py` |
 | 7. Siting | Greedy maximal-coverage algorithm (≥ 63% of optimum guaranteed) | `src/gapmap/siting.py` |
 | 8. App | REST API + interactive hex map + PDF report | `app/`, `src/gapmap/report.py` |
 
@@ -101,22 +120,28 @@ pip install -e .                                       # makes `import gapmap` w
 pytest                                                 # all tests should pass
 
 # 1) put the Turkey outline at data/external/turkey_adm0.geojson (see data/README.md)
-python scripts/build_grid.py                           # -> data/interim/grid_r7.parquet, grid_r6.parquet
+python scripts/build_grid.py                           # -> data/interim/grid_r8.parquet, grid_r6.parquet
 
 # 2) speed data (reads the global file remotely, keeps Turkey only) – one run per quarter, then combine
 python scripts/download_ookla.py --type fixed --year 2025 --quarter 4   # repeat for quarters 1-3
-python scripts/combine_ookla.py --type fixed --year 2025                # -> ookla_fixed_2025_r7.parquet
+python scripts/combine_ookla.py --type fixed --year 2025                # -> ookla_fixed_2025_r8.parquet
 
 # 3) cell sites (free token from opencellid.org; copy .env.example to .env)
 python scripts/download_opencellid.py
 
 # 4) population (put the WorldPop GeoTIFF in data/raw/worldpop/, see data/README.md)
-python scripts/build_population.py                     # -> population_r7.parquet
+python scripts/build_population.py                     # -> population_r8.parquet
 
 # 5) model table: one row per hex with features + fixed/mobile speed targets
-python scripts/build_features.py                       # -> data/processed/features_r7.parquet
+python scripts/build_features.py                       # -> data/processed/features_r8.parquet
 
-# 6) run the app (after the training notebook writes data/processed/predictions.parquet)
+# 6) models, reasons and expansion zones
+python scripts/train_model.py                          # regression -> predictions.parquet, cv_report.csv
+python scripts/train_classifier.py                     # risk score + risk band -> predictions.parquet
+python scripts/explain_zones.py                        # SHAP reasons -> reasons.parquet
+python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
+
+# 7) run the app
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
 ```
 > WeasyPrint (PDF reports) needs the Pango library. On Windows, follow the
@@ -145,16 +170,18 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 ## Roadmap
 - [x] Proposal, presentation, literature / data / technology review (`docs/deliverables/`)
 - [x] Repository skeleton, config, H3 grid, Ookla and OpenCelliD loaders, siting algorithm, tests
-- [x] H3 grid of Turkey built (139,846 hexes at res 7)
+- [x] H3 grid of Turkey built (979,081 hexes at res 8, chosen over res 7 after a measured comparison)
 - [x] Ookla fixed 2025 (4 quarters combined), OpenCelliD (MCC 286) and WorldPop population on the grid
-- [x] First EDA: 87.5% of the population lives in hexes with reliable speed data; ~10.6 M people (12.4%) in hexes with no or few tests
+- [x] First EDA: 80.0% of the population lives in hexes with reliable speed data; 9.7 M people (11.2%) in hexes with no test at all
 - [x] Ookla mobile 2025
 - [x] Feature table (population, neighbour population, distances to cell sites per radio/operator, sites within 5 km, fixed + mobile speed)
+- [x] LightGBM regression and "below 10 Mb/s" classifier with spatial block CV
+- [x] Risk score and relative risk bands, SHAP reasons in plain language
+- [x] Expansion zones (greedy maximal coverage at res 6)
 - [ ] Terrain (Copernicus DEM) and road (OSM) features
 - [ ] EDA notebook with charts and maps (`notebooks/01_eda.ipynb`)
-- [ ] Train LightGBM with spatial CV, compare with XGBoost / Random Forest baselines
-- [ ] SHAP reasons and priority score
-- [ ] Site recommendations and validation against BTK / TÜİK figures
+- [ ] Compare with XGBoost / Random Forest baselines
+- [ ] Validation against BTK / TÜİK province figures
 - [ ] Web app: map, filters, PDF report
 - [ ] Final report and demo
 
