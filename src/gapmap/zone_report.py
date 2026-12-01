@@ -21,7 +21,9 @@ from .webdata import CATEGORIES, CONTEXT, MapData
 COLOURS = {"served": "#c8c8c4", "underserved": "#dc3c3d", "high": "#0f4a96", "medium": "#257de0", "low": "#6aabf1"}
 CAT_LABELS = {"served": "Served (measured ≥ 10 Mb/s)", "underserved": "Underserved (measured < 10 Mb/s)",
               "high": "Unmeasured – high risk", "medium": "Unmeasured – medium risk", "low": "Unmeasured – low risk"}
-GROUP_LABELS = {"settlement_group": "Small settlement / sparse road network"}
+GROUP_LABELS = {"settlement_group": "Small settlement / sparse road network",
+                "own_group": "Few or no speed tests in the hex (training year)",
+                "prior_group": "Earlier speed tests in the hex (previous years)"}
 # sites_5km is left out: its median is 0 both in most zones and in Türkiye, so it says nothing here
 COMPARE = ["dist_city_km", "dist_town_km", "dist_major_road_km", "dist_turk_telekom_km", "dist_any_km", "prov_fiber_share"]
 

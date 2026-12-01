@@ -4,7 +4,8 @@ Usage:  python scripts/build_features.py [--year 2025] [--res 8]
 Needs:  grid_r{res}, population_r{res}, opencellid_tur and ookla_{fixed,mobile}_{year}_r{res} parquet files
         in data/interim/ (a missing Ookla file is skipped with a warning); optional
         osm_features_r{res}.parquet from scripts/build_osm_features.py and
-        terrain_r{res}.parquet from scripts/build_terrain.py.
+        terrain_r{res}.parquet from scripts/build_terrain.py; quarterly ookla_fixed_{year}q{1..4}
+        and earlier-year ookla_fixed_{prior}_r{res} files (signals.prior_years in config.yaml).
 """
 import h3
 import pandas as pd
@@ -12,6 +13,7 @@ import pandas as pd
 from gapmap.build import build_feature_table
 from gapmap.config import REPO_ROOT, load_config, resolution_args
 from gapmap.context import assign_province, distance_to_places, load_provinces, province_features
+from gapmap.signals import add_signal_features
 
 
 def _read(path, required=True):
@@ -59,6 +61,19 @@ def main() -> None:
     terrain = _read(inter / f"terrain_r{res}.parquet", required=False)
     if terrain is not None:
         table = table.merge(terrain, on="h3", how="left")
+
+    # measurement signals (src/gapmap/signals.py): own sparse tests (leave-one-quarter-out labels
+    # for training rows) and the hex's own speed in earlier years
+    quarters = [pd.read_parquet(p) for q in (1, 2, 3, 4)
+                if (p := inter / f"ookla_fixed_{a.year}q{q}_r{res}.parquet").exists()]
+    prior_years = cfg.get("signals", {}).get("prior_years", [])
+    priors = [_read(inter / f"ookla_fixed_{y}_r{res}.parquet", required=False) for y in prior_years]
+    priors = [p for p in priors if p is not None]
+    if len(quarters) < 4:
+        print(f"Warning: only {len(quarters)} quarterly fixed files for {a.year} – fewer simulated sparse observations")
+    table = add_signal_features(table, quarters, priors, cfg["labels"]["min_tests"], cfg["model"]["random_state"])
+    print(f"Signals: {table['own_tests'].notna().sum():,} hexes with an own sparse observation, "
+          f"{(table['prior_tests'] > 0).sum():,} with tests in {prior_years}")
 
     out = cfg["paths"]["processed"] / f"features_r{res}.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)

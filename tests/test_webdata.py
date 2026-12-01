@@ -153,3 +153,15 @@ def test_api_hexes(client):
     assert client.get("/api/summary").json()["people"] == 700
     assert client.get("/api/hex/8800000000fffff").status_code == 404
     assert client.get("/api/sites").status_code == 503                           # no sites in toy data
+
+
+def test_prior_measurement_reaches_the_panel():
+    pred, feats = _toy()
+    feats["prior_log_kbps"] = [np.nan, np.nan, np.log1p(4000), np.nan, np.nan, np.nan, np.nan]
+    feats["prior_tests"] = [np.nan, np.nan, 3, np.nan, np.nan, np.nan, np.nan]
+    data = webdata.MapData(fine=webdata.build_fine(pred, feats), prior_label="2023–24")
+    cells = sorted(h3.grid_disk(CENTRE, 1))
+    d = webdata.hex_detail(data, cells[2])
+    assert d["prior"]["years"] == "2023–24" and d["prior"]["tests"] == 3
+    assert d["prior"]["kbps"] == pytest.approx(4000)
+    assert webdata.hex_detail(data, cells[3])["prior"] is None

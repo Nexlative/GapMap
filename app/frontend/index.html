@@ -307,7 +307,14 @@ async function selectHex(h3id, fly = false) {
     html += `<div class="hero"><div class="big">${d.p_underserved.toFixed(2)} <small>risk score</small></div>
       <div class="sub">Higher than ${pct(d.risk_pct)} of unmeasured hexes · ${esc(CAT[d.category].long)}</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of hexes in this band really were below 10 Mb/s.</div>`;
-    html += `<p class="note">Only ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} here in 2025 – too few to measure, so the model estimates the risk. The score ranks hexes; it is not a probability.</p></div>`;
+    const few = d.fixed_tests > 0
+      ? `Only ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} here in 2025 (mean ${mbps(d.fixed_download_kbps)} Mb/s) – too few to count as measured; the model uses them as one input.`
+      : `No speed test here in 2025${d.prior ? "" : " (nor in earlier years)"}, so the model estimates the risk.`;
+    html += `<p class="note">${few} The score ranks hexes; it is not a probability.</p></div>`;
+  }
+  if (d.prior) {
+    html += `<div class="callout"><b>${d.prior.kbps >= 10000 ? "✓" : "✕"} Earlier measurement (${esc(d.prior.years || "earlier years")}):</b> ${mbps(d.prior.kbps)} Mb/s from ${num(d.prior.tests)} test${d.prior.tests === 1 ? "" : "s"}
+      ${d.prior.tests < 5 ? `<span class="muted">(fewer than 5 tests – indicative only)</span>` : ""}</div>`;
   }
   if (d.later && d.later.tests > 0) {
     const ok = d.later.kbps >= 10000;

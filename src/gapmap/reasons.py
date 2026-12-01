@@ -44,9 +44,40 @@ LABELS = {
 # road_km_k1 belongs here too: it correlates 0.90 with population_k1 (log, training hexes), so on
 # its own it took reason 1 for 75% of hexes with sentences like "31 km of road" as a risk.
 # group name -> member features
+#
+# Measurement signals (signals.py): speed and test count only make sense together, so each pair is
+# one reason. A missing value is itself information ("no test here at all"), and SHAP can give it a
+# positive contribution, so the sentence covers that case too.
 GROUPS = {
     "settlement_group": ["population", "log_population", "pop_density_km2", "population_k1", "road_km_k1"],
+    "own_group": ["own_log_kbps", "own_tests"],
+    "prior_group": ["prior_log_kbps", "prior_tests"],
 }
+# measurement group -> its test-count column (see top_reasons)
+MEASUREMENT_GROUPS = {"own_group": "own_tests", "prior_group": "prior_tests"}
+# Year labels in the measurement sentences; scripts/explain_zones.py sets them from config.yaml.
+YEARS = {"own": "2025", "prior": "2023–24"}
+
+
+def _measured(kbps_log, tests) -> tuple[str, str] | None:
+    if tests is None or not np.isfinite(tests) or tests <= 0 or not np.isfinite(kbps_log):
+        return None
+    n = int(round(tests))
+    return f"{np.expm1(kbps_log) / 1000:.1f} Mb/s", f"{n} test{'s' if n != 1 else ''}"
+
+
+def _own_sentence(row: pd.Series) -> str:
+    m = _measured(row.get("own_log_kbps", np.nan), row.get("own_tests", np.nan))
+    if m is None:
+        return f"No Ookla speed test in this hex in {YEARS['own']}"
+    return f"Few speed tests here in {YEARS['own']}: {m[1]}, mean {m[0]}"
+
+
+def _prior_sentence(row: pd.Series) -> str:
+    m = _measured(row.get("prior_log_kbps", np.nan), row.get("prior_tests", np.nan))
+    if m is None:
+        return f"No Ookla speed test in this hex in {YEARS['prior']}"
+    return f"Earlier measurement ({YEARS['prior']}): mean {m[0]} from {m[1]}"
 
 
 def _settlement_sentence(row: pd.Series) -> str:
@@ -61,7 +92,8 @@ def _settlement_sentence(row: pd.Series) -> str:
     return text
 
 
-GROUP_SENTENCES = {"settlement_group": _settlement_sentence}
+GROUP_SENTENCES = {"settlement_group": _settlement_sentence, "own_group": _own_sentence,
+                   "prior_group": _prior_sentence}
 
 
 def format_value(feature: str, value: float) -> str:
@@ -118,6 +150,13 @@ def top_reasons(X: pd.DataFrame, contrib: pd.DataFrame, k: int = 3) -> pd.DataFr
     """For every row: the k features (or feature groups, see GROUPS) that raise the risk most, as
     names, SHAP values and sentences. Fewer than k reasons are returned when fewer push the risk up."""
     cg = group_contributions(contrib, list(X.columns))
+    # A missing measurement raises the risk for almost every unmeasured hex (the SHAP baseline is
+    # mostly training hexes, nearly all with earlier tests): as reason 1 it took 80% of the top
+    # unmeasured hexes and pushed out the informative reasons. So a measurement group is only a
+    # reason when the hex HAS such tests; the panel states "no test" separately.
+    for group, tests_col in MEASUREMENT_GROUPS.items():
+        if group in cg.columns and tests_col in X.columns:
+            cg.loc[~(X[tests_col].fillna(0).to_numpy() > 0), group] = -np.inf
     names = list(cg.columns)
     vals = cg.to_numpy()
     order = np.argsort(-vals, axis=1)[:, :k]

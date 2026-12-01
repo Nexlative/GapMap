@@ -11,11 +11,15 @@ import numpy as np
 import pandas as pd
 
 from gapmap.config import REPO_ROOT, load_config, resolution_args
-from gapmap.reasons import contributions, top_reasons
+from gapmap.reasons import YEARS, contributions, top_reasons
 
 
 def main() -> None:
     cfg = load_config()
+    prior = cfg.get("signals", {}).get("prior_years", [])
+    YEARS["own"] = str(cfg["ookla"]["year"])
+    if prior:
+        YEARS["prior"] = str(prior[0]) if len(prior) == 1 else f"{min(prior)}–{str(max(prior))[-2:]}"
     _, res, sfx = resolution_args(cfg)
     mc, ec = cfg["model"], cfg["explain"]
     proc = cfg["paths"]["processed"]
