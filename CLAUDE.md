@@ -1,0 +1,143 @@
+# CLAUDE.md – GapMap Türkiye
+
+Read this first. It is the hand-over from earlier work (Nov–Dec 2026) and the source of truth for
+decisions, numbers and working rules.
+
+## 1. Project
+- **GapMap Türkiye** – explainable AI planner for broadband expansion in Turkey.
+  SIC 20 AI Capstone (Samsung Innovation Campus), Group 1. UN SDG 9, Target 9.c.
+- Team: **Yağız Sedat Metin** (GitHub `Nexlative`, the user) and **Burak Evren**.
+- Deadline: **January 2027** (final report + demo).
+- Repos:
+  - `Nexlative/GapMap` (private) – working repo, all development happens here.
+  - `edasaruhan/SIC_AI_20_Capstone_Group_1` – official team repo; final code will be moved there later.
+- Idea: split Turkey into H3 hexagons → predict broadband quality where it is not measured →
+  explain each prediction (SHAP) → recommend expansion zones (greedy maximal coverage) →
+  web map + one-page "Why this zone?" PDF report.
+
+## 2. How to work with the user
+- **Talk to the user in Turkish.** Code, comments, commit messages, docs and README stay in English.
+- Be honest and precise. Never invent numbers, sources or results. Verify by running code.
+  Say clearly when something is a guess, untested, or a limitation.
+- The user wants to diagnose problems independently first; explain *why* something failed.
+- **Git: the user opens and merges pull requests himself.** Do not `git push`, open PRs or merge
+  unless he explicitly asks in that session. Preparing changes on a local branch and committing
+  is fine when asked.
+- Ask before long-running or destructive commands (deleting data, re-downloading, force push).
+
+## 3. Environment (user's machine)
+- Windows, PowerShell. Repo: `C:\Users\sedat\Desktop\sic_capstone\GapMap`. Python 3.14 in `.venv`.
+- Always activate first: `.venv\Scripts\activate` (prompt shows `(.venv)`).
+- Run every command from the repo root (not from `src\gapmap`).
+- **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
+  them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
+  `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
+- `pytest` must pass before every commit (26 tests as of the risk/SHAP/siting step).
+- WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
+
+## 4. Git workflow
+1. `git checkout main && git pull`
+2. `git checkout -b feature/<short-name>` (new, never-used name)
+3. change → `pytest` → `git add <files>` → `git commit -m "..."`
+4. user pushes and opens the PR, merges, deletes the branch.
+- Never push new commits to a branch whose PR is already merged (it happened once: the commit
+  did not reach main and needed a second PR).
+- Never commit data, models, `.env` (all in `.gitignore`). Small reference tables live in
+  `data/reference/` and are committed.
+
+## 5. Pipeline (run in this order)
+All scripts read `configs/config.yaml`. `--res N` runs any step at another H3 resolution; outputs
+then get a `_rN` suffix so they never overwrite the main ones.
+
+| Step | Command | Output |
+|---|---|---|
+| Grid | `python scripts/build_grid.py` (`--res 8 --simplify 0.001` for speed) | `data/interim/grid_r{res}.parquet` |
+| Ookla download (once per quarter/type) | `python scripts/download_ookla.py --type fixed --year 2025 --quarter 1` | `data/raw/ookla_*_tur_bbox.parquet` + interim |
+| Ookla re-grid (no download) | `python scripts/regrid_ookla.py` | `ookla_{fixed,mobile}_2025_r{res}.parquet` |
+| Combine quarters | `python scripts/combine_ookla.py --type fixed --year 2025` | combined table |
+| OpenCelliD | `python scripts/download_opencellid.py` (token in `.env`) | `opencellid_tur.parquet` |
+| Population | `python scripts/build_population.py` | `population_r{res}.parquet` |
+| Features | `python scripts/build_features.py` | `data/processed/features_r{res}.parquet` |
+| Regression | `python scripts/train_model.py` | `predictions.parquet`, `cv_report.csv`, `models/` |
+| Classifier | `python scripts/train_classifier.py` (after train_model) | updates `predictions.parquet` |
+| SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
+| Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
+| Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
+
+Data inputs (not in Git; see `data/README.md`): geoBoundaries ADM0/ADM1 in `data/external/`,
+Ookla open data (CC BY-NC-SA 4.0, non-commercial), OpenCelliD MCC 286 (CC BY-SA 4.0),
+WorldPop 2025 constrained 100 m R2025A (CC BY 4.0), BTK 2025 province table
+(`data/reference/btk_province_2025.csv`). Team members get the processed data as
+`GapMap_data_2025.zip` from the team Google Drive folder "GapMap data".
+
+## 6. Key decisions (do not change silently)
+- **Analysis resolution = H3 res 8** (~0.74 km², 979,081 hexes). Chosen after a measured res-7 vs
+  res-8 comparison (table below): better classifier ranking, finer blind spots.
+  **Siting resolution = res 6** (~36 km²). Spatial CV blocks = res-4 parents.
+- Town/city thresholds (2,000 / 20,000 people) are defined per **res-7 hex**
+  (`context.reference_resolution: 7`) and scaled by hex area, so they mean the same density at any
+  resolution. (A bug once scaled them to the analysis resolution – fixed.)
+- Target: **fixed broadband**, log1p(download kbps). Train on hexes with ≥ 5 tests,
+  sample weight log1p(tests). Always report **spatial block CV**, plus random CV and a median baseline.
+- Threshold: **10 Mb/s** = ITU / UN Tech Envoy 2030 universal meaningful connectivity target
+  (100% of fixed-broadband subscriptions ≥ 10 Mb/s) – not "Broadband Commission".
+- Ookla open-data speeds are **test averages per tile, not medians**. Per hex we use the
+  test-weighted mean.
+- The classifier ranks well but its yes/no flags are unreliable (precision ~15–18%). So
+  **unmeasured hexes get a risk score + relative risk band (high = top 10%, medium = next 20%)**,
+  not an "underserved" label. Never present "N million people below 10 Mb/s" from classifier flags.
+- Hex status values: `served`, `underserved` (measured), `unmeasured` (inhabited, < 5 tests),
+  `uninhabited`.
+- Expansion-zone demand = population × risk (1 measured-underserved, 0 measured-served,
+  P(slow) unmeasured). "Risk-weighted people" is a ranking score, not a head count.
+
+## 7. Results so far (fixed broadband, Ookla 2025, all 4 quarters)
+Data facts:
+- WorldPop total on the grid 85.29 M = 99.1% of TÜİK 2025 (86,092,168).
+- OpenCelliD: 20,164 cells (Turkcell 7,891, Türk Telekom 7,001, Vodafone 5,272); 5G (NR) almost
+  absent (5G launched in Turkey on 1 April 2026). Cell positions are estimates – use distances/densities,
+  not "tower counts".
+- Mobile Ookla does **not** fill blind spots (covers less population than fixed).
+- Res 8: reliable fixed data (≥ 5 tests) for 80.1% of population; **no test of any kind: 301,540
+  inhabited hexes, 9.70 M people (11.2%)**.
+- Res 7 findings (README "Key findings"): 87.5% of population in reliable hexes; ≈ 10.6 M people
+  (12.4%) in hexes with no/few tests; 497 hexes with ≥ 1,000 people and zero tests.
+
+Model comparison (spatial CV):
+
+| | Res 7 | Res 8 |
+|---|---|---|
+| Training hexes (≥ 5 tests) | 12,952 | 28,254 |
+| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 |
+| Regression R², lowest-density 25% | −0.004 | 0.074 |
+| Classifier ROC-AUC | 0.743 | 0.781 |
+| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) |
+| Classifier rural ROC-AUC | 0.592 | 0.603 |
+
+- Most important features (res 8): `dist_city_km` (~31% gain), `population_k1`, province fibre share,
+  distances to operator cells.
+- Noise test: training only on ≥ 20 tests did not improve R² → the limit is missing features, not label noise.
+- Weak spot: sparsely populated (rural) hexes – exactly where the blind spots are.
+
+## 8. Current state and next steps
+**In progress (branch `feature/risk-shap-siting`, not merged yet):**
+risk bands in `train_classifier.py`, `src/gapmap/reasons.py` + `scripts/explain_zones.py`
+(LightGBM pred_contrib TreeSHAP → top-3 plain-language reasons), `scripts/select_sites.py`
+(greedy coverage at res 6), `tests/test_reasons_sites.py`.
+`train_classifier.py` must drop old `p_underserved`/`risk_band` columns before merging new ones
+(fix already in the branch files). Next actions:
+1. `pytest` → `python scripts/train_classifier.py` → `explain_zones.py` → `select_sites.py`;
+   check the status table, risk bands, most frequent reasons, top-15 zones (provinces plausible?).
+2. User commits and opens the PR.
+
+**Then (rough priority):**
+- README "Key findings" + config comments → res-8 numbers.
+- Web app (`app/`): statuses/legend for served/underserved/unmeasured/uninhabited, risk colour
+  scale, reasons in the click panel, zone layer from `sites.parquet`. ~1 M hexes: send only
+  inhabited hexes or aggregate to res 7/6 at low zoom.
+- PDF "Why this zone?" report (`reports/templates/zone_report.html`, WeasyPrint/Pango on Windows).
+- More features for rural accuracy: terrain (Copernicus DEM), distance to main roads (OSM).
+- External validation: province-level aggregates vs BTK / TÜİK.
+- Update `docs/deliverables/GapMap_Turkiye_Literature_Data_Technology.docx` Part 2 (still says the
+  tile data could not be downloaded) with the real findings; final report and demo.
+- Possible tasks for Burak: web app and PDF report (independent of model work).
