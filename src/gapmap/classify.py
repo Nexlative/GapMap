@@ -1,0 +1,57 @@
+"""Direct 'below 10 Mb/s?' classifier with spatial CV.
+
+Regression models predict towards the average and almost never predict the rare slow
+hexes. A classifier with class weighting is trained on the yes/no question instead, and
+its decision threshold is chosen on out-of-fold predictions.
+"""
+from __future__ import annotations
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
+from sklearn.model_selection import GroupKFold
+
+
+def oof_probabilities(X: pd.DataFrame, y: pd.Series, groups, params: dict, n_splits: int = 5) -> np.ndarray:
+    """Out-of-fold P(slow) under spatial block CV. Class imbalance handled with is_unbalance."""
+    oof = np.full(len(y), np.nan)
+    for tr, te in GroupKFold(n_splits=n_splits).split(X, y, groups):
+        m = lgb.LGBMClassifier(**params, is_unbalance=True, verbose=-1)
+        m.fit(X.iloc[tr], y.iloc[tr])
+        oof[te] = m.predict_proba(X.iloc[te])[:, 1]
+    return oof
+
+
+def pick_threshold(y, p, beta: float = 1.0) -> float:
+    """Threshold that maximises the F-beta score on out-of-fold predictions.
+
+    beta = 1 balances precision and recall; beta > 1 favours finding more slow hexes
+    (recall), beta < 1 favours fewer false alarms (precision).
+    """
+    prec, rec, thr = precision_recall_curve(y, p)
+    prec, rec = prec[:-1], rec[:-1]                     # last point has no threshold
+    b2 = beta ** 2
+    f = (1 + b2) * prec * rec / np.clip(b2 * prec + rec, 1e-12, None)
+    return float(thr[np.argmax(f)])
+
+
+def classification_metrics(y, p, threshold: float) -> dict:
+    y, p = np.asarray(y).astype(bool), np.asarray(p)
+    pred = p >= threshold
+    tp = int((y & pred).sum())
+    return {
+        "n": len(y), "positives": int(y.sum()),
+        "roc_auc": roc_auc_score(y, p),
+        "pr_auc": average_precision_score(y, p),          # baseline = share of positives
+        "threshold": threshold,
+        "recall": tp / y.sum() if y.sum() else float("nan"),
+        "precision": tp / pred.sum() if pred.sum() else float("nan"),
+        "flagged": int(pred.sum()),
+    }
+
+
+def fit_classifier(X: pd.DataFrame, y: pd.Series, params: dict) -> lgb.LGBMClassifier:
+    m = lgb.LGBMClassifier(**params, is_unbalance=True, verbose=-1)
+    m.fit(X, y)
+    return m
