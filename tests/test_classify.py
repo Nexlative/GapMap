@@ -40,3 +40,21 @@ def test_sparse_mask_needs_few_people_and_an_empty_neighbourhood():
     assert m.tolist() == [True, False, False, False, False, True]
     assert not sparse_mask(pop, k1, measured, None, 100).any()          # rule disabled
     assert sparse_mask(pop, k1, measured, 15, None).tolist() == [True, True, False, False, False, True]
+
+
+def test_platt_recovers_a_known_line_and_keeps_ranks():
+    # synthetic: true P = sigmoid(-1 + 0.5 * logit(score)); NOT real data
+    import numpy as np
+    from scipy.stats import spearmanr
+
+    from gapmap.classify import apply_platt, expected_calibration_error, fit_platt
+    rng = np.random.default_rng(0)
+    s = rng.uniform(0.01, 0.99, 20000)
+    true = 1 / (1 + np.exp(-(-1 + 0.5 * np.log(s / (1 - s)))))
+    y = rng.random(20000) < true
+    cal = fit_platt(s, y)
+    assert abs(cal["a"] + 1) < 0.1 and abs(cal["b"] - 0.5) < 0.05
+    q = apply_platt(s, cal)
+    assert spearmanr(s, q).statistic > 0.9999                  # monotone: bands do not change
+    assert expected_calibration_error(y, q) < expected_calibration_error(y, s)
+    assert (apply_platt(s, None) == s).all()

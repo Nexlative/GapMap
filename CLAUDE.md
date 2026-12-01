@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (71 tests as of the sparse status).
+- `pytest` must pass before every commit (73 tests as of the score calibration).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -65,7 +65,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Population | `python scripts/build_population.py` | `population_r{res}.parquet` |
 | Features | `python scripts/build_features.py` (~3 min; needs the quarterly 2023/2024 files for sparse priors) | `data/processed/features_r{res}.parquet` |
 | Regression | `python scripts/train_model.py` (~1 min, incl. 2024 → 2025 calibration backtest) | `predictions.parquet`, `cv_report.csv`, `models/` (+ `regression_calibration.json`) |
-| Classifier | `python scripts/train_classifier.py` (after train_model) | updates `predictions.parquet` |
+| Classifier | `python scripts/train_classifier.py` (after train_model; ~1 min incl. the 2024 → 2025 calibration backtest) | updates `predictions.parquet` (+ `models/classifier_calibration.json`) |
 | SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
 | OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
 | OSM infrastructure (after build_landuse) | `python scripts/build_osm_features.py` (~6 min, cached) | `osm_points_*.parquet`, `osm_features_r{res}.parquet` → re-run build_features |
@@ -103,6 +103,15 @@ WorldPop 2025 constrained 100 m R2025A (CC BY 4.0), BTK 2025 province table
 - The classifier ranks well but its yes/no flags are unreliable (precision ~15–18%). So
   **unmeasured hexes get a risk score + relative risk band (high = top 10%, medium = next 20%)**,
   not an "underserved" label. Never present "N million people below 10 Mb/s" from classifier flags.
+- **Calibrated chance (Dec 2026, branch `feature/score-calibration`):** `p_slow_cal` = Platt scaling
+  of the gap score, P = sigmoid(a + b·logit(score)), learned on the backtest (classifier trained on
+  2024, outcome = slow among its 5,863 blind spots measured in 2025; a = −1.308, b = 0.375). Platt
+  chosen over isotonic on backtest 5-fold CV log loss (0.359 vs 0.362); monotone → ranks, bands
+  and zones unchanged. Forward 2026: ECE 0.110 → 0.010, Brier 0.119 → 0.082, mean 0.104 vs 0.102
+  really slow; per band high 0.39 vs 0.37, medium 0.24 vs 0.20, low 0.06 vs 0.06, sparse 0.15 vs 0.17.
+  Meaning: "chance the hex measures below 10 Mb/s once it gets enough tests a year later" – learned
+  on blind spots that DID get measured (not a random sample). The ranking, bands and zone demand
+  still use the raw gap score (`p_underserved`).
 - Hex status values: `served`, `underserved` (measured), `unmeasured` (inhabited, < 5 tests),
   `sparse`, `uninhabited`. **`sparse` (user decision, Dec 2026, branch `feature/sparse-status`)** =
   unmeasured with ≤ 15 people AND < 100 people together with the 6 neighbours
@@ -206,9 +215,11 @@ by 2025 risk band (with the sparse rule): high 37.1% (375 hexes), medium 20.4%, 
 5.95× low), sparse 17.4% (282 hexes – excluded for having few people, not for being fast); before
 the sparse rule 40.6 / 23.5 / 6.9%; own/prior model 36.1 / 21.8 / 7.0%, 5.1×; OSM model 26.0 /
 19.9 / 8.1%, 3.2×. ROC on all 5,666 blind spots unchanged by the rule (0.776); ranked hexes only 0.780. 61% of the test set had 1–4 tests in 2025 (vs 7% of all unmeasured hexes), so the
-set over-represents the group where the new features help most. **The score is not
-calibrated** (high band mean score 0.88 vs 37% real) → panel says "Risk score (relative, 0–1)"
-and shows the band's real share (from `validation_forward_2026_bands.csv`). Bootstrap (1,000,
+set over-represents the group where the new features help most. The raw gap score is not a
+probability (high band mean 0.88 vs 37% real); the panel shows it as a relative 0–1 score, the
+calibrated chance next to it (see section 6) and the band's real share
+(`validation_forward_2026_bands.csv`, which also has `mean_p_cal`; reliability by decile in
+`validation_forward_2026_calibration.csv`). Bootstrap (1,000,
 paired): OSM vs before ROC +0.014 [−0.000, +0.028]; terrain vs OSM −0.008 [−0.018, +0.004].
 Test set is skewed to the west coast (İzmir, Antalya, Muğla, Aydın) and to the low band.
 Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
@@ -344,8 +355,7 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 1. Model improvement – done (`feature/model-backtest`, nothing adopted, see section 7).
 2. Sparse status – done (`feature/sparse-status`).
 3. "Risk" → "gap score" in user-facing text – done (`feature/gap-score`).
-4. Calibrate the score so the panel can say "≈ X% chance below 10 Mb/s" (now relative: high band
-   mean 0.88 vs 37% really slow). Learn on the 2024 → 2025 backtest, check on 2026.
+4. Calibrate the score – done (`feature/score-calibration`, Platt, forward ECE 0.110 → 0.010).
 5. Hex context in the panel and zone report (`osm_context_r8.parquet` is built; schools / clinics
    are incompletely mapped → "mapped in OSM", never "no school").
 6. Map: cell stations layer, POIs, 3D terrain / hillshade, Street View / Mapillary links.

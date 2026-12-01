@@ -247,7 +247,7 @@ function renderOverview() {
           <span>${esc(CAT[b].label)}</span>
           <div class="bar-track"><div class="bar-fill" style="width:${100 * v.bands[b] / maxv}%;background:${CAT[b].hex}"></div></div>
           <span class="num">${pct(v.bands[b])}</span></div>`).join("")}</div>
-      <p class="note">Hexes unmeasured in 2025 that got ≥ 5 tests in ${v.year}: share really below 10 Mb/s, by the gap band the 2025 model gave them. The score ranks; it is not a probability.</p>`;
+      <p class="note">Hexes unmeasured in 2025 that got ≥ 5 tests in ${v.year}: share really below 10 Mb/s, by the gap band the 2025 model gave them.${v.bands_cal ? ` The calibrated chance the model gave these hexes: ${["high", "medium", "low"].filter(b => b in v.bands_cal).map(b => `${b} ${pct(v.bands_cal[b])}`).join(", ")}.` : " The score ranks; it is not a probability."}</p>`;
   }
   html += `<h2>Legend <span class="muted">(H3 res ${state.res ?? "…"})</span></h2><div id="legend">${legendHtml()}</div>
     <h2>Layers</h2>
@@ -312,15 +312,16 @@ async function selectHex(h3id, fly = false) {
     html += `<div class="hero"><div class="big">${num(d.population)} <small>people · sparse</small></div>
       <div class="sub">At most 15 people here and fewer than 100 together with the 6 neighbouring hexes. Sparse hexes are left out of the gap ranking and the expansion zones; they still count in the population totals.</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of sparse hexes that got enough tests really were below 10 Mb/s.</div>`;
-    html += `<p class="note">The model's score here is ${d.p_underserved.toFixed(2)} (not ranked).${d.fixed_tests > 0 ? ` ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} in 2025, mean ${mbps(d.fixed_download_kbps)} Mb/s.` : ""}</p></div>`;
+    html += `<p class="note">The model's gap score here is ${d.p_underserved.toFixed(2)} (not ranked)${d.p_slow_cal != null ? `, ≈ ${pct(d.p_slow_cal)} chance below 10 Mb/s` : ""}.${d.fixed_tests > 0 ? ` ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} in 2025, mean ${mbps(d.fixed_download_kbps)} Mb/s.` : ""}</p></div>`;
   } else {
     html += `<div class="hero"><div class="big">${d.p_underserved.toFixed(2)} <small>gap score</small></div>
       <div class="sub">Higher than ${pct(d.risk_pct)} of unmeasured hexes · ${esc(CAT[d.category].long)}</div>`;
+    if (d.p_slow_cal != null) html += `<div class="sub" style="margin-top:8px"><b>≈ ${pct(d.p_slow_cal)} chance</b> that this hex measures below 10 Mb/s once it gets enough tests.</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of hexes in this band really were below 10 Mb/s.</div>`;
     const few = d.fixed_tests > 0
       ? `Only ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} here in 2025 (mean ${mbps(d.fixed_download_kbps)} Mb/s) – too few to count as measured; the model uses them as one input.`
       : `No speed test here in 2025${d.prior ? "" : " (nor in earlier years)"}, so the model estimates the gap score.`;
-    html += `<p class="note">${few} The score ranks hexes; it is not a probability.</p></div>`;
+    html += `<p class="note">${few} The gap score ranks hexes. The chance is the same score calibrated on hexes that got measured a year later (2024 → 2025); in the 2026 check the calibrated chances matched the measured shares within a few points per band.</p></div>`;
   }
   if (d.prior) {
     html += `<div class="callout"><b>${d.prior.kbps >= 10000 ? "✓" : "✕"} Earlier measurement (${esc(d.prior.years || "earlier years")}):</b> ${mbps(d.prior.kbps)} Mb/s from ${num(d.prior.tests)} test${d.prior.tests === 1 ? "" : "s"}

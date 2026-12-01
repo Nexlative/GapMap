@@ -179,3 +179,10 @@ def test_sparse_hex_is_its_own_category_with_zero_risk_and_band_check():
     assert d["band_check"] == {"year": 2026, "slow_share": 0.2}
     s = webdata.summary(data)
     assert s["categories"]["sparse"] == {"people": 10.0, "hexes": 1}
+
+
+def test_load_validation_reads_calibrated_band_means(tmp_path):
+    pd.DataFrame({"risk_band": ["high", "low"], "slow_later": [0.37, 0.06], "mean_p_cal": [0.39, 0.06]}).to_csv(
+        tmp_path / "validation_forward_2026_bands.csv", index=False)
+    v = webdata.load_validation(tmp_path)
+    assert v == {"year": 2026, "bands": {"high": 0.37, "low": 0.06}, "bands_cal": {"high": 0.39, "low": 0.06}}

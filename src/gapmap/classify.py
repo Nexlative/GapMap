@@ -57,6 +57,34 @@ def fit_classifier(X: pd.DataFrame, y: pd.Series, params: dict) -> lgb.LGBMClass
     return m
 
 
+def _logit(p) -> np.ndarray:
+    p = np.clip(np.asarray(p, float), 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def fit_platt(p, y) -> dict:
+    """Platt scaling: P(slow | score) = sigmoid(a + b * logit(score)), fitted by maximum likelihood.
+    Monotone, so ranks and bands do not change; only the 0–1 values become probabilities."""
+    from sklearn.linear_model import LogisticRegression
+    m = LogisticRegression(C=1e6).fit(_logit(p)[:, None], np.asarray(y, int))
+    return {"a": float(m.intercept_[0]), "b": float(m.coef_[0, 0])}
+
+
+def apply_platt(p, cal: dict | None) -> np.ndarray:
+    if not cal:
+        return np.asarray(p, float)
+    return 1.0 / (1.0 + np.exp(-(cal["a"] + cal["b"] * _logit(p))))
+
+
+def expected_calibration_error(y, q, bins: int = 10) -> float:
+    """Mean |observed share − mean predicted| over equal-count bins, weighted by bin size."""
+    y, q = np.asarray(y, float), np.asarray(q, float)
+    edges = np.quantile(q, np.linspace(0, 1, bins + 1))
+    idx = np.clip(np.searchsorted(edges, q, side="right") - 1, 0, bins - 1)
+    return float(sum((idx == b).mean() * abs(y[idx == b].mean() - q[idx == b].mean())
+                     for b in range(bins) if (idx == b).any()))
+
+
 def sparse_mask(population, population_k1, measured, max_people: float | None = 15,
                 max_people_k1: float | None = 100) -> np.ndarray:
     """Unmeasured inhabited hexes with very few people and an almost empty neighbourhood

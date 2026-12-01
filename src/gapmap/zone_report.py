@@ -157,7 +157,9 @@ def report_data(data: MapData, rank: int) -> dict | None:
         if data.later is not None and h.h3 in data.later.index:
             lr = data.later.loc[h.h3]
             later = {"tests": int(lr["tests"]), "mbps": float(lr["download_kbps"]) / 1000}
+        chance = getattr(h, "p_slow_cal", None)
         top_hexes.append({"h3": h.h3, "people": float(h.population), "score": float(h.p_underserved),
+                          "chance": None if chance is None or chance != chance else float(chance),
                           "rwp": float(h.rwp), "band": h.risk_band, "reason": reason, "later": later})
 
     compare = []

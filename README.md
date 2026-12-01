@@ -66,9 +66,13 @@ they are exactly the kind of place the model has to predict, and none of them wa
 | Low | 4,464 | 6.2% |
 | Sparse (not ranked, see below) | 282 | 17.4% |
 
-The high band is slow **5.95×** as often as the low band. The score ranks well but is **not a
-probability** (the high band's mean score is 0.88 against 37% really slow), so the map shows it
-as a relative score next to these real shares. The 2026 test set leans towards the west coast;
+The high band is slow **5.95×** as often as the low band. The raw score ranks well but is **not
+a probability** (the high band's mean score is 0.88 against 37% really slow). It is therefore
+**calibrated** with Platt scaling learned one year earlier (2024 model → its blind spots measured
+in 2025) and applied to the 2025 model. In the 2026 check the calibrated chance matches: high
+band 39% predicted vs 37% measured, medium 24% vs 20%, low 6% vs 6% (expected calibration error
+0.110 → 0.010). The map panel shows both: the gap score for ranking and "≈ X% chance below
+10 Mb/s once the hexagon gets enough tests". The ranking itself does not change. The 2026 test set leans towards the west coast;
 61% of it had 1–4 tests in 2025 (vs 7% of all unmeasured hexagons), so it over-represents the
 group where the own-test feature helps most; the own/earlier-test variant was chosen on this
 same set; and Q4 2026 is not published yet – the result will be re-checked with Q4.
