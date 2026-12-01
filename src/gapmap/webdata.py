@@ -30,6 +30,8 @@ class MapData:
     sites: pd.DataFrame | None = None
     resolution: int = 8
     coverage_k: int = 1
+    # forward validation (scripts/validate_forward.py): {"year": 2026, "bands": {"high": 0.26, …}}
+    validation: dict | None = None
 
 
 def hex_risk(status: pd.Series, p: pd.Series) -> np.ndarray:
@@ -124,6 +126,10 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
         r = data.reasons.loc[h3_id]
         out["reasons"] = [r[f"reason{j}"] for j in (1, 2, 3)
                           if f"reason{j}" in r and isinstance(r[f"reason{j}"], str)]
+    out["band_check"] = None
+    v = data.validation
+    if v and out.get("status") == "unmeasured" and out.get("risk_band") in v["bands"]:
+        out["band_check"] = {"year": v["year"], "slow_share": v["bands"][out["risk_band"]]}
     out["zone_rank"] = None
     if data.sites is not None and len(data.sites):
         parent = h3.cell_to_parent(h3_id, 6)
@@ -143,6 +149,16 @@ def records(df: pd.DataFrame, columns: list[str], decimals: int = 3) -> list[dic
     return sub.to_dict(orient="records")
 
 
+def load_validation(proc) -> dict | None:
+    """Latest forward-validation band table: share of hexes per risk band that were really slow."""
+    files = sorted(proc.glob("validation_forward_[0-9][0-9][0-9][0-9]_bands.csv"))
+    if not files:
+        return None
+    f = files[-1]
+    bands = pd.read_csv(f, index_col=0)["slow_later"]
+    return {"year": int(f.name.split("_")[2]), "bands": {k: float(v) for k, v in bands.items()}}
+
+
 def load(cfg: dict) -> MapData:
     """Read the pipeline outputs (paths from config.yaml)."""
     proc = cfg["paths"]["processed"]
@@ -152,7 +168,8 @@ def load(cfg: dict) -> MapData:
     lu_path = cfg["paths"]["interim"] / f"landuse_r{res}.parquet"
     landuse = pd.read_parquet(lu_path) if lu_path.exists() else None
     fine = build_fine(pred, feats, landuse)
-    data = MapData(fine=fine, resolution=res, coverage_k=cfg["siting"]["coverage_k"])
+    data = MapData(fine=fine, resolution=res, coverage_k=cfg["siting"]["coverage_k"],
+                   validation=load_validation(proc))
     for r in (5, 6, 7):
         if r < res:
             data.coarse[r] = aggregate(fine, r)

@@ -125,7 +125,7 @@ async function showHex(h3) {
     ["Fixed speed tests (2025)", num(d.fixed_tests)],
   ];
   if (measured) pairs.push(["Measured download", `${(d.fixed_download_kbps / 1000).toFixed(1)} Mb/s <span class="note">(test-weighted mean)</span>`]);
-  else pairs.push(["Risk score P(< 10 Mb/s)", d.p_underserved.toFixed(2)], ["Risk band", esc(d.risk_band)]);
+  else pairs.push(["Risk score (relative, 0–1)", d.p_underserved.toFixed(2)], ["Risk band", esc(d.risk_band)]);
   if (d.zone_rank) pairs.push(["Expansion zone", `#${d.zone_rank}`]);
   let html = landuseWarning(d) + rows(pairs);
   if (d.reasons.length) {
@@ -134,7 +134,12 @@ async function showHex(h3) {
   } else if (d.status === "unmeasured") {
     html += `<p class="note">Reasons are computed for the 20,000 highest-priority unmeasured hexes only.</p>`;
   }
-  if (!measured) html += `<p class="note">No reliable speed measurement here (&lt; 5 tests); the risk score is a model estimate.</p>`;
+  if (!measured) {
+    html += `<p class="note">No reliable speed measurement here (&lt; 5 tests). The risk score ranks hexes; it is not a probability.`;
+    if (d.band_check) html += ` Check against ${d.band_check.year} measurements: ${pct(d.band_check.slow_share)} of
+      unmeasured hexes in the <b>${esc(d.risk_band)}</b> band turned out to be below 10 Mb/s.`;
+    html += `</p>`;
+  }
   if (pdfAvailable) html += `<p><a href="${API}/api/zones/${esc(d.h3)}/report.pdf" target="_blank">Open “Why this zone?” PDF</a></p>`;
   html += `<p class="note">H3 ${esc(d.h3)}</p>`;
   el.innerHTML = html;
