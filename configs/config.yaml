@@ -15,7 +15,7 @@ paths:
   provinces: data/external/turkey_adm1.geojson  # 81 province outlines (see data/README.md)
 
 grid:
-  analysis_resolution: 7    # ~5.6 km² per hex in Turkey, 139,846 cells (prediction unit)
+  analysis_resolution: 8    # ~0.8 km² per hex, prediction unit
   siting_resolution: 6      # ~39 km² per hex in Turkey, 19,992 cells (candidate sites)
   cv_block_resolution: 4    # parent cell used as a spatial block in cross-validation
 
@@ -43,6 +43,7 @@ features:
   site_count_radius_km: 5
 
 context:
+  reference_resolution: 7   # place thresholds below are people per hex at THIS resolution
   places:                   # distance-to-place features: name -> minimum people in a res-7 hex
     town: 2000
     city: 20000
