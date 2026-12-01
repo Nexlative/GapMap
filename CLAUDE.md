@@ -38,6 +38,8 @@ decisions, numbers and working rules.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
   report + browser "Save as PDF" for now, maybe Pango later). Headless Edge `--print-to-pdf` is
   how to check the printed layout here.
+- httpx2 is a real PyPI package (pydantic/httpx2); Starlette's TestClient prefers it. Do not
+  change it back to httpx.
 
 ## 4. Git workflow
 1. `git checkout main && git pull`
