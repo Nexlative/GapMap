@@ -17,7 +17,7 @@ import pandas as pd
 from gapmap.classify import (classification_metrics, fit_classifier, oof_probabilities, pick_threshold,
                              risk_bands)
 from gapmap.config import REPO_ROOT, load_config, resolution_args
-from gapmap.model import spatial_groups
+from gapmap.model import spatial_groups, training_label
 
 
 def main() -> None:
@@ -31,7 +31,8 @@ def main() -> None:
     feats = mc["features"]
 
     train = t[t[f"{kind}_tests"] >= mc["min_tests_train"]].reset_index(drop=True)
-    X, y = train[feats], (train[f"{kind}_download_kbps"] < thr_kbps).astype(int)
+    kbps, _ = training_label(train, kind)                     # leave-one-quarter-out label (signals.py)
+    X, y = train[feats], (kbps < thr_kbps).astype(int)
     groups = spatial_groups(train["h3"], cfg["grid"]["cv_block_resolution"])
     params = {**mc["lgbm_params"], "random_state": mc["random_state"]}
     print(f"Training rows: {len(train):,}; slow (< {thr_kbps / 1000:g} Mb/s): {y.sum():,} ({100 * y.mean():.1f}%)")

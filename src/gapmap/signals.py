@@ -105,6 +105,33 @@ class NeighbourIndex:
         return pd.DataFrame(cols, index=self.targets)
 
 
+def add_signal_features(table: pd.DataFrame, quarters: list[pd.DataFrame], priors: list[pd.DataFrame],
+                        min_tests: int = 5, seed: int = 42) -> pd.DataFrame:
+    """Add own_log_kbps, own_tests, label_kbps, label_tests (from the training year's quarters)
+    and prior_log_kbps, prior_tests (from earlier years) to the feature table.
+
+    Without quarterly files the own_* features only cover hexes with < min_tests annual tests and
+    the labels equal the annual values (no simulated sparse observation for training rows).
+    """
+    out = table.drop(columns=["own_log_kbps", "own_tests", "label_kbps", "label_tests",
+                              "prior_log_kbps", "prior_tests"], errors="ignore")
+    if quarters:
+        own = own_sparse(quarters, min_tests, seed)
+    else:
+        own = out.loc[out["fixed_tests"] > 0, ["h3", "fixed_download_kbps", "fixed_tests"]].rename(
+            columns={"fixed_download_kbps": "label_kbps", "fixed_tests": "label_tests"})
+        sparse = own["label_tests"] < min_tests
+        own["own_kbps"] = own["label_kbps"].where(sparse)
+        own["own_tests"] = own["label_tests"].where(sparse)
+    own["own_log_kbps"] = np.log1p(own["own_kbps"])
+    out = out.merge(own[["h3", "own_log_kbps", "own_tests", "label_kbps", "label_tests"]], on="h3", how="left")
+    if priors:
+        out = out.merge(prior_years(priors), on="h3", how="left")
+    else:
+        out["prior_log_kbps"], out["prior_tests"] = np.nan, np.nan
+    return out
+
+
 def prior_years(tables: list[pd.DataFrame]) -> pd.DataFrame:
     """Own speed in earlier years: prior_log_kbps (test-weighted over all given tables) and prior_tests."""
     d = combine_periods(tables)

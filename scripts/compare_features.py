@@ -19,7 +19,7 @@ from sklearn.metrics import average_precision_score, r2_score, roc_auc_score
 from sklearn.model_selection import GroupKFold
 
 from gapmap.config import load_config, resolution_args
-from gapmap.model import spatial_groups
+from gapmap.model import spatial_groups, training_label
 
 # Candidate feature sets (name -> columns). Mean elevation alone can act as a location proxy
 # (the east is high), so slope / ruggedness are also tested without it.
@@ -33,9 +33,10 @@ CANDIDATES = {
 def run(train, feats, folds, params, thr):
     """Out-of-fold regression predictions and classifier probabilities + per-fold R²."""
     X = train[feats]
-    y = np.log1p(train["fixed_download_kbps"]).to_numpy()
-    slow = (train["fixed_download_kbps"] < thr).astype(int).to_numpy()
-    w = np.log1p(train["fixed_tests"]).to_numpy()
+    kbps, tests = training_label(train, "fixed")
+    y = np.log1p(kbps).to_numpy()
+    slow = (kbps < thr).astype(int).to_numpy()
+    w = np.log1p(tests).to_numpy()
     reg, prob, fold_r2 = np.empty(len(y)), np.empty(len(y)), []
     for tr, te in folds:
         m = lgb.LGBMRegressor(**params, verbose=-1).fit(X.iloc[tr], y[tr], sample_weight=w[tr])

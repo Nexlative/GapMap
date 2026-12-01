@@ -74,3 +74,42 @@ def test_prior_years_test_weighted():
     p = prior_years([_q([("a", 1000, 1)]), _q([("a", 4000, 3), ("b", 9, 2)])]).set_index("h3")
     assert p.loc["a", "prior_tests"] == 4
     assert p.loc["a", "prior_log_kbps"] == pytest.approx(np.log1p((1000 + 12000) / 4))
+
+
+def test_add_signal_features_and_training_label():
+    from gapmap.model import training_label
+    from gapmap.signals import add_signal_features
+    table = pd.DataFrame({"h3": ["a", "b", "c"], "fixed_tests": [10, 2, np.nan],
+                          "fixed_download_kbps": [30000.0, 4000.0, np.nan]})
+    quarters = [_q([("a", 2000, 2), ("b", 4000, 2)]), _q([("a", 35000, 8)])]
+    prior = [_q([("c", 8000, 4)])]
+    t = add_signal_features(table, quarters, prior, min_tests=5).set_index("h3")
+    assert t.loc["a", "own_tests"] == 2 and t.loc["a", "label_tests"] == 8
+    assert t.loc["b", "own_log_kbps"] == pytest.approx(np.log1p(4000))
+    assert np.isnan(t.loc["c", "own_tests"]) and t.loc["c", "prior_tests"] == 4
+    kbps, tests = training_label(t.loc[["a"]].reset_index(), "fixed")
+    assert kbps.iloc[0] == 35000 and tests.iloc[0] == 8           # label excludes the own quarter
+    kbps, _ = training_label(table, "fixed")                         # no label columns -> annual
+    assert kbps.iloc[0] == 30000
+    # without quarterly files: own_* only for sparse hexes, label = annual
+    t2 = add_signal_features(table, [], [], min_tests=5).set_index("h3")
+    assert np.isnan(t2.loc["a", "own_tests"]) and t2.loc["a", "label_kbps"] == 30000
+    assert t2.loc["b", "own_tests"] == 2 and np.isnan(t2.loc["a", "prior_tests"])
+
+
+def test_measurement_reasons_only_when_tests_exist():
+    from gapmap.reasons import top_reasons
+    X = pd.DataFrame({"own_log_kbps": [np.log1p(5400), np.nan], "own_tests": [3, np.nan],
+                      "prior_log_kbps": [np.nan, np.log1p(7000)], "prior_tests": [np.nan, 53],
+                      "dist_city_km": [40.0, 12.0]})
+    contrib = pd.DataFrame({"own_log_kbps": [0.5, 0.9], "own_tests": [0.1, 0.2],
+                            "prior_log_kbps": [0.8, 0.4], "prior_tests": [0.1, 0.0],
+                            "dist_city_km": [0.3, 0.1], "bias": [-2.0, -2.0]})
+    r = top_reasons(X, contrib, k=3)
+    # row 0: no earlier tests -> prior_group is never a reason, even with the largest SHAP
+    assert r.loc[0, "reason1_feature"] == "own_group"
+    assert r.loc[0, "reason1"] == "Few speed tests here in 2025: 3 tests, mean 5.4 Mb/s"
+    assert "prior_group" not in set(r.loc[0, ["reason1_feature", "reason2_feature", "reason3_feature"]])
+    # row 1: no own tests -> own_group skipped; earlier measurement is reason 1
+    assert r.loc[1, "reason1"] == "Earlier measurement (2023–24): mean 7.0 Mb/s from 53 tests"
+    assert r.loc[1, "reason2_feature"] == "dist_city_km" and r.loc[1, "reason3_feature"] is None

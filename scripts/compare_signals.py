@@ -56,6 +56,10 @@ def main() -> None:
     base = list(mc["features"])
 
     t = pd.read_parquet(proc / f"features_r{res}.parquet")
+    # this script builds the signal features itself, so the baseline must not contain them
+    sig = ["own_log_kbps", "own_tests", "prior_log_kbps", "prior_tests", "label_kbps", "label_tests"]
+    base = [f for f in base if f not in sig]
+    t = t.drop(columns=sig, errors="ignore")
     quarters = [pd.read_parquet(p) for q in (1, 2, 3, 4)
                 if (p := inter / f"ookla_fixed_{year}q{q}_r{res}.parquet").exists()]
     own = own_sparse(quarters, m, mc["random_state"])
@@ -68,6 +72,7 @@ def main() -> None:
         t = t.merge(prior_years(priors), on="h3", how="left")
         variants["+prior"] = base + PRIOR
         variants["+own+nb"] = base + OWN + NB
+        variants["+own+prior"] = base + OWN + PRIOR
     variants["+all"] = base + OWN + NB + (PRIOR if priors else [])
 
     src = t.loc[t["fixed_tests"] > 0, ["h3", "fixed_download_kbps", "fixed_tests"]].rename(

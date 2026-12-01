@@ -15,6 +15,15 @@ def spatial_groups(cells, block_resolution: int = 4) -> np.ndarray:
     return np.asarray(to_parent(cells, block_resolution))
 
 
+def training_label(train: pd.DataFrame, kind: str = "fixed") -> tuple[pd.Series, pd.Series]:
+    """(kbps, tests) to train on. For fixed broadband these are label_kbps / label_tests from
+    build_features (the year WITHOUT the quarter used as the own_* sparse observation, so the
+    feature never contains the label's tests); otherwise the annual values."""
+    if kind == "fixed" and {"label_kbps", "label_tests"} <= set(train.columns):
+        return train["label_kbps"], train["label_tests"]
+    return train[f"{kind}_download_kbps"], train[f"{kind}_tests"]
+
+
 def spatial_cv(X: pd.DataFrame, y: pd.Series, groups, params: dict, n_splits: int = 5,
                sample_weight=None) -> pd.DataFrame:
     """Return per-fold MAE and R² for a LightGBM regressor under spatial block CV."""

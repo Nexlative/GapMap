@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (49 tests as of the zone report).
+- `pytest` must pass before every commit (56 tests as of the measurement signals).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -70,6 +70,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | DEM download (once) | `python scripts/download_dem.py` | `data/raw/dem/*.tif` (118 tiles) |
 | Terrain | `python scripts/build_terrain.py` (~1.5 min) | `terrain_r{res}.parquet` → re-run build_features |
 | Forward validation | `download_ookla.py --year 2026 --quarter 1..3` → `combine_ookla.py --year 2026` → `python scripts/validate_forward.py` | `validation_forward_2026*.csv` (read by the web panel) |
+| Earlier years (once, for `prior_*` features, before build_features) | `download_ookla.py --year 2024 --quarter 1..4`, `--year 2023 --quarter 2..4` → `combine_ookla.py --year 2024` / `2023` | `ookla_fixed_{2023,2024}_r8.parquet` |
+| Signal ablation (optional) | `python scripts/compare_signals.py` (~5 min) | `signal_ablation.csv` |
 | Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
@@ -118,22 +120,44 @@ Data facts:
 
 Model comparison (spatial CV):
 
-| | Res 7 | Res 8 | **Res 8 + OSM (current)** | + terrain (rejected) |
-|---|---|---|---|---|
-| Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 | 28,254 |
-| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | **0.319 / 0.422** | 0.331 / 0.428 |
-| Regression R², lowest-density 25% | −0.004 | 0.074 | **0.108** | 0.126 |
-| Classifier ROC-AUC | 0.743 | 0.781 | **0.798** | 0.803 |
-| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | **0.159** (0.057) | 0.165 |
-| Classifier rural ROC-AUC | 0.592 | 0.603 | **0.638** | 0.642 |
-| **Forward test 2026** ROC-AUC / PR-AUC | – | 0.679 / 0.198 | **0.693 / 0.209** | 0.686 / 0.204 |
+| | Res 7 | Res 8 | Res 8 + OSM | + terrain (rejected) | **+ own/prior tests (current)** |
+|---|---|---|---|---|---|
+| Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 | 28,254 | 28,254 |
+| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | 0.319 / 0.422 | 0.331 / 0.428 | **0.635 / 0.647** (inflated, see below) |
+| Regression R², lowest-density 25% | −0.004 | 0.074 | 0.108 | 0.126 | **0.491** |
+| Classifier ROC-AUC | 0.743 | 0.781 | 0.798 | 0.803 | **0.902** |
+| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | 0.159 (0.057) | 0.165 | **0.385** (0.061) |
+| Classifier rural ROC-AUC | 0.592 | 0.603 | 0.638 | 0.642 | **0.824** |
+| **Forward test 2026** ROC-AUC / PR-AUC | – | 0.679 / 0.198 | 0.693 / 0.209 | 0.686 / 0.204 | **0.760 / 0.277** |
+
+**Measurement signals (Dec 2026, branch `feature/few-test-signal`, user decision: adopt
+own + prior, not neighbours).** `src/gapmap/signals.py`, experiment `compare_signals.py` →
+`signal_ablation.csv`. Features: `own_log_kbps`/`own_tests` = the hex's own 1–4 fixed tests
+(24,450 unmeasured hexes, 5.58 M people = 32% of unmeasured); for training rows one quarter with
+1–4 tests is the feature and the **label comes from the other quarters** (`label_kbps`,
+`label_tests`, `model.training_label`) – never train on the annual label with own_* (leak).
+`prior_log_kbps`/`prior_tests` = own speed in 2023 Q2–2024 Q4 (`signals.prior_years`; 2023 Q1 file
+lacks tile_x and is not downloaded); 37,375 unmeasured hexes / 7.63 M people have prior tests.
+51% of unmeasured people (8.8 M) have own or prior tests; the other 49% (8.5 M) have neither –
+there the gain is small (forward ROC 0.650 → 0.678). Forward test, same label, paired bootstrap:
+baseline 0.685 / 0.198 → own+prior 0.760 / 0.277, ROC +0.075 [+0.056, +0.093]; own only 0.739,
+prior only 0.729; neighbour speeds (`NeighbourIndex`, nb2/nb5) added only +0.005 on top → not used.
+**Spatial-CV numbers of this model are inflated** (training hexes nearly all have dense prior
+tests, so prior ≈ label; regression gain is 64% `prior_log_kbps`) – quote the forward test.
+The variant was chosen on the 2026 forward set → re-check with 2026 Q4.
+SHAP: a *missing* own/prior measurement raised the risk for almost every unmeasured hex and was
+reason 1 for 80% → measurement groups (`own_group`, `prior_group`) are a reason only when the hex
+has such tests (`reasons.MEASUREMENT_GROUPS`); the panel note says "no test" instead.
+Stability vs OSM model: Spearman P 0.74, high band kept 52.5%, 29/50 zones kept, provinces similar.
 
 **Forward validation (`validate_forward.py`, the most honest test):** model trained on 2025;
 test = 5,666 hexes unmeasured in 2025 (< 5 tests) with ≥ 5 fixed tests in 2026 Q1–Q3 (1.94 M
-people), 10.2% slow (vs 5.7% in training). Current model ROC-AUC 0.693, PR-AUC 0.209 (random
+people), 10.2% slow (vs 5.7% in training). Current model ROC-AUC 0.760, PR-AUC 0.277 (random
 0.102); baselines: distance to city 0.594 / 0.125, fewer people 0.622 / 0.141. Slow share in 2026
-by 2025 risk band: high 26.0%, medium 19.9%, low 8.1% (high = 3.2× low). **The score is not
-calibrated** (high band mean score 0.83 vs 26% real) → panel says "Risk score (relative, 0–1)"
+by 2025 risk band: high 36.1%, medium 21.8%, low 7.0% (high = 5.1× low; OSM model: 26.0 / 19.9 /
+8.1%, 3.2×). 61% of the test set had 1–4 tests in 2025 (vs 7% of all unmeasured hexes), so the
+set over-represents the group where the new features help most. **The score is not
+calibrated** (high band mean score 0.90 vs 36% real) → panel says "Risk score (relative, 0–1)"
 and shows the band's real share (from `validation_forward_2026_bands.csv`). Bootstrap (1,000,
 paired): OSM vs before ROC +0.014 [−0.000, +0.028]; terrain vs OSM −0.008 [−0.018, +0.004].
 Test set is skewed to the west coast (İzmir, Antalya, Muğla, Aydın) and to the low band.
@@ -167,8 +191,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 - Status (res 8): served 26,385 hexes / 69.09 M; underserved 1,578 / 0.42 M; unmeasured
   341,106 / 17.27 M; uninhabited (< 1 person) 610,012 / 0.08 M. 291 hexes with ≥ 5 tests have
   < 1 person and count as uninhabited.
-- Risk bands (unmeasured, OSM model): high 34,111 hexes / 0.66 M people (mean P 0.83); medium
-  68,221 / 1.83 M (0.59); low 238,774 / 14.78 M (0.18).
+- Risk bands (unmeasured, own/prior model): high 34,111 hexes / 0.70 M people (mean P 0.89);
+  medium 68,221 / 2.00 M (0.67); low 238,774 / 14.58 M (0.21). (OSM model: 0.66 / 1.83 / 14.78 M.)
 - Reasons: the four population features **and `road_km_k1`** (corr 0.90 with population_k1) are
   merged into one `settlement_group` reason: "Settlement size: X people in the hex, Y with its 6
   neighbours; Z km of road nearby" (summed SHAP). It is reason 1 for 99.8% of explained hexes
@@ -177,8 +201,11 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   Do not call it "sparsely populated": the neighbourhood is often not sparse, the hex itself is small.
   Known oddity: short dist_city_km (e.g. 0.9 km) sometimes appears as a risk reason;
   OpenCelliD gaps can give very large operator distances (e.g. 94 km).
-- 50 zones cover 16.9% of risk-weighted people (OSM model + land-use correction). Provinces:
-  Şanlıurfa 16, Samsun 5, Ordu 5, Hatay 3, Trabzon 3, Antalya/Mersin/Rize/Mardin 2, others 1.
+- 50 zones cover 15.2% of risk-weighted people (own/prior model + land-use correction; OSM model
+  16.9%). Provinces: Şanlıurfa 15, Samsun 5, Ordu 5, Trabzon 4, Hatay/Mersin/Rize 3,
+  Antalya/Diyarbakır 2, others 1. Reasons now: reason 1 for explained unmeasured hexes is the
+  earlier measurement for 20% (else settlement); reason 2 dist_city_km 36%, settlement 21%,
+  minor/major road 12/9%, own few tests 6%.
   Plausible but not externally validated;
   Antalya #2 is driven by 31 measured underserved hexes – worth a look.
 - Leftovers from the res-8 experiment: `cv_report_r8.csv`, `cv_report_classifier_r8.csv`,

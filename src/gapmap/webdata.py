@@ -36,6 +36,8 @@ CONTEXT = {
     "prov_fiber_share": ("Fibre share of fixed broadband (province)", "share"),
     "prov_fixed_bb_per100": ("Fixed broadband per 100 people (province)", "per100"),
 }
+# the hex's own speed in earlier years (signals.prior_years), shown as a callout in the panel
+PRIOR_COLUMNS = ["prior_log_kbps", "prior_tests"]
 # map category of a hex: status for measured hexes, risk band for unmeasured ones
 CATEGORIES = ["served", "underserved", "high", "medium", "low"]
 
@@ -53,6 +55,7 @@ class MapData:
     # later measurements (e.g. Ookla 2026), indexed by h3: columns tests, download_kbps; and their year
     later: pd.DataFrame | None = None
     later_year: int | None = None
+    prior_label: str | None = None                       # e.g. "2023–24" (years of prior_* columns)
     _index: dict = field(default_factory=dict, repr=False)   # h3 -> row number in fine
 
     def __post_init__(self):
@@ -69,7 +72,9 @@ def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | 
     """Join predictions with coordinates/province, panel context features (when present) and OSM
     special land use; keep inhabited hexes only; add category, context percentiles and risk_pct."""
     ctx = [c for c in CONTEXT if c in feats.columns]
-    df = pred[pred["status"] != "uninhabited"].merge(feats[["h3", "lat", "lon", "province", *ctx]], on="h3", how="left")
+    extra = [c for c in PRIOR_COLUMNS if c in feats.columns]
+    df = pred[pred["status"] != "uninhabited"].merge(feats[["h3", "lat", "lon", "province", *ctx, *extra]],
+                                                     on="h3", how="left")
     if landuse is not None:
         df = df.merge(landuse[["h3", "share_special", "landuse_class"]], on="h3", how="left")
     df["share_special"] = df.get("share_special", pd.Series(0.0, index=df.index)).fillna(0.0)
@@ -79,7 +84,7 @@ def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | 
     for c in FINE_COLUMNS:
         if c not in df:
             df[c] = np.nan
-    df = df[FINE_COLUMNS + ctx].reset_index(drop=True)
+    df = df[FINE_COLUMNS + ctx + extra].reset_index(drop=True)
     df["category"] = np.where(df["status"] == "unmeasured", df["risk_band"].replace("", "low"), df["status"])
     for c in ctx:
         df[f"pct_{c}"] = df[c].rank(pct=True)
@@ -182,6 +187,10 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
     if data.later is not None and h3_id in data.later.index:
         lr = data.later.loc[h3_id]
         out["later"] = {"year": data.later_year, "tests": int(lr["tests"]), "kbps": _clean(lr["download_kbps"])}
+    out["prior"] = None
+    if "prior_tests" in data.fine.columns and row["prior_tests"] > 0:
+        out["prior"] = {"years": data.prior_label, "tests": int(row["prior_tests"]),
+                        "kbps": _clean(float(np.expm1(row["prior_log_kbps"])))}
     out["band_check"] = None
     v = data.validation
     if v and out.get("status") == "unmeasured" and out.get("risk_band") in v["bands"]:
@@ -266,13 +275,17 @@ def load(cfg: dict) -> MapData:
     pred = pd.read_parquet(proc / "predictions.parquet")
     feat_path = proc / f"features_r{res}.parquet"
     have = set(pq.read_schema(feat_path).names)
-    feats = pd.read_parquet(feat_path, columns=["h3", "lat", "lon", "province", *[c for c in CONTEXT if c in have]])
+    feats = pd.read_parquet(feat_path, columns=["h3", "lat", "lon", "province",
+                                                *[c for c in [*CONTEXT, *PRIOR_COLUMNS] if c in have]])
     lu_path = cfg["paths"]["interim"] / f"landuse_r{res}.parquet"
     landuse = pd.read_parquet(lu_path) if lu_path.exists() else None
     fine = build_fine(pred, feats, landuse)
     later, later_year = load_later(cfg["paths"]["interim"], res, cfg["ookla"]["year"])
+    prior = cfg.get("signals", {}).get("prior_years", [])
+    prior_label = (str(prior[0]) if len(prior) == 1 else f"{min(prior)}–{str(max(prior))[-2:]}") if prior else None
     data = MapData(fine=fine, resolution=res, coverage_k=cfg["siting"]["coverage_k"],
-                   validation=load_validation(proc), later=later, later_year=later_year)
+                   validation=load_validation(proc), later=later, later_year=later_year,
+                   prior_label=prior_label)
     for r in (5, 6, 7):
         if r < res:
             data.coarse[r] = aggregate(fine, r)

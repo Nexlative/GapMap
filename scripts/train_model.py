@@ -9,7 +9,7 @@ import pandas as pd
 from sklearn.model_selection import KFold
 
 from gapmap.config import REPO_ROOT, load_config, resolution_args
-from gapmap.model import fit, oof_predictions, spatial_groups, speed_metrics
+from gapmap.model import fit, oof_predictions, spatial_groups, speed_metrics, training_label
 
 
 def main() -> None:
@@ -21,8 +21,9 @@ def main() -> None:
     feats, kind = mc["features"], mc["target"]
 
     train = t[t[f"{kind}_tests"] >= mc["min_tests_train"]].reset_index(drop=True)
-    X, y = train[feats], np.log1p(train[f"{kind}_download_kbps"])
-    w = np.log1p(train[f"{kind}_tests"])                      # more tests -> more trust, but damped
+    kbps, tests = training_label(train, kind)                 # leave-one-quarter-out label (signals.py)
+    X, y = train[feats], np.log1p(kbps)
+    w = np.log1p(tests)                                       # more tests -> more trust, but damped
     groups = spatial_groups(train["h3"], cfg["grid"]["cv_block_resolution"])
     params = {**mc["lgbm_params"], "random_state": mc["random_state"]}
     print(f"Training rows: {len(train):,} hexes with >= {mc['min_tests_train']} {kind} tests; "

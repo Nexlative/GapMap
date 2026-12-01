@@ -76,6 +76,14 @@ model:
     - dist_minor_road_km
     - road_km_k1
     - share_special
+    # Measurement signals (src/gapmap/signals.py), chosen by scripts/compare_signals.py, Dec 2026:
+    # the hex's own 1–4 fixed tests (training rows: one sparse quarter, label from the other
+    # quarters) and its own speed in signals.prior_years. Forward test 2026 ROC 0.685 -> 0.760.
+    # Neighbour speeds (nb*) were tested too: +0.005 ROC on top, CI touching 0 -> not used.
+    - own_log_kbps
+    - own_tests
+    - prior_log_kbps
+    - prior_tests
     # Terrain (build_terrain.py: elev_mean_m, slope_mean_deg, elev_std_m) is built but NOT used:
     # slope + ruggedness gave a small spatial-CV gain (ROC +0.005) but the forward test on 2026
     # measurements leaned the other way (ROC −0.008, 95% CI [−0.018, +0.004]). Re-test with 2026 Q4.
@@ -89,6 +97,11 @@ model:
     subsample: 0.8
     subsample_freq: 1
     colsample_bytree: 0.8
+
+signals:
+  # earlier Ookla fixed years used as features (download_ookla.py + combine_ookla.py per year;
+  # 2023 Q1 is missing: files before Q2 2023 have no tile_x / tile_y columns)
+  prior_years: [2023, 2024]
 
 explain:
   max_hexes: 20000          # SHAP reasons for this many highest-priority unmeasured hexes (+ all underserved)
