@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (59 tests as of the measurement signals).
+- `pytest` must pass before every commit (60 tests as of the forward regression check).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -132,6 +132,7 @@ Model comparison (spatial CV):
 | Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | 0.159 (0.057) | 0.165 | **0.385** (0.061) |
 | Classifier rural ROC-AUC | 0.592 | 0.603 | 0.638 | 0.642 | **0.824** |
 | **Forward test 2026** ROC-AUC / PR-AUC | – | 0.679 / 0.198 | 0.693 / 0.209 | 0.686 / 0.204 | **0.760 / 0.277** |
+| **Forward test 2026 R²** (log speed, 95% bootstrap CI) | – | – | – | – | **0.175 [0.146, 0.204]** |
 
 **Measurement signals (Dec 2026, branch `feature/few-test-signal`, user decision: adopt
 own + prior, not neighbours).** `src/gapmap/signals.py`, experiment `compare_signals.py` →
@@ -152,6 +153,16 @@ SHAP: a *missing* own/prior measurement raised the risk for almost every unmeasu
 reason 1 for 80% → measurement groups (`own_group`, `prior_group`) are a reason only when the hex
 has such tests (`reasons.MEASUREMENT_GROUPS`); the panel note says "no test" instead.
 Stability vs OSM model: Spearman P 0.74, high band kept 52.5%, 29/50 zones kept, provinces similar.
+
+**Forward regression (`validate_forward.py` → `validation_forward_2026_regression.csv`, same
+5,666 hexes, paired bootstrap 1,000):** model R² 0.175 [0.146, 0.204], MAE 0.73 log, median abs.
+error 13.5 Mb/s, median ratio error 1.72×. Baselines: training median (47.4 Mb/s) R² −0.076,
+median abs. error 29.8 Mb/s; prior-year speed only (median where missing) R² −0.469 – it is
+biased low by 0.75 log (mean of log1p over 2023–24 tests vs log1p of the 2026 mean + speed growth),
+corr with 2026 only 0.36. With own/prior tests (4,550 hexes) model R² 0.203 [0.168, 0.237];
+without (1,116) 0.027 [−0.024, 0.070] → for hexes with no measurement at all the speed regression
+is no better than a constant. Forward R² is far below the inflated spatial-CV 0.635.
+Not computed for the older models (–).
 
 **Forward validation (`validate_forward.py`, the most honest test):** model trained on 2025;
 test = 5,666 hexes unmeasured in 2025 (< 5 tests) with ≥ 5 fixed tests in 2026 Q1–Q3 (1.94 M

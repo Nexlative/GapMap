@@ -28,3 +28,20 @@ def test_speed_metrics_perfect_and_slow_recall():
     y = np.log1p(np.array([5000.0, 20000.0, 50000.0]))
     m = speed_metrics(y, y, 10_000)
     assert m["r2_log"] == 1.0 and m["slow_recall"] == 1.0 and m["median_abs_err_mbps"] == 0.0
+
+
+def test_bootstrap_r2_ci_contains_point_estimate_and_paired_gain():
+    # Synthetic data only; NOT real measurements.
+    from sklearn.metrics import r2_score
+
+    from gapmap.model import bootstrap_r2
+
+    rng = np.random.default_rng(1)
+    y = rng.normal(10, 1, 500)
+    good = y + rng.normal(0, 0.3, 500)
+    flat = np.full(500, np.median(y))
+    ci = bootstrap_r2(y, {"good": good, "flat": flat}, n_boot=200, seed=0, reference="flat")
+    assert ci["good"]["r2_ci_low"] < r2_score(y, good) < ci["good"]["r2_ci_high"]
+    assert ci["flat"]["r2_ci_high"] <= 0.01            # a constant cannot explain variance
+    assert ci["good"]["r2_gain_ci_low"] > 0.5            # clearly better than the constant
+    assert "r2_gain_vs_ref" not in ci["flat"]
