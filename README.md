@@ -52,14 +52,14 @@ they are exactly the kind of place the model has to predict, and none of them wa
 
 | 2026 check | ROC-AUC | PR-AUC |
 |---|---|---|
-| GapMap risk score (2025 model: own / earlier / neighbour tests) | **0.78** | **0.29** |
+| GapMap gap score (2025 model: own / earlier / neighbour tests) | **0.78** | **0.29** |
 | Without neighbour tests and sparse-prior training (previous model) | 0.76 | 0.28 |
 | Without own / earlier tests (OSM features only) | 0.69 | 0.21 |
 | Distance to the nearest city | 0.59 | 0.13 |
 | Fewer people | 0.62 | 0.14 |
 | Random | 0.50 | 0.10 |
 
-| 2025 risk band | Hexagons in the 2026 test | Really below 10 Mb/s in 2026 |
+| 2025 gap band | Hexagons in the 2026 test | Really below 10 Mb/s in 2026 |
 |---|---|---|
 | High (top 10%) | 375 | **37.1%** |
 | Medium (next 20%) | 545 | 20.4% |
@@ -135,15 +135,15 @@ Copernicus DEM (a small spatial-CV gain, but slightly worse in the forward test;
 and steep land are both slower than gently sloped towns).
 
 The classifier's yes/no flags have low precision. Unmeasured
-hexagons therefore get a **risk score and a relative risk band** (high = top 10%, medium = next
+hexagons therefore get a **gap score and a relative gap band** (high = top 10%, medium = next
 20%), not an "underserved" label. **Sparse hexagons** – at most 15 people and fewer than 100
 together with their 6 neighbours (137 k hexagons, 0.59 M people) – are left out of the bands and
 the expansion zones: before this rule, near-empty hexagons filled three quarters of the high band.
 They still count in the population totals and are drawn as outlines on the map. They are not
 "fine": 17% of the sparse hexagons that got enough tests in 2026 were below 10 Mb/s. Single-hexagon rankings are sensitive to the feature set (only
-about half of the high-risk band stayed the same when roads were added, and again when
+about half of the high-gap band stayed the same when roads were added, and again when
 own / earlier tests were added), while the provinces and
-regions with the most risk stayed stable – read the map as regional priorities. The model is still
+regions with the largest gaps stayed stable – read the map as regional priorities. The model is still
 weakest in sparsely populated hexagons.
 
 ## How it works
@@ -229,7 +229,7 @@ python scripts/build_features.py                       # -> data/processed/featu
 
 # 6) models, reasons and expansion zones
 python scripts/train_model.py                          # regression -> predictions.parquet, cv_report.csv
-python scripts/train_classifier.py                     # risk score + risk band -> predictions.parquet
+python scripts/train_classifier.py                     # gap score + gap band -> predictions.parquet
 python scripts/explain_zones.py                        # SHAP reasons -> reasons.parquet
 python scripts/build_landuse.py                        # OSM industrial/airport/military areas -> landuse_r8.parquet
 python scripts/build_osm_features.py                   # OSM roads -> osm_features_r8.parquet
@@ -279,7 +279,7 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] Ookla mobile 2025
 - [x] Feature table (population, neighbour population, distances to cell sites per radio/operator, sites within 5 km, fixed + mobile speed)
 - [x] LightGBM regression and "below 10 Mb/s" classifier with spatial block CV
-- [x] Risk score and relative risk bands, SHAP reasons in plain language
+- [x] Gap score and relative gap bands, SHAP reasons in plain language
 - [x] Expansion zones (greedy maximal coverage at res 6)
 - [x] OSM road and special land-use features (tested by spatial-CV ablation)
 - [x] Terrain features (Copernicus DEM GLO-90) tested – not adopted
@@ -288,7 +288,7 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [ ] EDA notebook with charts and maps (`notebooks/01_eda.ipynb`)
 - [ ] Compare with XGBoost / Random Forest baselines
 - [x] Validation against BTK / TÜİK province figures (81 provinces, Spearman: consistent, not confirmed)
-- [x] Web app: zoom-dependent hex map (status, risk bands), expansion zones, SHAP reasons in the click panel
+- [x] Web app: zoom-dependent hex map (status, gap bands), expansion zones, SHAP reasons in the click panel
 - [x] Web app redesign: overview KPIs and 2026 check, rich hex panel (reasons, comparison with all hexes,
       neighbourhood, 2026 measurement), zone list, province search, shareable links (`?hex=…`, `?zone=…`)
 - [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
