@@ -55,3 +55,16 @@ def fit_classifier(X: pd.DataFrame, y: pd.Series, params: dict) -> lgb.LGBMClass
     m = lgb.LGBMClassifier(**params, is_unbalance=True, verbose=-1)
     m.fit(X, y)
     return m
+
+
+def risk_bands(p: pd.Series, mask, high: float = 0.10, medium: float = 0.20) -> pd.Series:
+    """Relative risk bands among the rows in `mask`: top `high` share -> 'high', next `medium` -> 'medium',
+    rest -> 'low'. Rows outside the mask get ''. Bands are relative ranks, not calibrated probabilities."""
+    p = pd.Series(p).reset_index(drop=True)
+    mask = np.asarray(mask)
+    out = pd.Series("", index=p.index, dtype=object)
+    if mask.sum() == 0:
+        return out
+    r = p[mask].rank(pct=True, method="first")
+    out[mask] = np.where(r > 1 - high, "high", np.where(r > 1 - high - medium, "medium", "low"))
+    return out

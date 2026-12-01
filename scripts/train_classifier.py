@@ -3,12 +3,19 @@
 Usage:  python scripts/train_classifier.py [--res 8]   (run scripts/train_model.py first, same --res)
 Reads:  data/processed/features_r7.parquet, data/processed/predictions.parquet
 Writes: models/lgbm_{target}_slow.txt, data/processed/cv_report_classifier.csv,
-        data/processed/predictions.parquet (adds p_underserved, updates status and priority)
+        data/processed/predictions.parquet (adds p_underserved and risk_band, updates status/priority)
+
+Status per hex:  served / underserved  – measured (>= min_tests tests), from the real speed
+                 unmeasured            – inhabited but too few tests; ranked by p_underserved
+                 uninhabited           – no people
+The classifier ranks well but its yes/no flags have low precision, so unmeasured hexes get a
+risk score and a relative risk band (high = top 10 %, medium = next 20 %) instead of a label.
 """
 import numpy as np
 import pandas as pd
 
-from gapmap.classify import classification_metrics, fit_classifier, oof_probabilities, pick_threshold
+from gapmap.classify import (classification_metrics, fit_classifier, oof_probabilities, pick_threshold,
+                             risk_bands)
 from gapmap.config import REPO_ROOT, load_config, resolution_args
 from gapmap.model import spatial_groups
 
@@ -47,24 +54,33 @@ def main() -> None:
     (REPO_ROOT / "models" / f"lgbm_{kind}_slow{sfx}.txt").write_text(model.booster_.model_to_string(), encoding="utf-8")
 
     pred = pd.read_parquet(proc / f"predictions{sfx}.parquet")
+    # drop columns from an earlier classifier run so the script can be re-run safely
+    pred = pred.drop(columns=["p_underserved", "risk_band"], errors="ignore")
     pred = pred.merge(pd.DataFrame({"h3": t["h3"], "p_underserved": model.predict_proba(t[feats])[:, 1]}),
                       on="h3", how="left")
     measured = pred["measured"].to_numpy()
+    inhabited = (pred["population"] >= 1).to_numpy()
     actual_slow = (pred[f"{kind}_download_kbps"] < thr_kbps).to_numpy()
-    slow = np.where(measured, actual_slow, pred["p_underserved"] >= cut)
-    pred["status"] = np.where(pred["population"] < 1, "uninhabited", np.where(slow, "underserved", "served"))
+    pred["status"] = np.select(
+        [~inhabited, measured & actual_slow, measured],
+        ["uninhabited", "underserved", "served"], default="unmeasured")
+    pred["risk_band"] = risk_bands(pred["p_underserved"], pred["status"] == "unmeasured")
     risk = np.where(measured, actual_slow.astype(float), pred["p_underserved"])
     pop_k1 = t.set_index("h3").loc[pred["h3"], "population_k1"].to_numpy()
     pred["priority"] = risk * np.log1p(pop_k1)
     pred["priority"] = (pred["priority"] / pred["priority"].max()).round(3)
     pred.to_parquet(proc / f"predictions{sfx}.parquet", index=False)
 
-    inh = pred[pred.population >= 1]
-    blind = inh[~inh.measured]
-    flagged = blind[blind.status == "underserved"]
-    print(f"\nUnmeasured inhabited hexes flagged as < 10 Mb/s: {len(flagged):,} of {len(blind):,} "
-          f"({flagged.population.sum():,.0f} people)")
-    print("-> predictions.parquet updated (p_underserved, status, priority)")
+    print("\nStatus of hexes (population):")
+    summary = pred.groupby("status").agg(hexes=("h3", "size"), people=("population", "sum"))
+    summary["people"] = summary["people"].round(0).astype(int)
+    print(summary.to_string())
+    um = pred[pred.status == "unmeasured"]
+    bands = um.groupby("risk_band").agg(hexes=("h3", "size"), people=("population", "sum"),
+                                        mean_p=("p_underserved", "mean"))
+    print("\nUnmeasured hexes by relative risk band:")
+    print(bands.round({"people": 0, "mean_p": 3}).to_string())
+    print(f"-> predictions{sfx}.parquet updated (p_underserved, risk_band, status, priority)")
 
 
 if __name__ == "__main__":
