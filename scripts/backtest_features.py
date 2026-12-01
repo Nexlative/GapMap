@@ -43,6 +43,17 @@ def nb_momentum(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.Da
     return t
 
 
+def osm_context(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
+    """Numeric OSM context columns (scripts/build_osm_context.py). One OSM snapshot (2026) for
+    every year, like the other OSM features."""
+    c = pd.read_parquet(inter / f"osm_context_r{res}.parquet")
+    num = [col for col in c.columns if col.startswith(("dist_", "n_"))]
+    return t.drop(columns=num, errors="ignore").merge(c[["h3", *num]], on="h3", how="left")
+
+
+SERVICES = ["dist_school_km", "dist_clinic_km", "dist_hospital_km", "dist_pharmacy_km"]
+PLACES = ["dist_village_km", "dist_place_km"]
+WATER = ["dist_river_km", "dist_lake_shore_km", "dist_bridge_km"]
 OWN_FP = ["own_log_upload", "own_latency_ms"]
 NB_FP = ["nb2_log_upload", "nb2_log_latency"]
 # name -> {"add": [...], "drop": [...], "builders": [...], "params": {...}}; builders add the
@@ -61,6 +72,13 @@ CANDIDATES: dict[str, dict] = {
     "params: 15 leaves, min 100 rows": {"params": {"num_leaves": 15, "min_child_samples": 100}},
     "params: 31 leaves, min 100 rows": {"params": {"num_leaves": 31, "min_child_samples": 100}},
     "params: 31 leaves, min 50, colsample 0.5": {"params": {"num_leaves": 31, "min_child_samples": 50, "colsample_bytree": 0.5}},
+    # OSM context (distances only; counts need the per-province mapping check first)
+    "osm: services (school, clinic, hospital, pharmacy)": {"add": SERVICES, "builders": [osm_context]},
+    # pharmacies (25.5 k in OSM) and hospitals (2.1 k) are nearly complete; schools ~1/3, clinics uneven
+    "osm: pharmacy + hospital": {"add": ["dist_pharmacy_km", "dist_hospital_km"], "builders": [osm_context]},
+    "osm: nearest village / place": {"add": PLACES, "builders": [osm_context]},
+    "osm: river, lake, bridge": {"add": WATER, "builders": [osm_context]},
+    "osm: all context distances": {"add": SERVICES + PLACES + WATER, "builders": [osm_context]},
     # roll-out momentum: how the neighbourhood changed since the year before
     "nb momentum (speed)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps"], "builders": [nb_momentum]},
     "nb momentum (speed+tests)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps", "nb2_delta_log_tests",

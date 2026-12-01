@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (67 tests as of the backtest harness).
+- `pytest` must pass before every commit (69 tests as of the OSM context).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -69,6 +69,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
 | OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
 | OSM infrastructure (after build_landuse) | `python scripts/build_osm_features.py` (~6 min, cached) | `osm_points_*.parquet`, `osm_features_r{res}.parquet` → re-run build_features |
+| OSM hex context (panel / report; not a model feature) | `python scripts/build_osm_context.py` (~4 min, cached) | `osm_context_{points,river,stream,lake_shore}.parquet`, `osm_context_r{res}.parquet` |
 | DEM download (once) | `python scripts/download_dem.py` | `data/raw/dem/*.tif` (118 tiles) |
 | Terrain | `python scripts/build_terrain.py` (~1.5 min) | `terrain_r{res}.parquet` → re-run build_features |
 | Forward validation | `download_ookla.py --year 2026 --quarter 1..3` → `combine_ookla.py --year 2026` → `python scripts/validate_forward.py` | `validation_forward_2026*.csv` (read by the web panel) |
@@ -210,7 +211,17 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   LightGBM settings – 15 leaves / min 100 rows gave backtest R² +0.017 [0.010, 0.024] and ROC +0.011
   but forward +0.001 / −0.004 [−0.010, +0.002] (a simpler model suits 2024's thinner priors, does
   not carry over) → params unchanged. Conclusion: the data on disk is exhausted; new information
-  is needed (OSM schools/health, building footprints, night lights, mobile 2024).
+  is needed (building footprints, night lights, mobile 2024).
+- **OSM context (Dec 2026, `src/gapmap/osm_context.py`, `build_osm_context.py`, 84 s OSM pass):**
+  pharmacies 25,473, schools 17,893, hospitals 2,110, clinics 2,898, kindergartens 810,
+  universities 962; villages 37,579 / hamlets 7,611 / towns 930 / cities 82 (named); named peaks,
+  bridges 41,561, lakes ≥ 0.05 km² 3,578; rivers / streams / lake shores sampled every 0.2 km.
+  Per hex: n_<cat>, dist_<cat>_km, <cat>_name, nearest place / village name + type, peak name + ele,
+  dist to river / stream / lake shore / bridge. Mapping check (per 1,000 people by province):
+  pharmacies ~complete (5× spread, ≈ the real ~27 k), hospitals good (6×), schools only ~1/3 of
+  the real number (6×), clinics / ASM uneven (199×) → panel may say "mapped in OSM", never "no
+  school". **Backtest: no context distance helps** (all diffs within ±0.006, CIs include 0) –
+  settlement hierarchy is already in dist_city_km / roads / population → used only for the panel.
 - Terrain (Dec 2026, Copernicus DEM GLO-90, `download_dem.py` 118 tiles / 464 MB / < 1 min from
   AWS, `build_terrain.py`): slope + ruggedness gave a small spatial-CV gain but the forward test
   leaned negative → **user decision: not in the model** (features still built; re-test with
