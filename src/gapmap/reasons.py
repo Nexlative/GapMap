@@ -1,0 +1,121 @@
+"""Plain-language reasons from LightGBM's built-in TreeSHAP (pred_contrib=True).
+
+For the 'below 10 Mb/s?' classifier a positive contribution raises the risk. The top positive
+contributions of a hex become sentences such as "Distance to nearest city: 48 km".
+"""
+from __future__ import annotations
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+
+# feature -> (label, unit/format)
+LABELS = {
+    "population": ("People in the hex", "people"),
+    "log_population": ("People in the hex", "log_people"),
+    "pop_density_km2": ("Population density", "per_km2"),
+    "population_k1": ("People in the hex and its 6 neighbours", "people"),
+    "dist_any_km": ("Distance to nearest mobile cell (any operator)", "km"),
+    "dist_lte_km": ("Distance to nearest 4G/LTE cell", "km"),
+    "dist_nr_km": ("Distance to nearest 5G cell", "km"),
+    "dist_turkcell_km": ("Distance to nearest Turkcell cell", "km"),
+    "dist_vodafone_km": ("Distance to nearest Vodafone cell", "km"),
+    "dist_turk_telekom_km": ("Distance to nearest Türk Telekom cell", "km"),
+    "sites_5km": ("Mobile cells within 5 km", "count"),
+    "dist_town_km": ("Distance to nearest town", "km"),
+    "dist_city_km": ("Distance to nearest city", "km"),
+    "prov_fixed_bb_per100": ("Fixed-broadband subscriptions per 100 people (province)", "per100"),
+    "prov_fiber_share": ("Fibre share of fixed broadband (province)", "share"),
+    "prov_mobile_bb_per100": ("Mobile-broadband subscriptions per 100 people (province)", "per100"),
+}
+
+
+# Features that measure the same thing are merged into one reason: their SHAP values are added
+# (SHAP is additive, so the sum is the group's contribution). Without this, rural hexes almost
+# always got "few people" as reason 1 (and sometimes 2 and 3), which says little to a planner.
+# The sentence is neutral ("settlement size") on purpose: the group can raise the risk because the
+# hex itself is small even when its neighbours are not, so "sparsely populated" would be wrong.
+# group name -> member features
+GROUPS = {
+    "population_group": ["population", "log_population", "pop_density_km2", "population_k1"],
+}
+
+
+def _population_sentence(row: pd.Series) -> str:
+    parts = []
+    if "population" in row:
+        parts.append(f"{format_value('population', row['population'])} people in the hex")
+    if "population_k1" in row:
+        parts.append(f"{format_value('population_k1', row['population_k1'])} with its 6 neighbours")
+    return "Settlement size: " + (", ".join(parts) if parts else "unknown")
+
+
+GROUP_SENTENCES = {"population_group": _population_sentence}
+
+
+def format_value(feature: str, value: float) -> str:
+    _, unit = LABELS.get(feature, (feature, ""))
+    if value is None or (isinstance(value, float) and np.isnan(value)):
+        return "unknown"
+    if unit == "km":
+        return f"{value:.1f} km" if value < 10 else f"{value:.0f} km"
+    if unit == "people":
+        return f"{value:,.0f}"
+    if unit == "log_people":
+        return f"{np.expm1(value):,.0f}"
+    if unit == "per_km2":
+        return f"{value:,.0f} per km²"
+    if unit == "count":
+        return f"{value:.0f}"
+    if unit == "per100":
+        return f"{value:.1f}"
+    if unit == "share":
+        return f"{100 * value:.0f}%"
+    return f"{value:.3g}"
+
+
+def sentence(feature: str, value: float) -> str:
+    label = LABELS.get(feature, (feature, ""))[0]
+    return f"{label}: {format_value(feature, value)}"
+
+
+def contributions(booster: lgb.Booster, X: pd.DataFrame) -> pd.DataFrame:
+    """TreeSHAP contributions (log-odds) per feature; the 'bias' column is the model's base value."""
+    c = booster.predict(X, pred_contrib=True)
+    return pd.DataFrame(c, columns=[*X.columns, "bias"], index=X.index)
+
+
+def group_contributions(contrib: pd.DataFrame, feats: list[str]) -> pd.DataFrame:
+    """Merge grouped features (GROUPS): their SHAP values are summed into one column named after the group."""
+    c = contrib[feats].copy()
+    for group, members in GROUPS.items():
+        present = [f for f in members if f in c.columns]
+        if present:
+            c[group] = c[present].sum(axis=1)
+            c = c.drop(columns=present)
+    return c
+
+
+def top_reasons(X: pd.DataFrame, contrib: pd.DataFrame, k: int = 3) -> pd.DataFrame:
+    """For every row: the k features (or feature groups, see GROUPS) that raise the risk most, as
+    names, SHAP values and sentences. Fewer than k reasons are returned when fewer push the risk up."""
+    cg = group_contributions(contrib, list(X.columns))
+    names = list(cg.columns)
+    vals = cg.to_numpy()
+    order = np.argsort(-vals, axis=1)[:, :k]
+    rows = []
+    for i, idx in enumerate(order):
+        rec = {}
+        row = X.iloc[i]
+        for j, f_i in enumerate(idx, start=1):
+            v = vals[i, f_i]
+            name = names[f_i]
+            ok = v > 0
+            text = None
+            if ok:
+                text = GROUP_SENTENCES[name](row) if name in GROUP_SENTENCES else sentence(name, float(row[name]))
+            rec[f"reason{j}_feature"] = name if ok else None
+            rec[f"reason{j}_shap"] = float(v) if ok else None
+            rec[f"reason{j}"] = text
+        rows.append(rec)
+    return pd.DataFrame(rows, index=X.index)

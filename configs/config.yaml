@@ -80,6 +80,10 @@ model:
     subsample_freq: 1
     colsample_bytree: 0.8
 
+explain:
+  max_hexes: 20000          # SHAP reasons for this many highest-priority unmeasured hexes (+ all underserved)
+  n_reasons: 3              # reasons per hex shown in the map panel and PDF report
+
 siting:
   budget_sites: 50          # number of new sites to recommend
   coverage_k: 1             # a site covers its own hex + k rings of neighbours (siting resolution)
