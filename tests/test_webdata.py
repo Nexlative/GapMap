@@ -74,6 +74,26 @@ def test_hex_detail_hides_predicted_speed_and_finds_zone():
     assert fc["features"][0]["geometry"]["type"] in ("Polygon", "MultiPolygon")
 
 
+def test_validation_bands_reach_the_panel(tmp_path):
+    # hand-made band table, NOT real validation results
+    pd.DataFrame({"hexes": [10, 20, 70], "slow_later": [0.3, 0.2, 0.1]},
+                 index=pd.Index(["high", "medium", "low"], name="risk_band")
+                 ).to_csv(tmp_path / "validation_forward_2026_bands.csv")
+    (tmp_path / "validation_forward_2026_bands_r7.csv").write_text("ignored")   # suffixed experiment file
+    v = webdata.load_validation(tmp_path)
+    assert v == {"year": 2026, "bands": {"high": 0.3, "medium": 0.2, "low": 0.1}}
+    (tmp_path / "empty").mkdir()
+    assert webdata.load_validation(tmp_path / "empty") is None
+
+    pred, feats = _toy()
+    fine = webdata.build_fine(pred, feats)
+    data = webdata.MapData(fine=fine, validation=v)
+    high = fine[fine.risk_band == "high"].h3.iloc[0]
+    assert webdata.hex_detail(data, high)["band_check"] == {"year": 2026, "slow_share": 0.3}
+    served = fine[fine.status == "served"].h3.iloc[0]
+    assert webdata.hex_detail(data, served)["band_check"] is None            # measured: no band check
+
+
 def test_records_rounds_and_nulls():
     df = pd.DataFrame({"h3": ["a", "b"], "x": [0.123456, np.nan]})
     assert webdata.records(df, ["h3", "x"], decimals=2) == [{"h3": "a", "x": 0.12}, {"h3": "b", "x": None}]

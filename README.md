@@ -57,17 +57,37 @@ open data (test averages per tile; we use the test-weighted mean per hexagon).
 | Classifier PR-AUC (random baseline = 0.057) | 0.16 | – | 0.15 |
 | Classifier ROC-AUC, lowest-density 25% | 0.64 | – | 0.60 |
 
-OpenStreetMap road features (distance to main / secondary roads, road length around the hexagon)
-and the share of industrial / airport / military land improved every metric, most in rural
-hexagons. OSM building counts were tested and rejected: building mapping in OSM varies about 55×
-per person between provinces, so the feature would measure mapping effort, not housing.
+**Forward test on real blind spots.** The model is trained on 2025 data. 5,666 hexagons
+(1.9 M people) had fewer than 5 tests in 2025 but at least 5 in 2026 (Q1–Q3) – they are exactly
+the kind of place the model has to predict, and none of them was used in training.
 
-The classifier ranks hexagons well, but its yes/no flags have low precision (~16%). Unmeasured
+| 2026 check | ROC-AUC | PR-AUC |
+|---|---|---|
+| GapMap risk score (2025 model) | **0.69** | **0.21** |
+| Distance to the nearest city | 0.59 | 0.13 |
+| Fewer people | 0.62 | 0.14 |
+| Random | 0.50 | 0.10 |
+
+Of the hexagons the 2025 model put in the **high** risk band, 26% really were below 10 Mb/s in
+2026 – 3.2× the rate in the low band (8%). The score ranks well but is **not a probability**
+(the high band's mean score is 0.83), so the map shows it as a relative score next to these
+real shares. The 2026 test set leans towards the west coast, and Q4 2026 is not published yet.
+
+Every new feature was tested on the same spatial folds (`scripts/compare_features.py`) and in
+the forward test (`scripts/validate_forward.py`) before it was adopted. OpenStreetMap road
+features (distance to main / secondary roads, road length around the hexagon) and the share of
+industrial / airport / military land improved both. Rejected: OSM building counts (mapping
+varies about 55× per person between provinces, so the feature measures mapping effort, not
+housing), OSM telecom exchanges (only 57 mapped), and terrain slope / ruggedness from the
+Copernicus DEM (a small spatial-CV gain, but slightly worse in the forward test; flat plains
+and steep land are both slower than gently sloped towns).
+
+The classifier's yes/no flags have low precision (~16%). Unmeasured
 hexagons therefore get a **risk score and a relative risk band** (high = top 10%, medium = next
 20%), not an "underserved" label. Single-hexagon rankings are sensitive to the feature set (only
 about half of the high-risk band stayed the same when roads were added), while the provinces and
 regions with the most risk stayed stable – read the map as regional priorities. The model is still
-weakest in sparsely populated hexagons; terrain (Copernicus DEM) is the next feature to test.
+weakest in sparsely populated hexagons.
 
 ## How it works
 
@@ -147,8 +167,13 @@ python scripts/train_model.py                          # regression -> predictio
 python scripts/train_classifier.py                     # risk score + risk band -> predictions.parquet
 python scripts/explain_zones.py                        # SHAP reasons -> reasons.parquet
 python scripts/build_landuse.py                        # OSM industrial/airport/military areas -> landuse_r8.parquet
-python scripts/build_osm_features.py                   # OSM roads -> osm_features_r8.parquet, then re-run build_features.py
+python scripts/build_osm_features.py                   # OSM roads -> osm_features_r8.parquet
+python scripts/download_dem.py                         # optional: Copernicus DEM GLO-90 (~460 MB), terrain is
+python scripts/build_terrain.py                        #   built but not used by the model (see Key findings)
+python scripts/build_features.py                       # re-run: adds the OSM (and terrain) columns
 python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
+# forward test: 2026 quarters (download_ookla.py --year 2026 --quarter 1..3, combine_ookla.py --year 2026)
+python scripts/validate_forward.py                     # -> validation_forward_2026*.csv (shown in the map panel)
 
 # 7) run the app
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
@@ -188,7 +213,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] Risk score and relative risk bands, SHAP reasons in plain language
 - [x] Expansion zones (greedy maximal coverage at res 6)
 - [x] OSM road and special land-use features (tested by spatial-CV ablation)
-- [ ] Terrain (Copernicus DEM) features
+- [x] Terrain features (Copernicus DEM GLO-90) tested – not adopted
+- [x] Forward validation on 2026 measurements of 2025 blind spots
 - [ ] EDA notebook with charts and maps (`notebooks/01_eda.ipynb`)
 - [ ] Compare with XGBoost / Random Forest baselines
 - [ ] Validation against BTK / TÜİK province figures

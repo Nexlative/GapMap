@@ -76,6 +76,9 @@ model:
     - dist_minor_road_km
     - road_km_k1
     - share_special
+    # Terrain (build_terrain.py: elev_mean_m, slope_mean_deg, elev_std_m) is built but NOT used:
+    # slope + ruggedness gave a small spatial-CV gain (ROC +0.005) but the forward test on 2026
+    # measurements leaned the other way (ROC −0.008, 95% CI [−0.018, +0.004]). Re-test with 2026 Q4.
   n_splits: 5
   random_state: 42
   lgbm_params:

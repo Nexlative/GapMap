@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (42 tests as of the OSM features step).
+- `pytest` must pass before every commit (46 tests as of the forward-validation step).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
@@ -65,6 +65,9 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
 | OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
 | OSM infrastructure (after build_landuse) | `python scripts/build_osm_features.py` (~6 min, cached) | `osm_points_*.parquet`, `osm_features_r{res}.parquet` → re-run build_features |
+| DEM download (once) | `python scripts/download_dem.py` | `data/raw/dem/*.tif` (118 tiles) |
+| Terrain | `python scripts/build_terrain.py` (~1.5 min) | `terrain_r{res}.parquet` → re-run build_features |
+| Forward validation | `download_ookla.py --year 2026 --quarter 1..3` → `combine_ookla.py --year 2026` → `python scripts/validate_forward.py` | `validation_forward_2026*.csv` (read by the web panel) |
 | Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
@@ -113,14 +116,33 @@ Data facts:
 
 Model comparison (spatial CV):
 
-| | Res 7 | Res 8 | **Res 8 + OSM (current)** |
-|---|---|---|---|
-| Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 |
-| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | **0.319 / 0.422** |
-| Regression R², lowest-density 25% | −0.004 | 0.074 | **0.108** |
-| Classifier ROC-AUC | 0.743 | 0.781 | **0.798** |
-| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | **0.159** (0.057) |
-| Classifier rural ROC-AUC | 0.592 | 0.603 | **0.638** |
+| | Res 7 | Res 8 | **Res 8 + OSM (current)** | + terrain (rejected) |
+|---|---|---|---|---|
+| Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 | 28,254 |
+| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | **0.319 / 0.422** | 0.331 / 0.428 |
+| Regression R², lowest-density 25% | −0.004 | 0.074 | **0.108** | 0.126 |
+| Classifier ROC-AUC | 0.743 | 0.781 | **0.798** | 0.803 |
+| Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | **0.159** (0.057) | 0.165 |
+| Classifier rural ROC-AUC | 0.592 | 0.603 | **0.638** | 0.642 |
+| **Forward test 2026** ROC-AUC / PR-AUC | – | 0.679 / 0.198 | **0.693 / 0.209** | 0.686 / 0.204 |
+
+**Forward validation (`validate_forward.py`, the most honest test):** model trained on 2025;
+test = 5,666 hexes unmeasured in 2025 (< 5 tests) with ≥ 5 fixed tests in 2026 Q1–Q3 (1.94 M
+people), 10.2% slow (vs 5.7% in training). Current model ROC-AUC 0.693, PR-AUC 0.209 (random
+0.102); baselines: distance to city 0.594 / 0.125, fewer people 0.622 / 0.141. Slow share in 2026
+by 2025 risk band: high 26.0%, medium 19.9%, low 8.1% (high = 3.2× low). **The score is not
+calibrated** (high band mean score 0.83 vs 26% real) → panel says "Risk score (relative, 0–1)"
+and shows the band's real share (from `validation_forward_2026_bands.csv`). Bootstrap (1,000,
+paired): OSM vs before ROC +0.014 [−0.000, +0.028]; terrain vs OSM −0.008 [−0.018, +0.004].
+Test set is skewed to the west coast (İzmir, Antalya, Muğla, Aydın) and to the low band.
+Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
+
+- Terrain (Dec 2026, Copernicus DEM GLO-90, `download_dem.py` 118 tiles / 464 MB / < 1 min from
+  AWS, `build_terrain.py`): slope + ruggedness gave a small spatial-CV gain but the forward test
+  leaned negative → **user decision: not in the model** (features still built; re-test with
+  2026 Q4). Finding worth keeping: slowness is **U-shaped** in slope – flat plains (< 1°) 6.8%
+  slow, gentle slopes 3.8%, steep (> 11°) 9.7%; not a Şanlıurfa artefact. `elev_mean_m` was
+  weakest and a likely location proxy.
 
 - OSM features (Dec 2026, `build_osm_features.py`, ablation `compare_features.py` →
   `feature_ablation.csv`, same 5 spatial folds, paired): roads (`dist_major_road_km`,
@@ -180,8 +202,9 @@ Model comparison (spatial CV):
 
 **Next (rough priority):**
 - PDF "Why this zone?" report (`reports/templates/zone_report.html`, WeasyPrint/Pango on Windows).
-- More features for rural accuracy: terrain (Copernicus DEM) is next; OSM roads are done
-  (branch `feature/osm-features`). Test every new feature with `compare_features.py`.
+- More features for rural accuracy: OSM roads are in; terrain tested and left out. Test every
+  new feature with `compare_features.py` (edit `CANDIDATES`) **and** `validate_forward.py`.
+- When Ookla 2026 Q4 is published: re-run the forward test (bigger test set), re-test terrain.
 - **Special land use (user's idea, done on branch `feature/osm-landuse`, 1 Dec 2026):**
   Geofabrik Turkey extract (625 MB, MD5-checked; the server is slow, ~0.2–0.5 MB/s, and reset the
   connection once – use `curl -C - --retry-all-errors`). `build_landuse.py` → 11,736 OSM areas
