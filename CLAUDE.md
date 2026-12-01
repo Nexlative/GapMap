@@ -292,4 +292,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   (official portal not downloadable), sums exactly to 86,092,168.
 - Update `docs/deliverables/GapMap_Turkiye_Literature_Data_Technology.docx` Part 2 (still says the
   tile data could not be downloaded) with the real findings; final report and demo.
-- Possible tasks for Burak: web app and PDF report (independent of model work).
+- Possible tasks for Burak (web app and HTML zone report are done; these do not touch the model
+  pipeline): EDA notebook with charts and maps (`notebooks/01_eda.ipynb`, README roadmap);
+  XGBoost / Random Forest baselines on the same spatial folds and forward set; updating the
+  docx Part 2 with the real findings; direct PDF rendering (WeasyPrint + Pango) if wanted;
+  demo script and final-presentation slides.

@@ -3,6 +3,7 @@ pandas>=2.2
 pyarrow>=15
 duckdb>=1.0
 numpy>=1.26
+scipy>=1.11            # Spearman correlations (province check)
 pyyaml>=6.0
 
 # Geospatial
