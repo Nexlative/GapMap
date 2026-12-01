@@ -42,10 +42,15 @@ def own_sparse(quarters: list[pd.DataFrame], min_tests: int = 5, seed: int = 42)
     out = pd.DataFrame(index=annual.index)
     out["label_kbps"], out["label_tests"] = annual["download_kbps"], annual["tests"]
     out["own_kbps"], out["own_tests"] = np.nan, np.nan
+    # upload / latency of the same sparse tests: a technology fingerprint (ADSL ~1 Mb/s up,
+    # satellite / long radio links high latency)
+    out["own_upload_kbps"], out["own_latency_ms"] = np.nan, np.nan
 
     sparse = annual["tests"] < min_tests
     out.loc[sparse, "own_kbps"] = annual.loc[sparse, "download_kbps"]
     out.loc[sparse, "own_tests"] = annual.loc[sparse, "tests"]
+    out.loc[sparse, "own_upload_kbps"] = annual.loc[sparse, "upload_kbps"]
+    out.loc[sparse, "own_latency_ms"] = annual.loc[sparse, "latency_ms"]
 
     q = q[q["h3"].isin(annual.index[~sparse])]
     q = q.assign(rest=q["h3"].map(annual["tests"]) - q["tests"])
@@ -58,6 +63,8 @@ def own_sparse(quarters: list[pd.DataFrame], min_tests: int = 5, seed: int = 42)
         lab = combine_periods([others.drop(columns=["q", "q_held", "rest"])]).set_index("h3")
         out.loc[chosen.index, "own_kbps"] = chosen["download_kbps"]
         out.loc[chosen.index, "own_tests"] = chosen["tests"]
+        out.loc[chosen.index, "own_upload_kbps"] = chosen["upload_kbps"]
+        out.loc[chosen.index, "own_latency_ms"] = chosen["latency_ms"]
         out.loc[lab.index, "label_kbps"] = lab["download_kbps"]
         out.loc[lab.index, "label_tests"] = lab["tests"]
     return out.reset_index()
@@ -123,7 +130,8 @@ def add_signal_features(table: pd.DataFrame, quarters: list[pd.DataFrame], prior
     (`NeighbourIndex`, the hex itself excluded).
     """
     nb_cols = [c for c in table.columns if c.startswith("nb") and c[2:3].isdigit()]
-    out = table.drop(columns=["own_log_kbps", "own_tests", "label_kbps", "label_tests",
+    out = table.drop(columns=["own_log_kbps", "own_tests", "own_log_upload", "own_latency_ms",
+                              "label_kbps", "label_tests",
                               "prior_log_kbps", "prior_tests", *nb_cols], errors="ignore")
     if quarters:
         own = own_sparse(quarters, min_tests, seed)
@@ -133,8 +141,13 @@ def add_signal_features(table: pd.DataFrame, quarters: list[pd.DataFrame], prior
         sparse = own["label_tests"] < min_tests
         own["own_kbps"] = own["label_kbps"].where(sparse)
         own["own_tests"] = own["label_tests"].where(sparse)
+        for col, src in (("own_upload_kbps", "fixed_upload_kbps"), ("own_latency_ms", "fixed_latency_ms")):
+            vals = out.set_index("h3")[src] if src in out else pd.Series(np.nan, index=out["h3"])
+            own[col] = own["h3"].map(vals).where(sparse)
     own["own_log_kbps"] = np.log1p(own["own_kbps"])
-    out = out.merge(own[["h3", "own_log_kbps", "own_tests", "label_kbps", "label_tests"]], on="h3", how="left")
+    own["own_log_upload"] = np.log1p(own["own_upload_kbps"])
+    out = out.merge(own[["h3", "own_log_kbps", "own_tests", "own_log_upload", "own_latency_ms",
+                         "label_kbps", "label_tests"]], on="h3", how="left")
     if priors:
         pr = prior_years(priors)
         if prior_quarters:
@@ -150,6 +163,29 @@ def add_signal_features(table: pd.DataFrame, quarters: list[pd.DataFrame], prior
         nb = NeighbourIndex(src, out["h3"], ks=tuple(neighbour_rings), slow_kbps=slow_kbps).features()
         out = pd.concat([out.reset_index(drop=True), nb.reset_index(drop=True)], axis=1)
     return out
+
+
+def neighbour_means(src: pd.DataFrame, targets, k: int, values: dict[str, str]) -> pd.DataFrame:
+    """Test-weighted means of `values` ({output name: source column}) over the measured hexes within
+    k rings of each target, the target itself excluded. src needs h3, tests and the value columns."""
+    src = src[src["tests"] > 0].reset_index(drop=True)
+    targets = pd.Index(np.asarray(targets))
+    w = src["tests"].to_numpy(float)
+    cols = [w] + [w * src[c].to_numpy(float) for c in values.values()]
+    ok = np.all(np.isfinite(np.column_stack(cols)), axis=1)
+    vals = np.column_stack(cols)[ok]
+    rows, cells = [], []
+    for i, c in enumerate(src["h3"].to_numpy()[ok]):
+        disk = h3.grid_disk(c, k)
+        disk.remove(c)
+        cells.extend(disk)
+        rows.extend([i] * len(disk))
+    pos = targets.get_indexer(cells)
+    keep = pos >= 0
+    acc = np.zeros((len(targets), vals.shape[1]))
+    np.add.at(acc, pos[keep], vals[np.asarray(rows)[keep]])
+    wsum = np.where(acc[:, 0] > 1e-9, acc[:, 0], np.nan)
+    return pd.DataFrame({name: acc[:, j + 1] / wsum for j, name in enumerate(values)}, index=targets)
 
 
 def sparse_prior(quarters: list[pd.DataFrame], hexes, seed: int = 42) -> pd.DataFrame:
