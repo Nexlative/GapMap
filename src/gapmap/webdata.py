@@ -18,7 +18,8 @@ import numpy as np
 import pandas as pd
 
 FINE_COLUMNS = ["h3", "lat", "lon", "population", "status", "risk_band", "p_underserved",
-                "fixed_tests", "fixed_download_kbps", "pred_download_kbps", "province", "risk"]
+                "fixed_tests", "fixed_download_kbps", "pred_download_kbps", "province", "risk",
+                "share_special", "landuse_class"]
 
 
 @dataclass
@@ -37,9 +38,14 @@ def hex_risk(status: pd.Series, p: pd.Series) -> np.ndarray:
                      [1.0, p.fillna(0.0).to_numpy()], default=0.0)
 
 
-def build_fine(pred: pd.DataFrame, feats: pd.DataFrame) -> pd.DataFrame:
-    """Join predictions with coordinates/province and keep inhabited hexes only."""
+def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Join predictions with coordinates/province (and OSM special land use) and keep inhabited hexes only."""
     df = pred[pred["status"] != "uninhabited"].merge(feats[["h3", "lat", "lon", "province"]], on="h3", how="left")
+    if landuse is not None:
+        df = df.merge(landuse[["h3", "share_special", "landuse_class"]], on="h3", how="left")
+    df["share_special"] = df.get("share_special", pd.Series(0.0, index=df.index)).fillna(0.0)
+    df["landuse_class"] = df.get("landuse_class", pd.Series("", index=df.index)).fillna("")
+    df.loc[df["share_special"] <= 0, "landuse_class"] = ""
     df["risk"] = hex_risk(df["status"], df["p_underserved"])
     for c in FINE_COLUMNS:
         if c not in df:
@@ -88,6 +94,7 @@ def site_geojson(sites: pd.DataFrame, k: int) -> dict:
                  "people_in_zone": round(float(s.people_in_zone)),
                  "unmeasured_people_in_zone": round(float(s.unmeasured_people_in_zone)),
                  "underserved_hexes_in_zone": int(s.underserved_hexes_in_zone),
+                 "special_landuse_hexes_in_zone": int(getattr(s, "special_landuse_hexes_in_zone", 0)),
                  "risk_weighted_people": round(float(s.risk_weighted_people))}
         feats.append({"type": "Feature", "geometry": geom, "properties": props})
     return {"type": "FeatureCollection", "features": feats}
@@ -142,7 +149,9 @@ def load(cfg: dict) -> MapData:
     res = cfg["grid"]["analysis_resolution"]
     pred = pd.read_parquet(proc / "predictions.parquet")
     feats = pd.read_parquet(proc / f"features_r{res}.parquet", columns=["h3", "lat", "lon", "province"])
-    fine = build_fine(pred, feats)
+    lu_path = cfg["paths"]["interim"] / f"landuse_r{res}.parquet"
+    landuse = pd.read_parquet(lu_path) if lu_path.exists() else None
+    fine = build_fine(pred, feats, landuse)
     data = MapData(fine=fine, resolution=res, coverage_k=cfg["siting"]["coverage_k"])
     for r in (5, 6, 7):
         if r < res:

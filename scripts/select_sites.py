@@ -4,9 +4,12 @@ Usage:  python scripts/select_sites.py [--n 50]     (after train_classifier.py)
 Reads:  data/processed/predictions.parquet, features_r{res}.parquet (province)
 Writes: data/processed/sites.parquet and sites.csv
 
-Demand of a hex = population × risk, where risk = 1 for measured underserved hexes,
-0 for measured served hexes and P(slow) for unmeasured hexes. Demand is summed into
-siting-resolution cells (res 6, ~39 km² in Turkey); a chosen zone covers its own cell + k rings.
+Demand of a hex = population × risk × (1 − special land-use share), where risk = 1 for
+measured underserved hexes, 0 for measured served hexes and P(slow) for unmeasured hexes.
+The land-use factor (data/interim/landuse_r{res}.parquet from build_landuse.py; skipped with a
+warning if missing) removes WorldPop people placed in OSB / industrial / airport / military /
+port areas. Demand is summed into siting-resolution cells (res 6, ~39 km² in Turkey); a chosen
+zone covers its own cell + k rings.
 'Risk-weighted people' is a ranking score, not a count of people below 10 Mb/s.
 """
 import h3
@@ -14,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from gapmap.config import load_config, resolution_args
+from gapmap.landuse import residential_factor
 from gapmap.siting import greedy_max_coverage
 
 
@@ -28,11 +32,25 @@ def main() -> None:
 
     risk = np.select([p.status == "underserved", p.status == "served", p.status == "unmeasured"],
                      [1.0, 0.0, p.p_underserved], 0.0)
-    p["demand"] = p["population"] * risk
+    lu_path = cfg["paths"]["interim"] / f"landuse_r{res}.parquet"
+    landuse = None
+    if cfg["siting"].get("discount_special_landuse", True):
+        if lu_path.exists():
+            landuse = pd.read_parquet(lu_path, columns=["h3", "share_special"])
+        else:
+            print(f"WARNING: {lu_path.name} missing – no land-use correction (run scripts/build_landuse.py)")
+    factor = residential_factor(p["h3"], landuse)
+    p["demand"] = p["population"] * risk * factor
+    p["special"] = (factor <= 0.5).astype(int)           # at least half special land use
+    removed = (p["population"] * risk * (1 - factor)).sum()
+    if landuse is not None:
+        print(f"Land-use correction removed {removed:,.0f} risk-weighted people "
+              f"({100 * removed / (p['population'] * risk).sum():.1f}%)")
     p["parent"] = [h3.cell_to_parent(c, sres) for c in p["h3"]]
     cell = p.groupby("parent").agg(demand=("demand", "sum"), population=("population", "sum"),
                                    province=("province", lambda s: s.mode().iat[0] if s.notna().any() else None),
                                    underserved_hexes=("status", lambda s: int((s == "underserved").sum())),
+                                   special_landuse_hexes=("special", "sum"),
                                    unmeasured_people=("population", lambda s: 0))
     um = p[p.status == "unmeasured"].groupby("parent")["population"].sum()
     cell["unmeasured_people"] = um.reindex(cell.index).fillna(0)
@@ -47,6 +65,7 @@ def main() -> None:
     sites["people_in_zone"] = [cell.loc[z, "population"].sum() for z in zone_cells]
     sites["unmeasured_people_in_zone"] = [cell.loc[z, "unmeasured_people"].sum() for z in zone_cells]
     sites["underserved_hexes_in_zone"] = [int(cell.loc[z, "underserved_hexes"].sum()) for z in zone_cells]
+    sites["special_landuse_hexes_in_zone"] = [int(cell.loc[z, "special_landuse_hexes"].sum()) for z in zone_cells]
     sites = sites.rename(columns={"h3": "h3_r6", "gain": "risk_weighted_people",
                                   "cumulative": "cumulative_risk_weighted_people"})
     sites.to_parquet(proc / f"sites{sfx}.parquet", index=False)

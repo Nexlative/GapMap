@@ -87,3 +87,4 @@ explain:
 siting:
   budget_sites: 50          # number of new sites to recommend
   coverage_k: 1             # a site covers its own hex + k rings of neighbours (siting resolution)
+  discount_special_landuse: true   # demand × (1 − OSB/industrial/airport/military/port share), see build_landuse.py
