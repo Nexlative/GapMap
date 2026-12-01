@@ -18,9 +18,14 @@ from .reasons import LABELS
 from .webdata import CATEGORIES, CONTEXT, MapData
 
 # same colours as the web map (validated palette, see CLAUDE.md)
-COLOURS = {"served": "#c8c8c4", "underserved": "#dc3c3d", "high": "#0f4a96", "medium": "#257de0", "low": "#6aabf1"}
+COLOURS = {"served": "#c8c8c4", "underserved": "#dc3c3d", "high": "#0f4a96", "medium": "#257de0", "low": "#6aabf1",
+           "sparse": "#9b9b97"}
+# sparse hexes are drawn as an outline, not a fill: any pale fill was within ΔE 5 of the served grey
+# (validator, Dec 2026), so the encoding is "no fill" instead of another colour
+SWATCH = {c: f"background:{h}" for c, h in COLOURS.items()} | {"sparse": "background:#fff;box-shadow:inset 0 0 0 1px #9b9b97"}
 CAT_LABELS = {"served": "Served (measured ≥ 10 Mb/s)", "underserved": "Underserved (measured < 10 Mb/s)",
-              "high": "Unmeasured – high risk", "medium": "Unmeasured – medium risk", "low": "Unmeasured – low risk"}
+              "high": "Unmeasured – high risk", "medium": "Unmeasured – medium risk", "low": "Unmeasured – low risk",
+              "sparse": "Sparse (≤ 15 people, not ranked)"}
 GROUP_LABELS = {"settlement_group": "Small settlement / sparse road network",
                 "own_group": "Few or no speed tests in the hex (training year)",
                 "prior_group": "Earlier speed tests in the hex (previous years)",
@@ -70,7 +75,10 @@ def svg_map(hexes: pd.DataFrame, zone_cells_r6: set[str], width: int = 640, heig
         if not any(x0 <= lng <= x1 and y0 <= lat <= y1 for lat, lng in b):
             continue
         pts = " ".join(pt(lng, lat) for lat, lng in b)
-        parts.append(f'<polygon points="{pts}" fill="{COLOURS.get(row.category, "#ccc")}" stroke="#fff" stroke-width="0.4"/>')
+        if row.category == "sparse":
+            parts.append(f'<polygon points="{pts}" fill="none" stroke="{COLOURS["sparse"]}" stroke-width="0.6"/>')
+        else:
+            parts.append(f'<polygon points="{pts}" fill="{COLOURS.get(row.category, "#ccc")}" stroke="#fff" stroke-width="0.4"/>')
     for r in rings:
         d = " ".join(pt(x, y) for x, y in r)
         parts.append(f'<polygon points="{d}" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>')
@@ -118,9 +126,9 @@ def report_data(data: MapData, rank: int) -> dict | None:
 
     people = float(inside["population"].sum())
     mix = (inside.groupby("category")["population"].sum().reindex(CATEGORIES).fillna(0.0))
-    status_mix = [{"cat": c, "label": CAT_LABELS[c], "colour": COLOURS[c], "people": float(mix[c]),
+    status_mix = [{"cat": c, "label": CAT_LABELS[c], "colour": COLOURS[c], "style": SWATCH[c], "people": float(mix[c]),
                    "share": float(mix[c] / people) if people else 0.0, "hexes": int((inside["category"] == c).sum())}
-                  for c in ["underserved", "high", "medium", "low", "served"]]
+                  for c in ["underserved", "high", "medium", "low", "served", "sparse"]]
 
     # reasons: how often each factor is among the top-3 reasons of the zone's explained hexes
     reason_rows = []
@@ -175,5 +183,6 @@ def report_data(data: MapData, rank: int) -> dict | None:
         "status_mix": status_mix, "reasons": reason_rows, "explained": explained, "top_hexes": top_hexes,
         "compare": compare, "check": check, "validation": data.validation, "n_zones": len(data.sites),
         "svg": svg_map(around, cells), "lat": float(z["lat"]), "lon": float(z["lon"]),
-        "legend": [{"label": CAT_LABELS[c], "colour": COLOURS[c]} for c in ["underserved", "high", "medium", "low", "served"]],
+        "legend": [{"label": CAT_LABELS[c], "colour": COLOURS[c], "style": SWATCH[c]}
+                   for c in ["underserved", "high", "medium", "low", "served", "sparse"]],
     }

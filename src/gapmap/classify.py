@@ -57,6 +57,24 @@ def fit_classifier(X: pd.DataFrame, y: pd.Series, params: dict) -> lgb.LGBMClass
     return m
 
 
+def sparse_mask(population, population_k1, measured, max_people: float | None = 15,
+                max_people_k1: float | None = 100) -> np.ndarray:
+    """Unmeasured inhabited hexes with very few people and an almost empty neighbourhood
+    ("sparse"): population in [1, max_people] and population_k1 (hex + 6 neighbours) < max_people_k1.
+    They stay in population totals but are left out of risk bands, zones and KPIs: 56% of inhabited
+    hexes have <= 15 people (1.2% of people) yet they filled 75% of the high band. The neighbour
+    condition keeps hexes where a hex border cuts through a village. None disables the rule."""
+    pop = np.asarray(population, float)
+    out = np.zeros(len(pop), dtype=bool)
+    if max_people is None:
+        return out
+    k1 = np.asarray(population_k1, float)
+    out = ~np.asarray(measured, bool) & (pop >= 1) & (pop <= max_people)
+    if max_people_k1 is not None:
+        out &= k1 < max_people_k1
+    return out
+
+
 def risk_bands(p: pd.Series, mask, high: float = 0.10, medium: float = 0.20) -> pd.Series:
     """Relative risk bands among the rows in `mask`: top `high` share -> 'high', next `medium` -> 'medium',
     rest -> 'low'. Rows outside the mask get ''. Bands are relative ranks, not calibrated probabilities."""

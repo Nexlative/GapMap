@@ -166,8 +166,11 @@ const CAT = {   // map category: measured status, or risk band of an unmeasured 
   high:        { hex: "#0f4a96", label: "High risk",         long: "Unmeasured · top 10% risk" },
   medium:      { hex: "#257de0", label: "Medium risk",       long: "Unmeasured · next 20%" },
   low:         { hex: "#6aabf1", label: "Low risk",          long: "Unmeasured · remaining 70%" },
+  // sparse = drawn as an outline, not a fill: every pale fill tested was within ΔE 5 of the served
+  // grey on the map (palette validator, Dec 2026), so the encoding is "no fill" instead
+  sparse:      { hex: "#9b9b97", label: "Sparse",            long: "≤ 15 people, almost empty around · not ranked", outline: true },
 };
-const CAT_ORDER = ["underserved", "high", "medium", "low", "served"];
+const CAT_ORDER = ["underserved", "high", "medium", "low", "served", "sparse"];
 const SEQ = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"];   // coarse: risk-weighted share
 const BINS = [0.05, 0.15, 0.30, 0.50];
 const SEQ_LABELS = ["< 5%", "5–15%", "15–30%", "30–50%", "≥ 50%"];
@@ -185,7 +188,9 @@ const mbps = kbps => kbps == null ? "–" : (kbps / 1000 >= 100 ? Math.round(kbp
 const fmtCtx = c => c.value == null ? "–" : c.unit === "km" ? (c.value < 0.05 ? "in this hex" : (c.value < 10 ? c.value.toFixed(1) : Math.round(c.value)) + " km")
   : c.unit === "share" ? pct(c.value) : c.unit === "per100" ? c.value.toFixed(1) : Math.round(c.value).toString();
 const swatch = hex => `<span class="sw" style="background:${hex}"></span>`;
-const badge = cat => `<span class="badge">${swatch(CAT[cat].hex)}${esc(CAT[cat].label)}</span>`;
+const swStyle = k => CAT[k].outline ? `background:#fff;box-shadow:inset 0 0 0 1.5px ${CAT[k].hex}` : `background:${CAT[k].hex}`;
+const catSwatch = k => `<span class="sw" style="${swStyle(k)}"></span>`;
+const badge = cat => `<span class="badge">${catSwatch(cat)}${esc(CAT[cat].label)}</span>`;
 
 // ---------- state ---------------------------------------------------------------------------
 const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null };
@@ -210,8 +215,8 @@ document.getElementById("expand").onclick = () => setCollapsed(false);
 function legendHtml() {
   if (state.res === 8) {
     return `<div class="legend">` + CAT_ORDER.map(k => `<div class="row toggle ${state.hidden.has(k) ? "off" : ""}" data-cat="${k}"
-        title="Click to show / hide">${swatch(CAT[k].hex)}<span><b>${esc(CAT[k].label)}</b> <span class="muted">· ${esc(CAT[k].long)}</span></span></div>`).join("")
-      + `</div><p class="note">Blue = model estimate for hexes with &lt; 5 speed tests; red and grey = measured. Click an entry to hide it. Uninhabited hexes are not drawn.</p>`;
+        title="Click to show / hide">${catSwatch(k)}<span><b>${esc(CAT[k].label)}</b> <span class="muted">· ${esc(CAT[k].long)}</span></span></div>`).join("")
+      + `</div><p class="note">Blue = model estimate for hexes with &lt; 5 speed tests; red and grey = measured. Outlined = sparse: at most 15 people and fewer than 100 with the 6 neighbours, left out of the risk ranking and the expansion zones. Click an entry to hide it. Uninhabited hexes are not drawn.</p>`;
   }
   return `<div class="legend">` + SEQ.map((c, i) => `<div class="row">${swatch(c)}<span>${SEQ_LABELS[i]}</span></div>`).join("")
     + `</div><p class="note">Risk-weighted share of people in each cell (measured slow = 1, measured fast = 0, unmeasured = risk score). A ranking score, not the share of people below 10 Mb/s. Fainter cells have fewer people. Zoom in to see single hexes.</p>`;
@@ -221,7 +226,7 @@ function renderOverview() {
   const s = state.summary, el = document.getElementById("tab-overview");
   if (!s) return;
   const c = s.categories, unmeasured = c.high.people + c.medium.people + c.low.people;
-  const stackOrder = ["underserved", "high", "medium", "low", "served"];
+  const stackOrder = ["underserved", "high", "medium", "low", "served", "sparse"];
   let html = `<div class="tiles">
       <div class="tile"><div class="v">${pct(s.measured_share)}</div><div class="l">of people live in hexes with reliable speed data (≥ 5 tests)</div></div>
       <div class="tile"><div class="v">${big(unmeasured)}</div><div class="l">people in inhabited hexes without enough tests</div></div>
@@ -230,8 +235,8 @@ function renderOverview() {
     </div>
     <h2>Where people live, by status</h2>
     <div class="stack" role="img" aria-label="People by status">${stackOrder.map(k =>
-      `<span style="flex:${c[k].people};background:${CAT[k].hex}" title="${esc(CAT[k].label)}: ${big(c[k].people)} people"></span>`).join("")}</div>
-    <div class="legend">${stackOrder.map(k => `<div class="row">${swatch(CAT[k].hex)}<span>${esc(CAT[k].label)}</span>
+      `<span style="flex:${c[k].people};${swStyle(k)}" title="${esc(CAT[k].label)}: ${big(c[k].people)} people"></span>`).join("")}</div>
+    <div class="legend">${stackOrder.map(k => `<div class="row">${catSwatch(k)}<span>${esc(CAT[k].label)}</span>
       <span class="val">${big(c[k].people)} · ${pct(c[k].people / s.people, 1)}</span></div>`).join("")}</div>`;
   const v = s.validation;
   if (v) {
@@ -298,11 +303,16 @@ async function selectHex(h3id, fly = false) {
   const d = await r.json();
   state.selected = { type: "hex", h3: d.h3, res: 8 }; redraw();
   if (fly) map.flyTo({ center: [d.lon, d.lat], zoom: Math.max(map.getZoom(), 11) });
-  const measured = d.status !== "unmeasured";
+  const measured = d.status === "served" || d.status === "underserved";
   let html = `<div class="sel-head"><span class="where">${esc(d.province || "Unknown province")}</span>${badge(d.category)}</div>`;
   if (measured) {
     html += `<div class="hero"><div class="big">${mbps(d.fixed_download_kbps)} <small>Mb/s measured</small></div>
       <div class="sub">Test-weighted mean download from ${num(d.fixed_tests)} Ookla tests in 2025</div>${speedScale(d.fixed_download_kbps)}</div>`;
+  } else if (d.status === "sparse") {
+    html += `<div class="hero"><div class="big">${num(d.population)} <small>people · sparse</small></div>
+      <div class="sub">At most 15 people here and fewer than 100 together with the 6 neighbouring hexes. Sparse hexes are left out of the risk ranking and the expansion zones; they still count in the population totals.</div>`;
+    if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of sparse hexes that got enough tests really were below 10 Mb/s.</div>`;
+    html += `<p class="note">The model's score here is ${d.p_underserved.toFixed(2)} (not ranked).${d.fixed_tests > 0 ? ` ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} in 2025, mean ${mbps(d.fixed_download_kbps)} Mb/s.` : ""}</p></div>`;
   } else {
     html += `<div class="hero"><div class="big">${d.p_underserved.toFixed(2)} <small>risk score</small></div>
       <div class="sub">Higher than ${pct(d.risk_pct)} of unmeasured hexes · ${esc(CAT[d.category].long)}</div>`;
@@ -344,10 +354,10 @@ async function selectHex(h3id, fly = false) {
     }).join("") + `<p class="note">Cell positions come from OpenCelliD and are estimates; very large distances can mean a gap in that data.</p>`;
   }
   const nb = d.neighbourhood, total = Object.values(nb.counts).reduce((a, b) => a + b, 0);
-  const order = [...CAT_ORDER, "uninhabited"], col = k => k === "uninhabited" ? "var(--c-uninh)" : CAT[k].hex;
+  const order = [...CAT_ORDER, "uninhabited"], col = k => k === "uninhabited" ? "background:var(--c-uninh)" : swStyle(k);
   html += `<h2>Neighbourhood (${total} hexes within ${nb.k} rings)</h2>
-    <div class="stack">${order.filter(k => nb.counts[k]).map(k => `<span style="flex:${nb.counts[k]};background:${col(k)}" title="${k}: ${nb.counts[k]}"></span>`).join("")}</div>
-    <div class="legend">${order.filter(k => nb.counts[k]).map(k => `<div class="row">${`<span class="sw" style="background:${col(k)}"></span>`}<span>${esc(k === "uninhabited" ? "Uninhabited" : CAT[k].label)}</span><span class="val">${nb.counts[k]}</span></div>`).join("")}</div>`;
+    <div class="stack">${order.filter(k => nb.counts[k]).map(k => `<span style="flex:${nb.counts[k]};${col(k)}" title="${k}: ${nb.counts[k]}"></span>`).join("")}</div>
+    <div class="legend">${order.filter(k => nb.counts[k]).map(k => `<div class="row">${`<span class="sw" style="${col(k)}"></span>`}<span>${esc(k === "uninhabited" ? "Uninhabited" : CAT[k].label)}</span><span class="val">${nb.counts[k]}</span></div>`).join("")}</div>`;
   html += `<div>${d.zone_rank ? `<button class="btn" id="go-zone">Show expansion zone #${d.zone_rank}</button>
       <a class="btn" href="${API}/report/zone/${d.zone_rank}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Zone report</a> ` : ""}<button class="btn" id="zoom-hex">Zoom to hex</button></div>
     <p class="note">H3 ${esc(d.h3)} · ${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</p>`;
@@ -437,7 +447,10 @@ const resForZoom = z => z < 6 ? 5 : z < 7.5 ? 6 : z < 9 ? 7 : 8;
 const LABEL_ZOOM = 6.5;
 const coarseAlpha = p => Math.max(30, Math.min(175, 30 + 36 * Math.log10(Math.max(p, 1))));
 const coarseColor = d => [...rgb(SEQ[BINS.filter(b => d.risk_share >= b).length]), coarseAlpha(d.people)];
-const fineColor = d => [...rgb((CAT[d.category] || CAT.low).hex), d.category === "served" ? 150 : 190];
+const fineColor = d => d.category === "sparse" ? [250, 250, 248, 40]
+  : [...rgb((CAT[d.category] || CAT.low).hex), d.category === "served" ? 150 : 190];
+const SPARSE_LINE = [...rgb(CAT.sparse.hex), 255];
+const fineLine = d => d.category === "sparse" ? SPARSE_LINE : [255, 255, 255, 200];
 
 function tooltip({ object, layer }) {
   if (!object || !layer) return null;
@@ -459,7 +472,8 @@ function buildHexLayer() {
     id: `hex-${res}`, data, pickable: true, extruded: false, highPrecision: fine, autoHighlight: true,
     highlightColor: [255, 255, 255, 90],
     getHexagon: d => d.h3, getFillColor: fine ? fineColor : coarseColor,
-    stroked: fine, getLineColor: [255, 255, 255, 200], lineWidthMinPixels: 0.6,
+    stroked: fine, getLineColor: fine ? fineLine : [255, 255, 255, 200], lineWidthUnits: "pixels",
+    getLineWidth: d => (fine && d.category === "sparse" ? 1.2 : 0.6), lineWidthMinPixels: 0.6,
     onClick: ({ object }) => { if (object) fine ? selectHex(object.h3) : selectCoarse(object, res); },
   });
 }

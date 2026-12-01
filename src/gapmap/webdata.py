@@ -38,8 +38,9 @@ CONTEXT = {
 }
 # the hex's own speed in earlier years (signals.prior_years), shown as a callout in the panel
 PRIOR_COLUMNS = ["prior_log_kbps", "prior_tests"]
-# map category of a hex: status for measured hexes, risk band for unmeasured ones
-CATEGORIES = ["served", "underserved", "high", "medium", "low"]
+# map category of a hex: status for measured hexes, risk band for unmeasured ones, "sparse" for
+# unmeasured hexes with <= 15 people and an almost empty neighbourhood (not ranked, risk 0)
+CATEGORIES = ["served", "underserved", "high", "medium", "low", "sparse"]
 
 
 @dataclass
@@ -193,8 +194,9 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
                         "kbps": _clean(float(np.expm1(row["prior_log_kbps"])))}
     out["band_check"] = None
     v = data.validation
-    if v and out.get("status") == "unmeasured" and out.get("risk_band") in v["bands"]:
-        out["band_check"] = {"year": v["year"], "slow_share": v["bands"][out["risk_band"]]}
+    key = "sparse" if out.get("status") == "sparse" else out.get("risk_band")
+    if v and out.get("status") in ("unmeasured", "sparse") and key in v["bands"]:
+        out["band_check"] = {"year": v["year"], "slow_share": v["bands"][key]}
     out["zone_rank"] = None
     if data.sites is not None and len(data.sites):
         parent = h3.cell_to_parent(h3_id, 6)

@@ -81,13 +81,13 @@
     <div>
       <h2>Legend</h2>
       <div class="legend">
-        {% for l in z.legend %}<div><span class="sw" style="background:{{ l.colour }}"></span>{{ l.label }}</div>{% endfor %}
+        {% for l in z.legend %}<div><span class="sw" style="{{ l.style }}"></span>{{ l.label }}</div>{% endfor %}
         <div><span class="zone-sw"></span>Expansion zone</div>
       </div>
       <h2>People by status</h2>
-      <div class="stack">{% for s in z.status_mix %}<span style="flex:{{ s.people }};background:{{ s.colour }}"></span>{% endfor %}</div>
+      <div class="stack">{% for s in z.status_mix %}<span style="flex:{{ s.people }};{{ s.style }}"></span>{% endfor %}</div>
       <table style="margin-top:2mm">
-        {% for s in z.status_mix %}<tr><td><span class="sw" style="background:{{ s.colour }};display:inline-block;vertical-align:middle;margin-right:1.5mm"></span>{{ s.label.split(' (')[0] }}</td>
+        {% for s in z.status_mix %}<tr><td><span class="sw" style="{{ s.style }};display:inline-block;vertical-align:middle;margin-right:1.5mm"></span>{{ s.label.split(' (')[0] }}</td>
           <td class="n">{{ s.people|big }}</td><td class="n">{{ s.share|pct }}</td></tr>{% endfor %}
       </table>
     </div>

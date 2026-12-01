@@ -165,3 +165,17 @@ def test_prior_measurement_reaches_the_panel():
     assert d["prior"]["years"] == "2023–24" and d["prior"]["tests"] == 3
     assert d["prior"]["kbps"] == pytest.approx(4000)
     assert webdata.hex_detail(data, cells[3])["prior"] is None
+
+
+def test_sparse_hex_is_its_own_category_with_zero_risk_and_band_check():
+    pred, feats = _toy()
+    i = pred.index[pred.risk_band == "low"][0]                    # the 10-person unmeasured hex
+    pred.loc[i, ["status", "risk_band"]] = ["sparse", ""]
+    fine = webdata.build_fine(pred, feats)
+    row = fine.set_index("h3").loc[pred.loc[i, "h3"]]
+    assert row["category"] == "sparse" and row["risk"] == 0.0 and np.isnan(row["risk_pct"])
+    data = webdata.MapData(fine=fine, validation={"year": 2026, "bands": {"high": 0.4, "sparse": 0.2}})
+    d = webdata.hex_detail(data, pred.loc[i, "h3"])
+    assert d["band_check"] == {"year": 2026, "slow_share": 0.2}
+    s = webdata.summary(data)
+    assert s["categories"]["sparse"] == {"people": 10.0, "hexes": 1}
