@@ -113,3 +113,47 @@ def test_measurement_reasons_only_when_tests_exist():
     # row 1: no own tests -> own_group skipped; earlier measurement is reason 1
     assert r.loc[1, "reason1"] == "Earlier measurement (2023–24): mean 7.0 Mb/s from 53 tests"
     assert r.loc[1, "reason2_feature"] == "dist_city_km" and r.loc[1, "reason3_feature"] is None
+
+
+def test_sparse_prior_for_training_rows_and_neighbours():
+    from gapmap.signals import add_signal_features, sparse_prior
+    n1 = h3.grid_ring(C, 1)[0]                                   # direct neighbour of C
+    far = h3.latlng_to_cell(36.9, 30.7, 8)                       # Antalya, far away
+    table = pd.DataFrame({"h3": [C, n1, far], "fixed_tests": [20, 3, 0],
+                          "fixed_download_kbps": [50000.0, 5000.0, np.nan]})
+    prior_q = [_q([(C, 20000, 30), (n1, 8000, 2)]), _q([(C, 40000, 50)])]
+    prior_annual = [_q([(C, 32500, 80), (n1, 8000, 2)])]
+    # one random quarter per training hex: either 30 or 50 tests, never the 80 of both quarters
+    sp = sparse_prior(prior_q, [C], seed=0).set_index("h3")
+    assert sp.loc[C, "prior_tests"] in (30, 50)
+    t = add_signal_features(table, [], prior_annual, min_tests=5, prior_quarters=prior_q,
+                            neighbour_rings=(2,)).set_index("h3")
+    assert t.loc[C, "prior_tests"] in (30, 50)                   # training row: sparse prior
+    assert t.loc[n1, "prior_tests"] == 2                         # blind spot: all its prior tests
+    # neighbours: C sees n1 (3 tests, 5 Mb/s, slow), n1 sees C (20 tests, fast); far sees nobody
+    assert t.loc[C, "nb2_slow_share"] == 1.0 and t.loc[C, "nb2_log_kbps"] == pytest.approx(np.log1p(5000))
+    assert t.loc[n1, "nb2_slow_share"] == 0.0
+    assert np.isnan(t.loc[far, "nb2_log_kbps"]) and t.loc[far, "nb2_log_tests"] == 0
+
+
+def test_calibration_line_and_level():
+    from gapmap.forward import apply_calibration, fit_calibration, national_level
+    # synthetic: next year = level + 0.2 + 0.9 * (pred - level), exactly
+    level = 10.0
+    pred = np.array([9.0, 10.0, 11.0, 12.0])
+    y = level + 0.2 + 0.9 * (pred - level)
+    cal = fit_calibration(pred, y, level)
+    assert cal["a"] == pytest.approx(0.2) and cal["b"] == pytest.approx(0.9)
+    assert apply_calibration(pred, level, cal) == pytest.approx(y)
+    assert apply_calibration(pred, level, None) == pytest.approx(pred)
+    assert national_level([1000, 9999, 3000, 5000], [5, 1, 10, 7], 5) == pytest.approx(np.log1p(3000))
+
+
+def test_neighbour_reason_sentence():
+    from gapmap.reasons import GROUP_SENTENCES
+    row = pd.Series({"nb2_log_tests": 0.0, "nb2_log_kbps": np.nan, "nb2_slow_share": np.nan,
+                     "nb5_log_tests": np.log1p(40), "nb5_log_kbps": np.log1p(8000), "nb5_slow_share": 0.25})
+    s = GROUP_SENTENCES["neighbour_group"](row)
+    assert "~4 km" in s and "8.0 Mb/s" in s and "25% of 40 tests" in s
+    empty = row.copy(); empty["nb5_log_tests"] = 0.0
+    assert GROUP_SENTENCES["neighbour_group"](empty).startswith("No measured hex")

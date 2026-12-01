@@ -71,3 +71,33 @@ def speed_metrics(y_log: np.ndarray, p_log: np.ndarray, threshold_kbps: float = 
         "slow_recall": tp / slow.sum() if slow.sum() else float("nan"),
         "slow_precision": tp / pred_slow.sum() if pred_slow.sum() else float("nan"),
     }
+
+def bootstrap_r2(y_log, preds: dict[str, np.ndarray], n_boot: int = 1000, seed: int = 42,
+                 reference: str | None = None, level: float = 0.95) -> dict[str, dict]:
+    """Paired bootstrap of R² (log speed) for several predictions of the same rows.
+
+    Every replicate resamples the rows once and scores all predictions on that sample, so the
+    differences to `reference` are paired. Returns {name: {"r2_ci_low", "r2_ci_high"}} and, when
+    `reference` is given, also "r2_gain_vs_ref" / "r2_gain_ci_low" / "r2_gain_ci_high" (name − reference).
+    """
+    y = np.asarray(y_log, float)
+    preds = {k: np.asarray(v, float) for k, v in preds.items()}
+    rng = np.random.default_rng(seed)
+    n = len(y)
+    boot = {k: np.empty(n_boot) for k in preds}
+    for b in range(n_boot):
+        idx = rng.integers(0, n, n)
+        yb = y[idx]
+        ss_tot = ((yb - yb.mean()) ** 2).sum()
+        for k, p in preds.items():
+            boot[k][b] = 1 - ((yb - p[idx]) ** 2).sum() / ss_tot if ss_tot > 0 else np.nan
+    lo, hi = 100 * (1 - level) / 2, 100 * (1 + level) / 2
+    out = {}
+    for k, v in boot.items():
+        out[k] = {"r2_ci_low": float(np.nanpercentile(v, lo)), "r2_ci_high": float(np.nanpercentile(v, hi))}
+        if reference is not None and k != reference:
+            d = v - boot[reference]
+            out[k] |= {"r2_gain_vs_ref": r2_score(y, preds[k]) - r2_score(y, preds[reference]),
+                       "r2_gain_ci_low": float(np.nanpercentile(d, lo)),
+                       "r2_gain_ci_high": float(np.nanpercentile(d, hi))}
+    return out

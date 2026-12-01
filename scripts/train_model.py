@@ -2,14 +2,55 @@
 
 Usage:  python scripts/train_model.py [--res N]   (a resolution other than the config one writes *_rN outputs)
 Needs:  data/processed/features_r{res}.parquet (scripts/build_features.py)
-Writes: models/lgbm_{target}.txt, data/processed/predictions.parquet, data/processed/cv_report.csv
+Writes: models/lgbm_{target}.txt, data/processed/predictions.parquet, data/processed/cv_report.csv,
+        models/regression_calibration.json (if signals.calibration_backtest_year is set)
+
+pred_download_kbps is the calibrated prediction (src/gapmap/forward.py): the speed a blind spot is
+expected to show once it is measured in the following year, learned on a one-year-earlier backtest.
+pred_download_kbps_raw is the plain model output (training-year scale).
+Note: the spatial-CV numbers are optimistic with the measurement signals (prior ≈ label for dense
+training hexes; neighbour speeds of held-out blocks are not removed) – quote validate_forward.py.
 """
+import json
+
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import KFold
 
 from gapmap.config import REPO_ROOT, load_config, resolution_args
+from gapmap.forward import add_year_signals, apply_calibration, fit_calibration, national_level, with_year
 from gapmap.model import fit, oof_predictions, spatial_groups, speed_metrics, training_label
+
+
+def calibrate(t: pd.DataFrame, cfg: dict, res: int, feats: list[str], params: dict) -> dict | None:
+    """Backtest: same model trained on signals.calibration_backtest_year, scored on the config
+    year's measurements of that year's blind spots -> calibration line (forward.py)."""
+    year = cfg.get("signals", {}).get("calibration_backtest_year")
+    inter, mc, m = cfg["paths"]["interim"], cfg["model"], cfg["labels"]["min_tests"]
+    annual = inter / f"ookla_fixed_{year}_r{res}.parquet"
+    if not year or not annual.exists():
+        print(f"\nNo calibration (signals.calibration_backtest_year = {year}, file exists: {annual.exists() if year else '-'})")
+        return None
+    later_kbps, later_tests = t["fixed_download_kbps"].to_numpy(), t["fixed_tests"].to_numpy()
+    b = add_year_signals(with_year(t, pd.read_parquet(annual)), inter, res, year, cfg)
+    is_train = (b["fixed_tests"] >= mc["min_tests_train"]).to_numpy()
+    train = b[is_train]
+    kbps, tests = training_label(train, "fixed")
+    model = fit(train[feats], np.log1p(kbps), params, np.log1p(tests))
+    blind = ~is_train & (b["population"] >= 1).to_numpy() & (np.nan_to_num(later_tests) >= m)
+    raw = model.predict(b.loc[blind, feats])
+    y = np.log1p(later_kbps[blind])
+    level = national_level(b["fixed_download_kbps"], b["fixed_tests"], m)
+    cal = fit_calibration(raw, y, level)
+    cal_pred = apply_calibration(raw, level, cal)
+    r2 = lambda p: 1 - ((y - p) ** 2).sum() / ((y - y.mean()) ** 2).sum()
+    cal |= {"backtest_train_year": int(year), "backtest_test_year": int(cfg["ookla"]["year"]),
+            "n_blind_spots": int(blind.sum()), "level_backtest_log": level,
+            "backtest_r2_raw": float(r2(raw)), "backtest_r2_calibrated_in_sample": float(r2(cal_pred))}
+    print(f"\nCalibration backtest {year} -> {cfg['ookla']['year']}: {blind.sum():,} blind spots measured later; "
+          f"y - level = {cal['a']:.3f} + {cal['b']:.3f} * (pred - level); "
+          f"R² raw {cal['backtest_r2_raw']:.3f}, calibrated (in-sample) {cal['backtest_r2_calibrated_in_sample']:.3f}")
+    return cal
 
 
 def main() -> None:
@@ -54,7 +95,14 @@ def main() -> None:
     imp = pd.Series(model.booster_.feature_importance("gain"), index=feats).sort_values(ascending=False)
     print("\nFeature importance (gain, %):\n", (100 * imp / imp.sum()).round(1).to_string())
 
-    t["pred_download_kbps"] = np.expm1(model.predict(t[feats]))
+    raw = model.predict(t[feats])
+    cal = calibrate(t, cfg, res, feats, params) if kind == "fixed" else None
+    level = national_level(t[f"{kind}_download_kbps"], t[f"{kind}_tests"], cfg["labels"]["min_tests"])
+    t["pred_download_kbps_raw"] = np.expm1(raw)
+    t["pred_download_kbps"] = np.expm1(apply_calibration(raw, level, cal))
+    if cal:
+        cal["level_train_log"] = level
+        (REPO_ROOT / "models" / f"regression_calibration{sfx}.json").write_text(json.dumps(cal, indent=2), encoding="utf-8")
     measured = t[f"{kind}_tests"] >= cfg["labels"]["min_tests"]
     speed = np.where(measured, t[f"{kind}_download_kbps"], t["pred_download_kbps"])
     t["measured"] = measured
@@ -64,7 +112,7 @@ def main() -> None:
     t["priority"] = (t["priority"] / t["priority"].max()).round(3)
     out = cfg["paths"]["processed"] / f"predictions{sfx}.parquet"
     t[["h3", "population", "measured", f"{kind}_tests", f"{kind}_download_kbps", "pred_download_kbps",
-       "status", "priority"]].to_parquet(out, index=False)
+       "pred_download_kbps_raw", "status", "priority"]].to_parquet(out, index=False)
 
     inh = t[t.population >= 1]
     blind = inh[~inh.measured]

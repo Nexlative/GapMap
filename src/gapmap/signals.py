@@ -11,6 +11,10 @@ Three signals the base model ignores:
    excluding the hex itself. Under spatial CV the labelled hexes of the held-out blocks must be
    removed from the sources (`exclude`), otherwise their labels leak into the test features.
 3. Earlier years ("prior_*"): the hex's own Ookla speed in earlier years (e.g. 2023–2024).
+   Training hexes (>= min_tests in the training year) nearly always have many earlier tests, so
+   prior ≈ label there, while the blind spots have a handful. With `prior_quarters` the training
+   rows get their prior from ONE random earlier quarter instead (`sparse_prior`), so the model
+   sees sparse priors in training too (forward test 2026: regression R² 0.175 -> 0.220).
 """
 from __future__ import annotations
 
@@ -106,15 +110,21 @@ class NeighbourIndex:
 
 
 def add_signal_features(table: pd.DataFrame, quarters: list[pd.DataFrame], priors: list[pd.DataFrame],
-                        min_tests: int = 5, seed: int = 42) -> pd.DataFrame:
+                        min_tests: int = 5, seed: int = 42, prior_quarters: list[pd.DataFrame] | None = None,
+                        neighbour_rings=(), slow_kbps: float = 10_000) -> pd.DataFrame:
     """Add own_log_kbps, own_tests, label_kbps, label_tests (from the training year's quarters)
     and prior_log_kbps, prior_tests (from earlier years) to the feature table.
 
     Without quarterly files the own_* features only cover hexes with < min_tests annual tests and
     the labels equal the annual values (no simulated sparse observation for training rows).
+    prior_quarters: the earlier years' quarterly tables; if given, training rows (fixed_tests >=
+    min_tests) get a sparse prior from one random quarter (see `sparse_prior`).
+    neighbour_rings: e.g. (2, 5) -> nb{k}_* features from the training year's measured hexes
+    (`NeighbourIndex`, the hex itself excluded).
     """
+    nb_cols = [c for c in table.columns if c.startswith("nb") and c[2:3].isdigit()]
     out = table.drop(columns=["own_log_kbps", "own_tests", "label_kbps", "label_tests",
-                              "prior_log_kbps", "prior_tests"], errors="ignore")
+                              "prior_log_kbps", "prior_tests", *nb_cols], errors="ignore")
     if quarters:
         own = own_sparse(quarters, min_tests, seed)
     else:
@@ -126,10 +136,32 @@ def add_signal_features(table: pd.DataFrame, quarters: list[pd.DataFrame], prior
     own["own_log_kbps"] = np.log1p(own["own_kbps"])
     out = out.merge(own[["h3", "own_log_kbps", "own_tests", "label_kbps", "label_tests"]], on="h3", how="left")
     if priors:
-        out = out.merge(prior_years(priors), on="h3", how="left")
+        pr = prior_years(priors)
+        if prior_quarters:
+            train = out.loc[out["fixed_tests"].fillna(0) >= min_tests, "h3"]
+            sp = sparse_prior(prior_quarters, train, seed)
+            pr = pd.concat([pr[~pr["h3"].isin(set(train))], sp], ignore_index=True)
+        out = out.merge(pr, on="h3", how="left")
     else:
         out["prior_log_kbps"], out["prior_tests"] = np.nan, np.nan
+    if len(neighbour_rings):
+        src = out.loc[out["fixed_tests"].fillna(0) > 0, ["h3", "fixed_download_kbps", "fixed_tests"]]
+        src = src.rename(columns={"fixed_download_kbps": "download_kbps", "fixed_tests": "tests"})
+        nb = NeighbourIndex(src, out["h3"], ks=tuple(neighbour_rings), slow_kbps=slow_kbps).features()
+        out = pd.concat([out.reset_index(drop=True), nb.reset_index(drop=True)], axis=1)
     return out
+
+
+def sparse_prior(quarters: list[pd.DataFrame], hexes, seed: int = 42) -> pd.DataFrame:
+    """prior_log_kbps / prior_tests of `hexes` from ONE random earlier quarter in which the hex had
+    tests (seeded). Simulates the sparse prior of a blind spot for a densely measured training hex."""
+    keep = set(hexes)
+    d = pd.concat([q.loc[q["h3"].isin(keep) & (q["tests"] > 0), ["h3", "download_kbps", "tests"]]
+                   for q in quarters], ignore_index=True)
+    rng = np.random.default_rng(seed)
+    d = d.assign(r=rng.random(len(d))).sort_values("r").drop_duplicates("h3")
+    return pd.DataFrame({"h3": d["h3"].to_numpy(), "prior_log_kbps": np.log1p(d["download_kbps"].to_numpy(float)),
+                         "prior_tests": d["tests"].to_numpy(float)})
 
 
 def prior_years(tables: list[pd.DataFrame]) -> pd.DataFrame:

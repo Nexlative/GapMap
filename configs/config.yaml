@@ -84,6 +84,15 @@ model:
     - own_tests
     - prior_log_kbps
     - prior_tests
+    # Neighbour speeds (signals.neighbour_rings) + sparse priors for training rows: re-tested for the
+    # REGRESSION in Dec 2026 (forward R², selection on a 2024 -> 2025 backtest): forward 2026 R²
+    # 0.268 -> 0.283 (+0.015 [0.005, 0.025]); classifier forward ROC 0.771 -> 0.776 (neutral on the backtest).
+    - nb2_log_kbps
+    - nb2_slow_share
+    - nb2_log_tests
+    - nb5_log_kbps
+    - nb5_slow_share
+    - nb5_log_tests
     # Terrain (build_terrain.py: elev_mean_m, slope_mean_deg, elev_std_m) is built but NOT used:
     # slope + ruggedness gave a small spatial-CV gain (ROC +0.005) but the forward test on 2026
     # measurements leaned the other way (ROC −0.008, 95% CI [−0.018, +0.004]). Re-test with 2026 Q4.
@@ -102,6 +111,14 @@ signals:
   # earlier Ookla fixed years used as features (download_ookla.py + combine_ookla.py per year;
   # 2023 Q1 is missing: files before Q2 2023 have no tile_x / tile_y columns)
   prior_years: [2023, 2024]
+  # training rows (>= min_tests) take their prior from ONE random earlier quarter, like a blind
+  # spot's sparse prior (needs the quarterly ookla_fixed_{year}q{q} files of the prior years)
+  sparse_prior_training: true
+  # neighbour speed features nb{k}_* from the training year's measured hexes within k rings
+  neighbour_rings: [2, 5]
+  # regression calibration for blind spots (forward.py): backtest = model trained on this year,
+  # scored on the config year's measurements of its blind spots. null = no calibration.
+  calibration_backtest_year: 2024
 
 explain:
   max_hexes: 20000          # SHAP reasons for this many highest-priority unmeasured hexes (+ all underserved)

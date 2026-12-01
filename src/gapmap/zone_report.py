@@ -23,7 +23,8 @@ CAT_LABELS = {"served": "Served (measured ≥ 10 Mb/s)", "underserved": "Underse
               "high": "Unmeasured – high risk", "medium": "Unmeasured – medium risk", "low": "Unmeasured – low risk"}
 GROUP_LABELS = {"settlement_group": "Small settlement / sparse road network",
                 "own_group": "Few or no speed tests in the hex (training year)",
-                "prior_group": "Earlier speed tests in the hex (previous years)"}
+                "prior_group": "Earlier speed tests in the hex (previous years)",
+                "neighbour_group": "Speed measured in neighbouring hexes"}
 # sites_5km is left out: its median is 0 both in most zones and in Türkiye, so it says nothing here
 COMPARE = ["dist_city_km", "dist_town_km", "dist_major_road_km", "dist_turk_telekom_km", "dist_any_km", "prov_fiber_share"]
 

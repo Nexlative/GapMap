@@ -52,24 +52,45 @@ they are exactly the kind of place the model has to predict, and none of them wa
 
 | 2026 check | ROC-AUC | PR-AUC |
 |---|---|---|
-| GapMap risk score (2025 model, with own / earlier tests) | **0.76** | **0.28** |
-| Same model without own / earlier tests (OSM features only) | 0.69 | 0.21 |
+| GapMap risk score (2025 model: own / earlier / neighbour tests) | **0.78** | **0.29** |
+| Without neighbour tests and sparse-prior training (previous model) | 0.76 | 0.28 |
+| Without own / earlier tests (OSM features only) | 0.69 | 0.21 |
 | Distance to the nearest city | 0.59 | 0.13 |
 | Fewer people | 0.62 | 0.14 |
 | Random | 0.50 | 0.10 |
 
 | 2025 risk band | Hexagons in the 2026 test | Really below 10 Mb/s in 2026 |
 |---|---|---|
-| High (top 10%) | 338 | **36.1%** |
-| Medium (next 20%) | 545 | 21.8% |
-| Low | 4,783 | 7.0% |
+| High (top 10%) | 293 | **40.6%** |
+| Medium (next 20%) | 537 | 23.5% |
+| Low | 4,836 | 6.9% |
 
-The high band is slow **5.1×** as often as the low band. The score ranks well but is **not a
-probability** (the high band's mean score is 0.90 against 36% really slow), so the map shows it
+The high band is slow **5.9×** as often as the low band. The score ranks well but is **not a
+probability** (the high band's mean score is 0.92 against 41% really slow), so the map shows it
 as a relative score next to these real shares. The 2026 test set leans towards the west coast;
 61% of it had 1–4 tests in 2025 (vs 7% of all unmeasured hexagons), so it over-represents the
-group where the own-test feature helps most; the model variant was chosen on this same set;
-and Q4 2026 is not published yet – the result will be re-checked with Q4.
+group where the own-test feature helps most; the own/earlier-test variant was chosen on this
+same set; and Q4 2026 is not published yet – the result will be re-checked with Q4.
+
+**Speed regression in the same 2026 test (R² of log download speed, 95% bootstrap CI):**
+
+| Predictor | R² | Median absolute error |
+|---|---|---|
+| GapMap regression, calibrated (current) | **0.28** [0.26, 0.31] | 16.5 Mb/s |
+| Same model, uncalibrated | 0.23 | 14.1 Mb/s |
+| Previous model (own / earlier tests, dense earlier tests in training) | 0.18 | 13.5 Mb/s |
+| Training median (47 Mb/s) | −0.08 | 29.8 Mb/s |
+| Earlier-year speed of the hexagon | −0.47 | 22.4 Mb/s |
+
+Speeds rise fast (median of well-measured hexagons: 2023 29 Mb/s, 2024 35, 2025 48, 2026 75), and
+blind spots that get measured a year later are faster than the model trained on that year says.
+The calibration (`src/gapmap/forward.py`) learns this shift from history only: the same model
+trained on 2024 is compared with what its blind spots showed in 2025, and that line is applied to
+the 2025 model. It assumes next year's rise is like last year's. Training also takes the earlier
+speed of a well-measured hexagon from one random earlier quarter, so the model learns how little
+one or two old tests are worth. Variants were chosen on the 2024 → 2025 backtest, not on 2026.
+For hexagons with no own or earlier test at all the regression stays weak (R² 0.14). The map
+panel still shows measured speeds only.
 
 **Own sparse tests and earlier years.** A hexagon with 1–4 tests is "unmeasured", but those few
 tests still say something. The model therefore uses the hexagon's **own** test-weighted speed
@@ -80,23 +101,26 @@ unmeasured hexagons; for the other 49% (no test in any year) the gain is small (
 0.65 → 0.68). To avoid a leak, training rows use one quarter with 1–4 tests as the `own` feature
 and take the label from the **other** quarters (`src/gapmap/signals.py`). Speeds of measured
 neighbour hexagons were also tested and added almost nothing (+0.005 ROC-AUC), so they are not
-used (`scripts/compare_signals.py`). In the SHAP reasons the own / earlier measurement only
+used in the first version (`scripts/compare_signals.py`); they were re-tested for the speed
+regression (Dec 2026) and are now used (`nb2_*`, `nb5_*`: speed of measured hexagons within 2 and 5
+rings, the hexagon itself excluded). In the SHAP reasons the own / earlier measurement only
 appears when the hexagon actually has such tests.
 
 **Spatial block cross-validation (28,254 hexagons with ≥ 5 tests):**
 
 | | Current model, spatial CV | Random CV | Before own / earlier tests (spatial CV) |
 |---|---|---|---|
-| Regression R² (log download speed) | 0.64 | 0.65 | 0.32 |
-| Regression R², lowest-density 25% of hexagons | 0.49 | – | 0.11 |
+| Regression R² (log download speed) | 0.60 | 0.61 | 0.32 |
+| Regression R², lowest-density 25% of hexagons | 0.48 | – | 0.11 |
 | Median baseline R² | 0.00 | – | 0.00 |
 | "Below 10 Mb/s" classifier ROC-AUC | 0.90 | – | 0.80 |
 | Classifier PR-AUC (random baseline ≈ 0.06) | 0.38 | – | 0.16 |
 | Classifier ROC-AUC, lowest-density 25% | 0.82 | – | 0.64 |
 
 **These spatial-CV numbers are inflated.** Nearly every training hexagon also has many tests in
-2023–2024, so its earlier speed is almost the same as its label (64% of the regression's gain
-comes from `prior_log_kbps`). The hexagons the model really has to predict mostly have few or
+2023–2024, so its earlier speed is close to its label even from a single quarter, and the
+neighbour speeds come from the same year (`prior_log_kbps` and `nb2_log_kbps` carry 38% and 25%
+of the regression's gain). The hexagons the model really has to predict mostly have few or
 no earlier tests. Use the forward test above as the honest measure; spatial CV is kept for
 comparing feature sets.
 
