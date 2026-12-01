@@ -4,63 +4,226 @@
   <meta charset="utf-8" />
   <title>GapMap Türkiye</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet" />
-  <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/h3-js@4/dist/h3-js.umd.js"></script>
-  <script src="https://unpkg.com/deck.gl@9/dist.min.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <!-- deck.gl's bundle does not include h3-js; H3HexagonLayer needs the global `h3` loaded first -->
+  <script src="https://unpkg.com/h3-js@4.1.0/dist/h3-js.umd.js"></script>
+  <script src="https://unpkg.com/deck.gl@9.1.14/dist.min.js"></script>
   <style>
-    html, body, #map { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
-    #panel { position: absolute; top: 12px; right: 12px; width: 300px; background: #fff;
-             border-radius: 8px; padding: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.2); font-size: 14px; }
-    #panel h3 { margin: 0 0 8px; color: #1F5C8B; }
-    .legend span { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: middle; }
+    :root { --ink: #1d2733; --muted: #5d6b7a; --line: #dfe4ea; --accent: #1f5c8b; }
+    html, body, #map { margin: 0; height: 100%; font: 14px/1.45 system-ui, sans-serif; color: var(--ink); }
+    #panel, #status { z-index: 10; }      /* above the deck.gl canvas */
+    #panel { position: absolute; top: 12px; left: 12px; width: 320px; max-height: calc(100% - 48px);
+             overflow-y: auto; background: #fff; border-radius: 8px; padding: 14px 16px;
+             box-shadow: 0 2px 12px rgba(0,0,0,.18); }
+    #panel h1 { margin: 0; font-size: 18px; color: var(--accent); }
+    #panel h2 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .sub { color: var(--muted); font-size: 12px; margin: 2px 0 0; }
+    .legend div { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+    .sw { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid rgba(0,0,0,.12); }
+    .zone-sw { background: transparent; border: 2px solid #1f3a93; }
+    .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    table { border-collapse: collapse; width: 100%; }
+    td { padding: 2px 0; vertical-align: top; }
+    td:first-child { color: var(--muted); width: 48%; }
+    ol { margin: 4px 0 0; padding-left: 20px; }
+    #status { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); background: #fff;
+              padding: 6px 12px; border-radius: 6px; box-shadow: 0 1px 6px rgba(0,0,0,.2); font-size: 13px; }
+    label { cursor: pointer; }
+    a { color: var(--accent); }
+    @media (max-width: 600px) { #panel { width: auto; right: 12px; max-height: 45%; } }
   </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="panel">
-  <h3>GapMap Türkiye</h3>
-  <div class="legend">
-    <div><span style="background:#d64545"></span>Underserved (&lt; 10 Mb/s)</div>
-    <div><span style="background:#2ba36b"></span>Served</div>
-    <div><span style="background:#bbbbbb"></span>Unmeasured (predicted)</div>
-  </div>
-  <hr />
-  <div id="info">Click a hexagon to see why it was chosen.</div>
+  <h1>GapMap Türkiye</h1>
+  <p class="sub">Fixed broadband, Ookla 2025 · threshold 10 Mb/s (ITU / UN 2030 target)</p>
+
+  <h2>Legend <span id="legend-res"></span></h2>
+  <div id="legend" class="legend"></div>
+  <div class="legend"><div><span class="sw zone-sw"></span><label><input type="checkbox" id="show-zones" checked /> Recommended expansion zones (top 50)</label></div></div>
+
+  <h2>Details</h2>
+  <div id="info">Click a hexagon or a zone outline.</div>
 </div>
+<div id="status" hidden></div>
+
 <script>
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8000";
-const COLORS = { underserved: [214, 69, 69, 170], served: [43, 163, 107, 120], unmeasured: [187, 187, 187, 120] };
 
-const map = new maplibregl.Map({
-  container: "map",
-  style: "https://demotiles.maplibre.org/style.json",
-  center: [35.2, 39.0], zoom: 5
-});
+// ---- colours ---------------------------------------------------------------------------------
+const FINE = {   // res 8: status, unmeasured split by relative risk band
+  served:      { c: [43, 163, 107, 150],  label: "Served – measured ≥ 10 Mb/s" },
+  underserved: { c: [178, 24, 43, 210],   label: "Underserved – measured < 10 Mb/s" },
+  high:        { c: [230, 97, 1, 200],    label: "Unmeasured – high risk (top 10%)" },
+  medium:      { c: [253, 184, 99, 190],  label: "Unmeasured – medium risk (next 20%)" },
+  low:         { c: [199, 211, 221, 150], label: "Unmeasured – low risk" },
+};
+const BINS = [0.05, 0.15, 0.30, 0.50];   // coarse: risk-weighted people / people
+const SEQ = [[255, 255, 204, 120], [254, 217, 118, 160], [253, 141, 60, 180], [227, 26, 28, 190], [128, 0, 38, 210]];
+const SEQ_LABELS = ["< 5%", "5–15%", "15–30%", "30–50%", "≥ 50%"];
 
-const overlay = new deck.MapboxOverlay({ layers: [] });
-map.addControl(overlay);
+const fineColor = d => d.status === "unmeasured" ? (FINE[d.risk_band] || FINE.low).c : (FINE[d.status] || FINE.low).c;
+// opacity grows with population (10 people ≈ faint, 10,000+ ≈ full), so empty rural cells do not
+// dominate the picture
+const coarseAlpha = p => Math.max(35, Math.min(220, 40 + 45 * Math.log10(Math.max(p, 1))));
+const coarseColor = d => [...SEQ[BINS.filter(b => d.risk_share >= b).length].slice(0, 3), coarseAlpha(d.people)];
+const resForZoom = z => z < 7 ? 6 : z < 9 ? 7 : 8;
 
-function showZone(d) {
-  const el = document.getElementById("info");
-  el.innerHTML = `<b>Hex</b> ${d.h3}<br>
-    <b>Predicted download</b> ${(d.pred_download_kbps / 1000).toFixed(1)} Mb/s<br>
-    <b>Status</b> ${d.status}<br>
-    <a href="${API}/api/zones/${d.h3}/report.pdf" target="_blank">Open PDF report</a>`;
+// ---- helpers ---------------------------------------------------------------------------------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = v => v == null ? "–" : Math.round(v).toLocaleString("en-US");
+const pct = v => v == null ? "–" : (100 * v).toFixed(0) + "%";
+const rows = pairs => "<table>" + pairs.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("") + "</table>";
+const statusEl = document.getElementById("status");
+function showStatus(msg) { statusEl.textContent = msg; statusEl.hidden = !msg; }
+
+function renderLegend(res) {
+  document.getElementById("legend-res").textContent = `(H3 res ${res})`;
+  const el = document.getElementById("legend");
+  if (res === 8) {
+    el.innerHTML = Object.values(FINE).map(f => `<div><span class="sw" style="background:rgba(${f.c.slice(0, 3)},.85)"></span>${esc(f.label)}</div>`).join("")
+      + `<p class="note">Uninhabited hexes are not drawn. Risk bands rank unmeasured hexes; they are not a "below 10 Mb/s" label.</p>`;
+  } else {
+    el.innerHTML = SEQ.map((c, i) => `<div><span class="sw" style="background:rgba(${c.slice(0, 3)},.85)"></span>${SEQ_LABELS[i]}</div>`).join("")
+      + `<p class="note">Risk-weighted share of people: measured underserved counts 1, measured served 0, unmeasured P(slow). A ranking score, not the share of people below 10 Mb/s. Fainter cells have fewer people. Zoom in for single hexes.</p>`;
+  }
 }
 
-fetch(`${API}/api/hexes`)
-  .then(r => r.ok ? r.json() : Promise.reject(r.statusText))
-  .then(data => overlay.setProps({ layers: [
-    new deck.H3HexagonLayer({
-      id: "hexes", data, pickable: true, extruded: false,
-      getHexagon: d => d.h3,
-      getFillColor: d => COLORS[d.status] || COLORS.unmeasured,
-      getLineColor: [255, 255, 255, 60], lineWidthMinPixels: 0.3,
-      onClick: ({ object }) => object && showZone(object)
-    })
-  ]}))
-  .catch(e => document.getElementById("info").textContent = "API not ready: " + e);
+// ---- panel content ---------------------------------------------------------------------------
+let pdfAvailable = false;
+fetch(`${API}/api/health`).then(r => r.json()).then(h => { pdfAvailable = h.pdf_available; }).catch(() => {});
+
+const STATUS_TEXT = { served: "Served (measured)", underserved: "Underserved (measured)", unmeasured: "Unmeasured" };
+
+async function showHex(h3) {
+  const el = document.getElementById("info");
+  el.textContent = "Loading…";
+  const r = await fetch(`${API}/api/hex/${h3}`);
+  if (!r.ok) { el.textContent = "No data for this hex."; return; }
+  const d = await r.json();
+  const measured = d.status !== "unmeasured";
+  const pairs = [
+    ["Province", esc(d.province)],
+    ["Status", esc(STATUS_TEXT[d.status] || d.status)],
+    ["People (WorldPop 2025)", num(d.population)],
+    ["Fixed speed tests (2025)", num(d.fixed_tests)],
+  ];
+  if (measured) pairs.push(["Measured download", `${(d.fixed_download_kbps / 1000).toFixed(1)} Mb/s <span class="note">(test-weighted mean)</span>`]);
+  else pairs.push(["Risk score P(< 10 Mb/s)", d.p_underserved.toFixed(2)], ["Risk band", esc(d.risk_band)]);
+  if (d.zone_rank) pairs.push(["Expansion zone", `#${d.zone_rank}`]);
+  let html = rows(pairs);
+  if (d.reasons.length) {
+    html += `<h2>Why at risk?</h2><ol>${d.reasons.map(s => `<li>${esc(s)}</li>`).join("")}</ol>
+             <p class="note">Top factors raising the model's risk score (SHAP), compared with an average measured hex.</p>`;
+  } else if (d.status === "unmeasured") {
+    html += `<p class="note">Reasons are computed for the 20,000 highest-priority unmeasured hexes only.</p>`;
+  }
+  if (!measured) html += `<p class="note">No reliable speed measurement here (&lt; 5 tests); the risk score is a model estimate.</p>`;
+  if (pdfAvailable) html += `<p><a href="${API}/api/zones/${esc(d.h3)}/report.pdf" target="_blank">Open “Why this zone?” PDF</a></p>`;
+  html += `<p class="note">H3 ${esc(d.h3)}</p>`;
+  el.innerHTML = html;
+}
+
+function showCoarse(d, res) {
+  document.getElementById("info").innerHTML = rows([
+    ["People", num(d.people)],
+    ["Risk-weighted share", pct(d.risk_share)],
+    ["Measured underserved hexes", num(d.underserved_hexes)],
+    ["People in unmeasured hexes", num(d.unmeasured_people)],
+    ["People in high-risk hexes", num(d.high_risk_people)],
+  ]) + `<p class="note">Aggregate of res-8 hexes in this res-${res} cell. Zoom in for single hexes.</p>`;
+}
+
+function showZone(p) {
+  document.getElementById("info").innerHTML = `<b>Expansion zone #${p.rank}</b> – ${esc(p.province)}` + rows([
+    ["People in zone", num(p.people_in_zone)],
+    ["People in unmeasured hexes", num(p.unmeasured_people_in_zone)],
+    ["Measured underserved hexes", num(p.underserved_hexes_in_zone)],
+    ["Risk-weighted people", num(p.risk_weighted_people)],
+  ]) + `<p class="note">Chosen by greedy maximal coverage on people × risk (a res-6 cell and its neighbours, ~270 km²). Risk-weighted people is a ranking score, not a head count.</p>`;
+}
+
+// ---- map -------------------------------------------------------------------------------------
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+  center: [35.2, 39.0], zoom: 5.3, minZoom: 4, maxZoom: 14, hash: true,   // URL #zoom/lat/lon = shareable view
+  attributionControl: { customAttribution: "Speedtest® by Ookla® open data · WorldPop · OpenCelliD · © CARTO" },
+});
+const overlay = new deck.MapboxOverlay({ layers: [] });
+map.addControl(overlay);
+map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+let hexLayer = null, zoneLayers = [], showZones = true, currentRes = null;
+const cache = { 6: null };
+let ctrl = null;
+
+function redraw() { overlay.setProps({ layers: [hexLayer, ...(showZones ? zoneLayers : [])].filter(Boolean) }); }
+
+async function loadHexes() {
+  const res = resForZoom(map.getZoom());
+  if (res !== currentRes) renderLegend(res);
+  currentRes = res;
+  let items;
+  if (res === 6 && cache[6]) items = cache[6];
+  else {
+    const b = map.getBounds();
+    const q = res === 6 ? "" : `&bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(",")}`;
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
+    showStatus("Loading…");
+    try {
+      const r = await fetch(`${API}/api/hexes?res=${res}${q}`, { signal: ctrl.signal });
+      if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+      const j = await r.json();
+      items = j.items;
+      if (res === 6) cache[6] = items;
+      showStatus(j.truncated ? "Too many hexes in view – showing the most populated. Zoom in for all." : "");
+    } catch (e) {
+      if (e.name !== "AbortError") showStatus("API error: " + e.message);
+      return;
+    }
+  }
+  hexLayer = new deck.H3HexagonLayer({
+    id: `hex-${res}`, data: items, pickable: true, extruded: false, highPrecision: res === 8,
+    getHexagon: d => d.h3,
+    getFillColor: res === 8 ? fineColor : coarseColor,
+    stroked: res === 8, getLineColor: [255, 255, 255, 120], lineWidthMinPixels: 0.5,
+    onClick: ({ object }) => { if (object) res === 8 ? showHex(object.h3) : showCoarse(object, res); },
+  });
+  redraw();
+}
+
+async function loadZones() {
+  try {
+    const r = await fetch(`${API}/api/sites`);
+    if (!r.ok) return;
+    const fc = await r.json();
+    zoneLayers = [
+      new deck.GeoJsonLayer({
+        id: "zones", data: fc, filled: false, stroked: true, pickable: true,
+        getLineColor: [31, 58, 147, 230], lineWidthUnits: "pixels", getLineWidth: 2.5,
+        onClick: ({ object }) => object && showZone(object.properties),
+      }),
+      new deck.TextLayer({
+        id: "zone-labels", data: fc.features, getPosition: f => [f.properties.lon, f.properties.lat],
+        getText: f => String(f.properties.rank), getSize: 13, getColor: [31, 58, 147, 255],
+        fontWeight: 700, outlineWidth: 3, outlineColor: [255, 255, 255, 230],
+        fontSettings: { sdf: true }, characterSet: "0123456789",
+      }),
+    ];
+    redraw();
+  } catch (e) { /* zones are optional */ }
+}
+
+let timer = null;
+map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(loadHexes, 200); });
+// start right away: waiting for the map "load" event would also wait for every basemap tile
+loadHexes();
+loadZones();
+document.getElementById("show-zones").addEventListener("change", e => { showZones = e.target.checked; redraw(); });
 </script>
 </body>
 </html>

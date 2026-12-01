@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (27 tests as of PR #16, risk/SHAP/siting).
+- `pytest` must pass before every commit (33 tests as of the web-app step).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed yet.
@@ -146,12 +146,27 @@ Model comparison (spatial CV):
   outputs; `predictions_r8.parquet` differs (older, stale). Main outputs have no suffix now that
   res 8 is the config resolution (`features_r8.parquet` is the main feature table, keep it).
 
+**Web app (branch `feature/web-app`):** `src/gapmap/webdata.py` (data layer, tested in
+`tests/test_webdata.py`), `app/backend/main.py`, `app/frontend/index.html`.
+- Zoom < 7 → res-6 aggregates (whole country, ~20 k cells); 7–9 → res 7 in the viewport;
+  ≥ 9 → res-8 hexes in the viewport (status + risk band). Uninhabited hexes are never sent.
+  Coarse colour = risk-weighted people / people (bins 5/15/30/50%), opacity by population.
+- The panel shows **measured** speed only. The regression's predicted speed is hidden on purpose:
+  it regresses to the mean (finds ~1% of slow hexes) and contradicts the risk score
+  (e.g. P(slow) 0.88 but 88 Mb/s predicted).
+- deck.gl's `dist.min.js` needs `h3-js` loaded first as a global – without it hexes silently fail.
+- Data loading must not wait for the MapLibre `load` event (it waits for all basemap tiles).
+- Basemap: CARTO Positron (free, attribution, non-commercial). URL hash `#zoom/lat/lon` = shareable view.
+- Visual check without a GUI: headless Edge `--screenshot --virtual-time-budget=60000`.
+
 **Next (rough priority):**
-- Web app (`app/`): statuses/legend for served/underserved/unmeasured/uninhabited, risk colour
-  scale, reasons in the click panel, zone layer from `sites.parquet`. ~1 M hexes: send only
-  inhabited hexes or aggregate to res 7/6 at low zoom.
 - PDF "Why this zone?" report (`reports/templates/zone_report.html`, WeasyPrint/Pango on Windows).
 - More features for rural accuracy: terrain (Copernicus DEM), distance to main roads (OSM).
+- **Special land use (user's note, 1 Dec 2026):** organised industrial zones (OSB), airports,
+  ports, military areas etc. may get wrong results: few residents in WorldPop but business/
+  dedicated connections, or few residential speed tests. Plan: take OSM polygons
+  (`landuse=industrial`, `aeroway=aerodrome`, …), flag affected hexes, and exclude or mark them
+  in status, risk bands, reasons and zone demand. Not started.
 - External validation: province-level aggregates vs BTK / TÜİK.
 - Update `docs/deliverables/GapMap_Turkiye_Literature_Data_Technology.docx` Part 2 (still says the
   tile data could not be downloaded) with the real findings; final report and demo.
