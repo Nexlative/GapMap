@@ -65,10 +65,11 @@ def add_year_signals(table: pd.DataFrame, inter: Path, res: int, year: int, cfg:
 
 
 def with_year(table: pd.DataFrame, annual: pd.DataFrame) -> pd.DataFrame:
-    """Replace fixed_download_kbps / fixed_tests by another year's annual table (h3, download_kbps, tests)."""
-    t = table.drop(columns=["fixed_download_kbps", "fixed_tests"])
-    a = annual[["h3", "download_kbps", "tests"]].rename(columns={"download_kbps": "fixed_download_kbps",
-                                                                  "tests": "fixed_tests"})
+    """Replace the fixed_* speed columns by another year's annual table (h3, download_kbps, tests
+    and, if present, upload_kbps / latency_ms)."""
+    cols = [c for c in ("download_kbps", "upload_kbps", "latency_ms", "tests") if c in annual]
+    t = table.drop(columns=[f"fixed_{c}" for c in cols if f"fixed_{c}" in table])
+    a = annual[["h3", *cols]].rename(columns={c: f"fixed_{c}" for c in cols})
     t = t.merge(a, on="h3", how="left")
     t["fixed_tests"] = t["fixed_tests"].fillna(0)
     return t

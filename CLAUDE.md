@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (63 tests as of the forward-R² model update).
+- `pytest` must pass before every commit (67 tests as of the backtest harness).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -76,6 +76,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Signal ablation (optional) | `python scripts/compare_signals.py` (~5 min) | `signal_ablation.csv` |
 | Province check vs BTK / TÜİK | `python scripts/validate_provinces.py` (TÜİK part only if `data/reference/tuik_province_2025.csv` exists) | `validation_provinces.csv`, `validation_provinces_corr.csv` |
 | Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
+| **Feature selection (use this for new features)** | `python scripts/backtest_features.py [--only NAME ...]` (~30 s + ~10 s per candidate) | `backtest_features.csv`, `backtest_features_ci.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -197,6 +198,19 @@ paired): OSM vs before ROC +0.014 [−0.000, +0.028]; terrain vs OSM −0.008 [�
 Test set is skewed to the west coast (İzmir, Antalya, Muğla, Aydın) and to the low band.
 Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 
+- **Backtest harness (Dec 2026, branch `feature/model-backtest`):** `src/gapmap/backtest.py` +
+  `scripts/backtest_features.py` (candidates in `CANDIDATES`, optional per-year `builders`). Decide on
+  the backtest (train 2024 → its blind spots measured in 2025: 27,411 training rows, 5,863 test
+  hexes, 14.2% slow), confirm on the forward split (2025 → 2026). Reproduces the current model:
+  backtest R² 0.186 / ROC 0.749, forward calibrated R² 0.283 / ROC 0.776. Cheap candidates from
+  data on disk (Dec 2026), all **not adopted**: upload + latency of the hex's own sparse tests
+  (`own_log_upload`, `own_latency_ms`, now built by signals.own_sparse) and of 2-ring neighbours
+  (backtest R² +0.008 [−0.000, +0.016], forward −0.002); terrain slope + ruggedness again (forward
+  R² −0.006 [−0.012, −0.000]); neighbour roll-out momentum (nb change vs the year before: nothing);
+  LightGBM settings – 15 leaves / min 100 rows gave backtest R² +0.017 [0.010, 0.024] and ROC +0.011
+  but forward +0.001 / −0.004 [−0.010, +0.002] (a simpler model suits 2024's thinner priors, does
+  not carry over) → params unchanged. Conclusion: the data on disk is exhausted; new information
+  is needed (OSM schools/health, building footprints, night lights, mobile 2024).
 - Terrain (Dec 2026, Copernicus DEM GLO-90, `download_dem.py` 118 tiles / 464 MB / < 1 min from
   AWS, `build_terrain.py`): slope + ruggedness gave a small spatial-CV gain but the forward test
   leaned negative → **user decision: not in the model** (features still built; re-test with

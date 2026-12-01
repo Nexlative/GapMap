@@ -157,3 +157,20 @@ def test_neighbour_reason_sentence():
     assert "~4 km" in s and "8.0 Mb/s" in s and "25% of 40 tests" in s
     empty = row.copy(); empty["nb5_log_tests"] = 0.0
     assert GROUP_SENTENCES["neighbour_group"](empty).startswith("No measured hex")
+
+
+def test_neighbour_means_weighted_and_self_excluded():
+    from gapmap.signals import neighbour_means
+    n1, n2 = h3.grid_ring(C, 1)[:2]
+    src = pd.DataFrame({"h3": [C, n1, n2], "tests": [100, 1, 3], "v": [99.0, 2.0, 6.0]})
+    out = neighbour_means(src, [C, n1], 1, {"m": "v"})
+    assert out.loc[C, "m"] == pytest.approx((1 * 2 + 3 * 6) / 4)      # C itself (v=99) excluded
+    assert out.loc[n1, "m"] != 2.0                                      # n1 sees C (and n2 if adjacent)
+
+
+def test_own_sparse_carries_upload_and_latency_of_the_same_tests():
+    q1 = _q([("a", 2000, 2), ("b", 4000, 3)]).assign(upload_kbps=[500.0, 700.0], latency_ms=[60.0, 30.0])
+    q2 = _q([("a", 35000, 8)]).assign(upload_kbps=[9000.0], latency_ms=[8.0])
+    o = own_sparse([q1, q2], min_tests=5, seed=0).set_index("h3")
+    assert o.loc["a", "own_tests"] == 2 and o.loc["a", "own_upload_kbps"] == 500 and o.loc["a", "own_latency_ms"] == 60
+    assert o.loc["b", "own_upload_kbps"] == 700                         # unmeasured hex: annual values

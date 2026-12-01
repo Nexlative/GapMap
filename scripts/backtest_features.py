@@ -20,10 +20,52 @@ from sklearn.metrics import r2_score, roc_auc_score
 from gapmap.backtest import calibration_from, fit_lgbm_params, make_split, metrics, paired_bootstrap, predict
 from gapmap.config import load_config, resolution_args
 from gapmap.forward import apply_calibration
+from gapmap.signals import NeighbourIndex, neighbour_means
 
+def nb_fingerprint(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
+    """nb2_log_upload / nb2_log_latency: test-weighted upload and latency (log1p) of the measured
+    hexes within 2 rings in `year`, the hex itself excluded."""
+    a = pd.read_parquet(inter / f"ookla_fixed_{year}_r{res}.parquet", columns=["h3", "tests", "upload_kbps", "latency_ms"])
+    a = a.assign(log_up=np.log1p(a["upload_kbps"]), log_lat=np.log1p(a["latency_ms"]))
+    nb = neighbour_means(a, t["h3"], 2, {"nb2_log_upload": "log_up", "nb2_log_latency": "log_lat"})
+    t = t.drop(columns=list(nb.columns), errors="ignore")
+    return t.merge(nb, left_on="h3", right_index=True, how="left")
+
+
+def nb_momentum(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
+    """Change of the neighbourhood since the year before: nb{k}_delta_log_kbps (speed) and
+    nb{k}_delta_log_tests (test volume) – fibre roll-out spreading from hex to hex."""
+    a = pd.read_parquet(inter / f"ookla_fixed_{year - 1}_r{res}.parquet", columns=["h3", "tests", "download_kbps"])
+    prev = NeighbourIndex(a, t["h3"], ks=(2, 5), slow_kbps=cfg["labels"]["underserved_kbps"]).features()
+    for k in (2, 5):
+        t[f"nb{k}_delta_log_kbps"] = t[f"nb{k}_log_kbps"].to_numpy() - prev[f"nb{k}_log_kbps"].to_numpy()
+        t[f"nb{k}_delta_log_tests"] = t[f"nb{k}_log_tests"].to_numpy() - prev[f"nb{k}_log_tests"].to_numpy()
+    return t
+
+
+OWN_FP = ["own_log_upload", "own_latency_ms"]
+NB_FP = ["nb2_log_upload", "nb2_log_latency"]
 # name -> {"add": [...], "drop": [...], "builders": [...], "params": {...}}; builders add the
 # per-year columns the candidate needs (f(table, inter, res, year, cfg) -> table).
-CANDIDATES: dict[str, dict] = {}
+CANDIDATES: dict[str, dict] = {
+    # technology fingerprint of the hex's own sparse tests / its measured neighbours
+    "own upload+latency": {"add": OWN_FP},
+    "nb2 upload+latency": {"add": NB_FP, "builders": [nb_fingerprint]},
+    "own+nb2 upload+latency": {"add": OWN_FP + NB_FP, "builders": [nb_fingerprint]},
+    # terrain re-test (rejected in Dec 2026 on the forward set only; elevation left out: location proxy)
+    "terrain slope+ruggedness": {"add": ["slope_mean_deg", "elev_std_m"]},
+    # LightGBM settings
+    "params: lr 0.03, 1000 trees": {"params": {"learning_rate": 0.03, "n_estimators": 1000}},
+    "params: 31 leaves, min 50 rows": {"params": {"num_leaves": 31, "min_child_samples": 50}},
+    "params: L2 5": {"params": {"reg_lambda": 5.0}},
+    "params: 15 leaves, min 100 rows": {"params": {"num_leaves": 15, "min_child_samples": 100}},
+    "params: 31 leaves, min 100 rows": {"params": {"num_leaves": 31, "min_child_samples": 100}},
+    "params: 31 leaves, min 50, colsample 0.5": {"params": {"num_leaves": 31, "min_child_samples": 50, "colsample_bytree": 0.5}},
+    # roll-out momentum: how the neighbourhood changed since the year before
+    "nb momentum (speed)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps"], "builders": [nb_momentum]},
+    "nb momentum (speed+tests)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps", "nb2_delta_log_tests",
+                                          "nb5_delta_log_tests"], "builders": [nb_momentum]},
+}
 
 
 def main() -> None:
