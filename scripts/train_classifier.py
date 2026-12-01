@@ -3,7 +3,15 @@
 Usage:  python scripts/train_classifier.py [--res N]   (run scripts/train_model.py first, same --res)
 Reads:  data/processed/features_r{res}.parquet, data/processed/predictions.parquet
 Writes: models/lgbm_{target}_slow.txt, data/processed/cv_report_classifier.csv,
-        data/processed/predictions.parquet (adds p_underserved and risk_band, updates status/priority)
+        models/classifier_calibration.json (if signals.calibration_backtest_year is set),
+        data/processed/predictions.parquet (adds p_underserved, p_slow_cal and risk_band,
+        updates status/priority)
+
+p_underserved = the raw classifier score (the "gap score", used for ranking, bands, zones).
+p_slow_cal    = the same score as a probability (Platt scaling learned on a one-year-earlier
+                backtest: the classifier trained on 2024, scored on its blind spots that got
+                >= min_tests tests in 2025). Read it as "chance that the hex measures below
+                10 Mb/s once it gets enough tests a year later".
 
 Status per hex:  served / underserved  – measured (>= min_tests tests), from the real speed
                  unmeasured            – inhabited but too few tests; ranked by p_underserved
@@ -16,10 +24,38 @@ risk score and a relative risk band (high = top 10 %, medium = next 20 %) instea
 import numpy as np
 import pandas as pd
 
-from gapmap.classify import (classification_metrics, fit_classifier, oof_probabilities, pick_threshold,
-                             risk_bands, sparse_mask)
+import json
+
+from gapmap.backtest import make_split
+from gapmap.classify import (apply_platt, classification_metrics, expected_calibration_error, fit_classifier,
+                             fit_platt, oof_probabilities, pick_threshold, risk_bands, sparse_mask)
 from gapmap.config import REPO_ROOT, load_config, resolution_args
 from gapmap.model import spatial_groups, training_label
+
+
+def calibrate(t: pd.DataFrame, cfg: dict, res: int, feats: list[str], params: dict) -> dict | None:
+    """Platt line from the backtest year: classifier trained on that year, outcome = slow among its
+    blind spots that got >= min_tests tests in the config year."""
+    year = cfg.get("signals", {}).get("calibration_backtest_year")
+    inter, thr = cfg["paths"]["interim"], cfg["labels"]["underserved_kbps"]
+    paths = [inter / f"ookla_fixed_{y}_r{res}.parquet" for y in (year, cfg["ookla"]["year"])] if year else []
+    if not year or not all(p.exists() for p in paths):
+        print(f"\nNo probability calibration (signals.calibration_backtest_year = {year})")
+        return None
+    split = make_split(t, inter, res, year, pd.read_parquet(paths[1], columns=["h3", "download_kbps", "tests"]), cfg)
+    kbps, _ = training_label(split.train, "fixed")
+    model = fit_classifier(split.train[feats], (kbps < thr).astype(int), params)
+    p = model.predict_proba(split.test[feats])[:, 1]
+    y = (split.test["later_kbps"] < thr).astype(int).to_numpy()
+    cal = fit_platt(p, y)
+    q = apply_platt(p, cal)
+    cal |= {"method": "platt", "backtest_train_year": int(year), "backtest_test_year": int(cfg["ookla"]["year"]),
+            "n_blind_spots": int(len(y)), "slow_share": float(y.mean()), "mean_raw": float(p.mean()),
+            "ece_raw": expected_calibration_error(y, p), "ece_calibrated_in_sample": expected_calibration_error(y, q)}
+    print(f"\nProbability calibration, backtest {year} -> {cfg['ookla']['year']} ({len(y):,} blind spots, "
+          f"{100 * y.mean():.1f}% slow): P = sigmoid({cal['a']:.3f} + {cal['b']:.3f} * logit(score)); "
+          f"ECE raw {cal['ece_raw']:.3f} -> {cal['ece_calibrated_in_sample']:.3f} (in-sample)")
+    return cal
 
 
 def main() -> None:
@@ -58,8 +94,13 @@ def main() -> None:
 
     pred = pd.read_parquet(proc / f"predictions{sfx}.parquet")
     # drop columns from an earlier classifier run so the script can be re-run safely
-    pred = pred.drop(columns=["p_underserved", "risk_band"], errors="ignore")
-    pred = pred.merge(pd.DataFrame({"h3": t["h3"], "p_underserved": model.predict_proba(t[feats])[:, 1]}),
+    pred = pred.drop(columns=["p_underserved", "p_slow_cal", "risk_band"], errors="ignore")
+    score = model.predict_proba(t[feats])[:, 1]
+    cal = calibrate(t, cfg, res, feats, params) if kind == "fixed" else None
+    if cal:
+        (REPO_ROOT / "models" / f"classifier_calibration{sfx}.json").write_text(json.dumps(cal, indent=2), encoding="utf-8")
+    pred = pred.merge(pd.DataFrame({"h3": t["h3"], "p_underserved": score,
+                                    "p_slow_cal": apply_platt(score, cal) if cal else np.nan}),
                       on="h3", how="left")
     measured = pred["measured"].to_numpy()
     inhabited = (pred["population"] >= 1).to_numpy()

@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-FINE_COLUMNS = ["h3", "lat", "lon", "population", "status", "risk_band", "p_underserved",
+FINE_COLUMNS = ["h3", "lat", "lon", "population", "status", "risk_band", "p_underserved", "p_slow_cal",
                 "fixed_tests", "fixed_download_kbps", "pred_download_kbps", "province", "risk",
                 "share_special", "landuse_class"]
 
@@ -255,8 +255,11 @@ def load_validation(proc) -> dict | None:
     if not files:
         return None
     f = files[-1]
-    bands = pd.read_csv(f, index_col=0)["slow_later"]
-    return {"year": int(f.name.split("_")[2]), "bands": {k: float(v) for k, v in bands.items()}}
+    table = pd.read_csv(f, index_col=0)
+    out = {"year": int(f.name.split("_")[2]), "bands": {k: float(v) for k, v in table["slow_later"].items()}}
+    if "mean_p_cal" in table:            # mean calibrated chance per band (train_classifier.py)
+        out["bands_cal"] = {k: float(v) for k, v in table["mean_p_cal"].items()}
+    return out
 
 
 def load_later(inter, res: int, train_year: int) -> tuple[pd.DataFrame | None, int | None]:
