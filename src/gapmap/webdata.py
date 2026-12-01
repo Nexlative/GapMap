@@ -16,10 +16,28 @@ from dataclasses import dataclass, field
 import h3
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 FINE_COLUMNS = ["h3", "lat", "lon", "population", "status", "risk_band", "p_underserved",
                 "fixed_tests", "fixed_download_kbps", "pred_download_kbps", "province", "risk",
                 "share_special", "landuse_class"]
+
+# Context shown in the click panel: feature -> (label, unit). Each also gets its percentile among
+# inhabited hexes, so the panel can say "farther than 85% of inhabited hexes".
+CONTEXT = {
+    "dist_city_km": ("Nearest city", "km"),
+    "dist_town_km": ("Nearest town", "km"),
+    "dist_major_road_km": ("Nearest main road", "km"),
+    "dist_any_km": ("Nearest mobile cell (any operator)", "km"),
+    "dist_turk_telekom_km": ("Nearest Türk Telekom cell", "km"),
+    "dist_turkcell_km": ("Nearest Turkcell cell", "km"),
+    "dist_vodafone_km": ("Nearest Vodafone cell", "km"),
+    "sites_5km": ("Mobile cells within 5 km", "count"),
+    "prov_fiber_share": ("Fibre share of fixed broadband (province)", "share"),
+    "prov_fixed_bb_per100": ("Fixed broadband per 100 people (province)", "per100"),
+}
+# map category of a hex: status for measured hexes, risk band for unmeasured ones
+CATEGORIES = ["served", "underserved", "high", "medium", "low"]
 
 
 @dataclass
@@ -32,6 +50,13 @@ class MapData:
     coverage_k: int = 1
     # forward validation (scripts/validate_forward.py): {"year": 2026, "bands": {"high": 0.26, …}}
     validation: dict | None = None
+    # later measurements (e.g. Ookla 2026), indexed by h3: columns tests, download_kbps; and their year
+    later: pd.DataFrame | None = None
+    later_year: int | None = None
+    _index: dict = field(default_factory=dict, repr=False)   # h3 -> row number in fine
+
+    def __post_init__(self):
+        self._index = {c: i for i, c in enumerate(self.fine["h3"])}
 
 
 def hex_risk(status: pd.Series, p: pd.Series) -> np.ndarray:
@@ -41,8 +66,10 @@ def hex_risk(status: pd.Series, p: pd.Series) -> np.ndarray:
 
 
 def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Join predictions with coordinates/province (and OSM special land use) and keep inhabited hexes only."""
-    df = pred[pred["status"] != "uninhabited"].merge(feats[["h3", "lat", "lon", "province"]], on="h3", how="left")
+    """Join predictions with coordinates/province, panel context features (when present) and OSM
+    special land use; keep inhabited hexes only; add category, context percentiles and risk_pct."""
+    ctx = [c for c in CONTEXT if c in feats.columns]
+    df = pred[pred["status"] != "uninhabited"].merge(feats[["h3", "lat", "lon", "province", *ctx]], on="h3", how="left")
     if landuse is not None:
         df = df.merge(landuse[["h3", "share_special", "landuse_class"]], on="h3", how="left")
     df["share_special"] = df.get("share_special", pd.Series(0.0, index=df.index)).fillna(0.0)
@@ -52,7 +79,14 @@ def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | 
     for c in FINE_COLUMNS:
         if c not in df:
             df[c] = np.nan
-    return df[FINE_COLUMNS].reset_index(drop=True)
+    df = df[FINE_COLUMNS + ctx].reset_index(drop=True)
+    df["category"] = np.where(df["status"] == "unmeasured", df["risk_band"].replace("", "low"), df["status"])
+    for c in ctx:
+        df[f"pct_{c}"] = df[c].rank(pct=True)
+    unm = df["status"] == "unmeasured"
+    df["risk_pct"] = np.nan
+    df.loc[unm, "risk_pct"] = df.loc[unm, "p_underserved"].rank(pct=True)
+    return df
 
 
 def aggregate(fine: pd.DataFrame, res: int) -> pd.DataFrame:
@@ -112,20 +146,42 @@ def _clean(v):
     return v
 
 
+def neighbourhood(data: MapData, h3_id: str, k: int = 2) -> dict:
+    """Category counts of the hexes within k rings (the hex itself excluded); 'uninhabited' = not in fine."""
+    counts = {c: 0 for c in CATEGORIES} | {"uninhabited": 0}
+    cats = data.fine["category"].to_numpy()
+    for n in h3.grid_disk(h3_id, k):
+        if n == h3_id:
+            continue
+        i = data._index.get(n)
+        counts["uninhabited" if i is None else cats[i]] += 1
+    return {"k": k, "counts": counts}
+
+
 def hex_detail(data: MapData, h3_id: str) -> dict | None:
     """Everything the click panel shows for one analysis-resolution hex."""
-    row = data.fine[data.fine["h3"] == h3_id]
-    if row.empty:
+    i = data._index.get(h3_id)
+    if i is None:
         return None
-    out = {k: _clean(v) for k, v in row.iloc[0].to_dict().items()}
+    row = data.fine.iloc[i]
+    out = {k: _clean(row[k]) for k in FINE_COLUMNS + ["category", "risk_pct"]}
     # The regression model pulls predictions towards the mean (it finds ~1% of slow hexes in CV),
     # so a predicted speed would contradict the risk score. Only measured speeds are shown.
     out.pop("pred_download_kbps", None)
+    out["context"] = [{"feature": c, "label": lab, "unit": unit, "value": _clean(row[c]),
+                       "pct": _clean(row[f"pct_{c}"])}
+                      for c, (lab, unit) in CONTEXT.items() if c in data.fine.columns]
     out["reasons"] = []
     if data.reasons is not None and h3_id in data.reasons.index:
         r = data.reasons.loc[h3_id]
-        out["reasons"] = [r[f"reason{j}"] for j in (1, 2, 3)
-                          if f"reason{j}" in r and isinstance(r[f"reason{j}"], str)]
+        out["reasons"] = [{"text": r[f"reason{j}"], "feature": r.get(f"reason{j}_feature"),
+                           "shap": _clean(r.get(f"reason{j}_shap"))}
+                          for j in (1, 2, 3) if f"reason{j}" in r and isinstance(r[f"reason{j}"], str)]
+    out["neighbourhood"] = neighbourhood(data, h3_id)
+    out["later"] = None
+    if data.later is not None and h3_id in data.later.index:
+        lr = data.later.loc[h3_id]
+        out["later"] = {"year": data.later_year, "tests": int(lr["tests"]), "kbps": _clean(lr["download_kbps"])}
     out["band_check"] = None
     v = data.validation
     if v and out.get("status") == "unmeasured" and out.get("risk_band") in v["bands"]:
@@ -138,6 +194,39 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
                 out["zone_rank"] = int(s.rank)
                 break
     return out
+
+
+def summary(data: MapData) -> dict:
+    """Country totals, per-province summaries (with a bounding box for fly-to) and zone list."""
+    f = data.fine
+    people = float(f["population"].sum())
+    by_cat = f.groupby("category")["population"].agg(["sum", "size"])
+    cats = {c: {"people": float(by_cat.loc[c, "sum"]) if c in by_cat.index else 0.0,
+                "hexes": int(by_cat.loc[c, "size"]) if c in by_cat.index else 0} for c in CATEGORIES}
+    g = f.assign(rp=f["population"] * f["risk"],
+                 unm=f["population"].where(f["status"] == "unmeasured", 0.0),
+                 high=f["population"].where(f["category"] == "high", 0.0),
+                 und=(f["status"] == "underserved").astype(int))
+    prov = g.groupby("province").agg(people=("population", "sum"), risk_people=("rp", "sum"),
+                                     unmeasured_people=("unm", "sum"), high_risk_people=("high", "sum"),
+                                     underserved_hexes=("und", "sum"), min_lat=("lat", "min"),
+                                     max_lat=("lat", "max"), min_lon=("lon", "min"), max_lon=("lon", "max"))
+    prov["risk_share"] = prov["risk_people"] / prov["people"]
+    zones_per_prov = data.sites["province"].value_counts() if data.sites is not None else pd.Series(dtype=int)
+    provinces = [{"name": name, "people": round(r.people), "unmeasured_people": round(r.unmeasured_people),
+                  "high_risk_people": round(r.high_risk_people), "underserved_hexes": int(r.underserved_hexes),
+                  "risk_share": round(float(r.risk_share), 4), "zones": int(zones_per_prov.get(name, 0)),
+                  "bbox": [round(r.min_lon, 3), round(r.min_lat, 3), round(r.max_lon, 3), round(r.max_lat, 3)]}
+                 for name, r in prov.sort_values("risk_share", ascending=False).iterrows()]
+    zones = []
+    if data.sites is not None:
+        zones = [{"rank": int(s.rank), "province": s.province, "lat": float(s.lat), "lon": float(s.lon),
+                  "risk_weighted_people": round(float(s.risk_weighted_people)),
+                  "people_in_zone": round(float(s.people_in_zone))}
+                 for s in data.sites.sort_values("rank").itertuples(index=False)]
+    return {"people": round(people), "hexes": len(f), "categories": cats, "provinces": provinces,
+            "zones": zones, "validation": data.validation,
+            "measured_share": (cats["served"]["people"] + cats["underserved"]["people"]) / people if people else 0.0}
 
 
 def records(df: pd.DataFrame, columns: list[str], decimals: int = 3) -> list[dict]:
@@ -159,17 +248,31 @@ def load_validation(proc) -> dict | None:
     return {"year": int(f.name.split("_")[2]), "bands": {k: float(v) for k, v in bands.items()}}
 
 
+def load_later(inter, res: int, train_year: int) -> tuple[pd.DataFrame | None, int | None]:
+    """Newest combined Ookla fixed table after the training year (e.g. 2026), indexed by h3."""
+    years = sorted(int(p.name.split("_")[2]) for p in inter.glob(f"ookla_fixed_[0-9][0-9][0-9][0-9]_r{res}.parquet"))
+    years = [y for y in years if y > train_year]
+    if not years:
+        return None, None
+    y = years[-1]
+    df = pd.read_parquet(inter / f"ookla_fixed_{y}_r{res}.parquet", columns=["h3", "tests", "download_kbps"])
+    return df.set_index("h3"), y
+
+
 def load(cfg: dict) -> MapData:
     """Read the pipeline outputs (paths from config.yaml)."""
     proc = cfg["paths"]["processed"]
     res = cfg["grid"]["analysis_resolution"]
     pred = pd.read_parquet(proc / "predictions.parquet")
-    feats = pd.read_parquet(proc / f"features_r{res}.parquet", columns=["h3", "lat", "lon", "province"])
+    feat_path = proc / f"features_r{res}.parquet"
+    have = set(pq.read_schema(feat_path).names)
+    feats = pd.read_parquet(feat_path, columns=["h3", "lat", "lon", "province", *[c for c in CONTEXT if c in have]])
     lu_path = cfg["paths"]["interim"] / f"landuse_r{res}.parquet"
     landuse = pd.read_parquet(lu_path) if lu_path.exists() else None
     fine = build_fine(pred, feats, landuse)
+    later, later_year = load_later(cfg["paths"]["interim"], res, cfg["ookla"]["year"])
     data = MapData(fine=fine, resolution=res, coverage_k=cfg["siting"]["coverage_k"],
-                   validation=load_validation(proc))
+                   validation=load_validation(proc), later=later, later_year=later_year)
     for r in (5, 6, 7):
         if r < res:
             data.coarse[r] = aggregate(fine, r)

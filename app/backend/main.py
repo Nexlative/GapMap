@@ -24,7 +24,7 @@ from gapmap.config import REPO_ROOT, load_config
 cfg = load_config()
 FRONTEND = REPO_ROOT / "app" / "frontend"
 MAX_FEATURES = 60_000          # per request; the frontend asks the user to zoom in beyond this
-FINE_FIELDS = ["h3", "status", "risk_band"]          # details come from /api/hex/{h3} on click
+FINE_FIELDS = ["h3", "category", "population"]       # details come from /api/hex/{h3} on click
 COARSE_FIELDS = ["h3", "people", "risk_share", "underserved_hexes", "unmeasured_people", "high_risk_people"]
 
 app = FastAPI(title="GapMap Türkiye API", version="0.2.0")
@@ -90,7 +90,14 @@ def hexes(res: int = Query(6), bbox: str | None = None):
     truncated = len(df) > MAX_FEATURES
     if truncated:
         df = df.nlargest(MAX_FEATURES, "people" if "people" in df else "population")
-    return {"res": res, "count": len(df), "truncated": truncated, "items": webdata.records(df, fields)}
+    decimals = 0 if res == data.resolution else 3            # fine hexes: whole people are enough
+    return {"res": res, "count": len(df), "truncated": truncated, "items": webdata.records(df, fields, decimals)}
+
+
+@app.get("/api/summary")
+def summary():
+    """Country totals, provinces (with bbox) and the zone list for the overview panel."""
+    return webdata.summary(get_data())
 
 
 @app.get("/api/hex/{h3_id}")
