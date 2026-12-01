@@ -222,6 +222,11 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   the real number (6×), clinics / ASM uneven (199×) → panel may say "mapped in OSM", never "no
   school". **Backtest: no context distance helps** (all diffs within ±0.006, CIs include 0) –
   settlement hierarchy is already in dist_city_km / roads / population → used only for the panel.
+- Mobile Ookla 2024 downloaded for the backtest (4 quarters, 1.5 min; 45,955 hexes, 543 k tests):
+  the hex's own mobile speed / tests and 2- / 5-ring mobile neighbours **do not help** (backtest
+  R² −0.004…+0.004, forward −0.002…−0.006, ROC ±0.004, all CIs include 0). Model phase closed
+  (Dec 2026, user decision: keep the current model); building footprints / VIIRS are tested as
+  model candidates in the population phase (2b) when they are downloaded anyway.
 - Terrain (Dec 2026, Copernicus DEM GLO-90, `download_dem.py` 118 tiles / 464 MB / < 1 min from
   AWS, `build_terrain.py`): slope + ruggedness gave a small spatial-CV gain but the forward test
   leaned negative → **user decision: not in the model** (features still built; re-test with

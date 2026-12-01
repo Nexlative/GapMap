@@ -51,6 +51,22 @@ def osm_context(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.Da
     return t.drop(columns=num, errors="ignore").merge(c[["h3", *num]], on="h3", how="left")
 
 
+def mobile(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
+    """The hex's own mobile Ookla speed / tests in `year` and those of its measured neighbours
+    (2 and 5 rings, self excluded). Mobile tests also come from places without fixed tests."""
+    m = pd.read_parquet(inter / f"ookla_mobile_{year}_r{res}.parquet", columns=["h3", "tests", "download_kbps"])
+    own = m.set_index("h3")
+    t["mob_log_kbps"] = np.log1p(own["download_kbps"].reindex(t["h3"]).to_numpy())
+    t["mob_log_tests"] = np.log1p(own["tests"].reindex(t["h3"]).fillna(0).to_numpy())
+    nb = NeighbourIndex(m, t["h3"], ks=(2, 5), slow_kbps=cfg["labels"]["underserved_kbps"]).features()
+    for k in (2, 5):
+        t[f"nb{k}_mob_log_kbps"] = nb[f"nb{k}_log_kbps"].to_numpy()
+        t[f"nb{k}_mob_log_tests"] = nb[f"nb{k}_log_tests"].to_numpy()
+    return t
+
+
+MOB_OWN = ["mob_log_kbps", "mob_log_tests"]
+MOB_NB = ["nb2_mob_log_kbps", "nb2_mob_log_tests", "nb5_mob_log_kbps", "nb5_mob_log_tests"]
 SERVICES = ["dist_school_km", "dist_clinic_km", "dist_hospital_km", "dist_pharmacy_km"]
 PLACES = ["dist_village_km", "dist_place_km"]
 WATER = ["dist_river_km", "dist_lake_shore_km", "dist_bridge_km"]
@@ -79,6 +95,10 @@ CANDIDATES: dict[str, dict] = {
     "osm: nearest village / place": {"add": PLACES, "builders": [osm_context]},
     "osm: river, lake, bridge": {"add": WATER, "builders": [osm_context]},
     "osm: all context distances": {"add": SERVICES + PLACES + WATER, "builders": [osm_context]},
+    # mobile Ookla (2024 downloaded for the backtest, Dec 2026)
+    "mobile: own hex": {"add": MOB_OWN, "builders": [mobile]},
+    "mobile: neighbours": {"add": MOB_NB, "builders": [mobile]},
+    "mobile: own + neighbours": {"add": MOB_OWN + MOB_NB, "builders": [mobile]},
     # roll-out momentum: how the neighbourhood changed since the year before
     "nb momentum (speed)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps"], "builders": [nb_momentum]},
     "nb momentum (speed+tests)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps", "nb2_delta_log_tests",
