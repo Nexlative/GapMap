@@ -46,32 +46,59 @@ exactly where the model has to predict. Population: WorldPop 2025 (86.9 M on the
 the TÜİK 2025 figure of 86.1 M; the raster itself sums to 87.6 M). Speed: Speedtest® by Ookla®
 open data (test averages per tile; we use the test-weighted mean per hexagon).
 
-**Model (spatial block cross-validation, 28,254 hexagons with ≥ 5 tests):**
-
-| | Spatial CV | Random CV | Spatial CV before OSM features |
-|---|---|---|---|
-| Regression R² (log download speed) | 0.32 | 0.42 | 0.29 |
-| Regression R², lowest-density 25% of hexagons | 0.11 | – | 0.07 |
-| Median baseline R² | 0.00 | – | 0.00 |
-| "Below 10 Mb/s" classifier ROC-AUC | 0.80 | – | 0.78 |
-| Classifier PR-AUC (random baseline = 0.057) | 0.16 | – | 0.15 |
-| Classifier ROC-AUC, lowest-density 25% | 0.64 | – | 0.60 |
-
-**Forward test on real blind spots.** The model is trained on 2025 data. 5,666 hexagons
-(1.9 M people) had fewer than 5 tests in 2025 but at least 5 in 2026 (Q1–Q3) – they are exactly
-the kind of place the model has to predict, and none of them was used in training.
+**Forward test on real blind spots – the main result.** The model is trained on 2025 data.
+5,666 hexagons (1.9 M people) had fewer than 5 tests in 2025 but at least 5 in 2026 (Q1–Q3) –
+they are exactly the kind of place the model has to predict, and none of them was a training row.
 
 | 2026 check | ROC-AUC | PR-AUC |
 |---|---|---|
-| GapMap risk score (2025 model) | **0.69** | **0.21** |
+| GapMap risk score (2025 model, with own / earlier tests) | **0.76** | **0.28** |
+| Same model without own / earlier tests (OSM features only) | 0.69 | 0.21 |
 | Distance to the nearest city | 0.59 | 0.13 |
 | Fewer people | 0.62 | 0.14 |
 | Random | 0.50 | 0.10 |
 
-Of the hexagons the 2025 model put in the **high** risk band, 26% really were below 10 Mb/s in
-2026 – 3.2× the rate in the low band (8%). The score ranks well but is **not a probability**
-(the high band's mean score is 0.83), so the map shows it as a relative score next to these
-real shares. The 2026 test set leans towards the west coast, and Q4 2026 is not published yet.
+| 2025 risk band | Hexagons in the 2026 test | Really below 10 Mb/s in 2026 |
+|---|---|---|
+| High (top 10%) | 338 | **36.1%** |
+| Medium (next 20%) | 545 | 21.8% |
+| Low | 4,783 | 7.0% |
+
+The high band is slow **5.1×** as often as the low band. The score ranks well but is **not a
+probability** (the high band's mean score is 0.90 against 36% really slow), so the map shows it
+as a relative score next to these real shares. The 2026 test set leans towards the west coast;
+61% of it had 1–4 tests in 2025 (vs 7% of all unmeasured hexagons), so it over-represents the
+group where the own-test feature helps most; the model variant was chosen on this same set;
+and Q4 2026 is not published yet – the result will be re-checked with Q4.
+
+**Own sparse tests and earlier years.** A hexagon with 1–4 tests is "unmeasured", but those few
+tests still say something. The model therefore uses the hexagon's **own** test-weighted speed
+and test count from its 1–4 tests (`own_log_kbps`, `own_tests`; 24,450 unmeasured hexagons,
+5.6 M people) and its own speed in **earlier years**, 2023 Q2 – 2024 Q4 (`prior_log_kbps`,
+`prior_tests`; 37,375 unmeasured hexagons, 7.6 M people). Together they cover 51% of the people in
+unmeasured hexagons; for the other 49% (no test in any year) the gain is small (forward ROC-AUC
+0.65 → 0.68). To avoid a leak, training rows use one quarter with 1–4 tests as the `own` feature
+and take the label from the **other** quarters (`src/gapmap/signals.py`). Speeds of measured
+neighbour hexagons were also tested and added almost nothing (+0.005 ROC-AUC), so they are not
+used (`scripts/compare_signals.py`). In the SHAP reasons the own / earlier measurement only
+appears when the hexagon actually has such tests.
+
+**Spatial block cross-validation (28,254 hexagons with ≥ 5 tests):**
+
+| | Current model, spatial CV | Random CV | Before own / earlier tests (spatial CV) |
+|---|---|---|---|
+| Regression R² (log download speed) | 0.64 | 0.65 | 0.32 |
+| Regression R², lowest-density 25% of hexagons | 0.49 | – | 0.11 |
+| Median baseline R² | 0.00 | – | 0.00 |
+| "Below 10 Mb/s" classifier ROC-AUC | 0.90 | – | 0.80 |
+| Classifier PR-AUC (random baseline ≈ 0.06) | 0.38 | – | 0.16 |
+| Classifier ROC-AUC, lowest-density 25% | 0.82 | – | 0.64 |
+
+**These spatial-CV numbers are inflated.** Nearly every training hexagon also has many tests in
+2023–2024, so its earlier speed is almost the same as its label (64% of the regression's gain
+comes from `prior_log_kbps`). The hexagons the model really has to predict mostly have few or
+no earlier tests. Use the forward test above as the honest measure; spatial CV is kept for
+comparing feature sets.
 
 Every new feature was tested on the same spatial folds (`scripts/compare_features.py`) and in
 the forward test (`scripts/validate_forward.py`) before it was adopted. OpenStreetMap road
@@ -82,10 +109,11 @@ housing), OSM telecom exchanges (only 57 mapped), and terrain slope / ruggedness
 Copernicus DEM (a small spatial-CV gain, but slightly worse in the forward test; flat plains
 and steep land are both slower than gently sloped towns).
 
-The classifier's yes/no flags have low precision (~16%). Unmeasured
+The classifier's yes/no flags have low precision. Unmeasured
 hexagons therefore get a **risk score and a relative risk band** (high = top 10%, medium = next
 20%), not an "underserved" label. Single-hexagon rankings are sensitive to the feature set (only
-about half of the high-risk band stayed the same when roads were added), while the provinces and
+about half of the high-risk band stayed the same when roads were added, and again when
+own / earlier tests were added), while the provinces and
 regions with the most risk stayed stable – read the map as regional priorities. The model is still
 weakest in sparsely populated hexagons.
 
@@ -93,11 +121,12 @@ weakest in sparsely populated hexagons.
 
 ```mermaid
 flowchart LR
-    A[Ookla speed tiles] --> G[H3 grid<br/>res 8]
+    A[Ookla speed tiles<br/>2025] --> G[H3 grid<br/>res 8]
+    H[Ookla 2023-24<br/>earlier tests] --> F
     B[OpenCelliD sites] --> F
     C[WorldPop] --> F
     D[OSM roads] --> F
-    E[Copernicus DEM] --> F
+    E[Copernicus DEM<br/>tested, not used] -.-> F
     G --> F[Features per hex]
     F --> M[LightGBM<br/>spatial CV]
     M --> S[SHAP reasons]
@@ -113,7 +142,7 @@ flowchart LR
 | 1. Grid | Turkey → H3 hexagons (res 8 = 979,081 cells for prediction, res 6 = 19,992 cells for siting; geoBoundaries outline) | `src/gapmap/grid.py` |
 | 2. Speed data | Ookla tiles → test-weighted mean speed per hex | `src/gapmap/ookla.py` |
 | 3. Labels | `underserved` (< 10 Mb/s), `served`, or `unmeasured` (too few tests) | `src/gapmap/labels.py` |
-| 4. Features | Distance to nearest site (any / 4G / 5G / per operator), sites within 5 km, population, terrain, roads | `src/gapmap/features.py` |
+| 4. Features | Distance to nearest site (any / 4G / 5G / per operator), sites within 5 km, population, roads, special land use, own sparse tests and earlier-year speed | `src/gapmap/features.py`, `src/gapmap/signals.py` |
 | 5. Model | LightGBM, validated with **spatial block cross-validation** | `src/gapmap/model.py` |
 | 6. Explain | LightGBM TreeSHAP → top-3 reasons in plain language | `src/gapmap/reasons.py` |
 | 7. Siting | Greedy maximal-coverage algorithm (≥ 63% of optimum guaranteed) | `src/gapmap/siting.py` |
@@ -152,6 +181,13 @@ python scripts/build_grid.py                           # -> data/interim/grid_r8
 # 2) speed data (reads the global file remotely, keeps Turkey only) – one run per quarter, then combine
 python scripts/download_ookla.py --type fixed --year 2025 --quarter 4   # repeat for quarters 1-3
 python scripts/combine_ookla.py --type fixed --year 2025                # -> ookla_fixed_2025_r8.parquet
+# earlier years for the own / earlier-test features (prior_*) – needed before build_features.py
+python scripts/download_ookla.py --type fixed --year 2024 --quarter 1   # repeat for quarters 2-4
+python scripts/download_ookla.py --type fixed --year 2023 --quarter 2   # repeat for 3-4 (2023 Q1 lacks tile_x)
+python scripts/combine_ookla.py --type fixed --year 2024
+python scripts/combine_ookla.py --type fixed --year 2023
+# only to re-aggregate already downloaded tiles at another resolution (no download):
+# python scripts/regrid_ookla.py --res 7 [--year 2025]
 
 # 3) cell sites (free token from opencellid.org; copy .env.example to .env)
 python scripts/download_opencellid.py
@@ -174,6 +210,8 @@ python scripts/build_features.py                       # re-run: adds the OSM (a
 python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
 # forward test: 2026 quarters (download_ookla.py --year 2026 --quarter 1..3, combine_ookla.py --year 2026)
 python scripts/validate_forward.py                     # -> validation_forward_2026*.csv (shown in the map panel)
+python scripts/validate_provinces.py                   # province check vs BTK (+ TÜİK if data/reference/tuik_province_2025.csv exists)
+python scripts/compare_signals.py                      # optional (~5 min): own / neighbour / earlier-test ablation -> signal_ablation.csv
 
 # 7) run the app
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
@@ -217,9 +255,10 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] OSM road and special land-use features (tested by spatial-CV ablation)
 - [x] Terrain features (Copernicus DEM GLO-90) tested – not adopted
 - [x] Forward validation on 2026 measurements of 2025 blind spots
+- [x] Own sparse tests and earlier years (2023–2024) as features (forward ROC-AUC 0.69 → 0.76)
 - [ ] EDA notebook with charts and maps (`notebooks/01_eda.ipynb`)
 - [ ] Compare with XGBoost / Random Forest baselines
-- [ ] Validation against BTK / TÜİK province figures
+- [x] Validation against BTK / TÜİK province figures (81 provinces, Spearman: consistent, not confirmed)
 - [x] Web app: zoom-dependent hex map (status, risk bands), expansion zones, SHAP reasons in the click panel
 - [x] Web app redesign: overview KPIs and 2026 check, rich hex panel (reasons, comparison with all hexes,
       neighbourhood, 2026 measurement), zone list, province search, shareable links (`?hex=…`, `?zone=…`)
