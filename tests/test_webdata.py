@@ -139,7 +139,9 @@ def client(monkeypatch):
     fine = webdata.build_fine(pred, feats)
     data = webdata.MapData(fine=fine, coarse={6: webdata.aggregate(fine, 6), 7: webdata.aggregate(fine, 7)})
     monkeypatch.setattr(main, "get_data", lambda: data)
-    return TestClient(main.app)
+    main._hex_tiles.cache_clear()
+    yield TestClient(main.app)
+    main._hex_tiles.cache_clear()
 
 
 def test_api_hexes(client):
@@ -153,6 +155,18 @@ def test_api_hexes(client):
     assert client.get("/api/summary").json()["people"] == 700
     assert client.get("/api/hex/8800000000fffff").status_code == 404
     assert client.get("/api/sites").status_code == 503                           # no sites in toy data
+
+
+def test_api_hex_tiles(client):
+    import math
+    n = 2 ** 12
+    x = int((32.85 + 180) / 360 * n)
+    y = int((1 - math.asinh(math.tan(math.radians(39.93))) / math.pi) / 2 * n)
+    r = client.get(f"/api/tiles/hexes/12/{x}/{y}.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert client.get(f"/api/tiles/hexes/12/{x}/{y}.png?hide=served,underserved,high,medium,low,sparse").status_code == 204
+    assert client.get("/api/tiles/hexes/12/0/0.png").status_code == 204          # no hex there
+    assert client.get("/api/tiles/hexes/3/9/0.png").status_code == 400
 
 
 def test_prior_measurement_reaches_the_panel():

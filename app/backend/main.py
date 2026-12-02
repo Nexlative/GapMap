@@ -14,6 +14,7 @@ Endpoints
   GET /api/district/{key}                 district summary + outline (key e.g. sanliurfa/siverek)
   GET /api/province/{name}                province summary + outline
   GET /api/tiles/nightlights/{z}/{x}/{y}.png   VIIRS night-light tiles (local raster)
+  GET /api/tiles/hexes/{z}/{x}/{y}.png?hide=   res-8 hex categories as raster tiles (3D terrain view)
   GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
   GET /report/zone/{rank}.pdf             same as a PDF file (needs WeasyPrint + Pango)
 """
@@ -186,6 +187,25 @@ def night_light_tile(z: int, x: int, y: int):
     if png is None:
         return Response(status_code=204)
     return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@lru_cache(maxsize=1)
+def _hex_tiles():
+    from gapmap.hextiles import HexTiles
+    fine = get_data().fine
+    return HexTiles(fine["h3"].to_numpy(), fine["category"].to_numpy())
+
+
+@app.get("/api/tiles/hexes/{z}/{x}/{y}.png")
+def hex_tile(z: int, x: int, y: int, hide: str = Query("", max_length=80)):
+    """Res-8 hex categories as 512 px raster tiles for the 3D terrain view (204 = no hex in the tile)."""
+    if not (0 <= z <= 16 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(400, "tile out of range")
+    hidden = frozenset(c for c in hide.split(",") if c in webdata.CATEGORIES)
+    png = _hex_tiles().png(z, x, y, hidden)
+    if png is None:
+        return Response(status_code=204)
+    return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/api/sites")

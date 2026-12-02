@@ -325,6 +325,7 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
       neighbourhood, 2026 measurement), zone list, province search, shareable links (`?hex=…`, `?zone=…`)
 - [x] "What is around" a hexagon and a zone: nearest named place, schools / hospitals / health centres /
       pharmacies mapped in OpenStreetMap, peaks, rivers, lakes, road bridges, terrain (Copernicus DEM)
+- [x] 3D terrain view: hexes, zones and the selection draped over the terrain (`?view=3d`)
 - [x] Map layers: OpenCelliD mobile cells, OSM schools / health / pharmacies, terrain relief (hillshade),
       Street View / Mapillary / satellite links in the hex panel; `?layers=cells,services,relief` in the URL
 - [x] Offline search (provinces, districts, villages, schools / hospitals by name, `lat, lon`, H3 ids),
