@@ -204,6 +204,10 @@
 
 <script>
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8000";
+// satellite background source (Esri World Imagery with a key, else EOX Sentinel-2), asked for at once
+let imagery;                 // undefined while loading, null if the API did not answer
+const imageryReady = fetch(`${API}/api/imagery`).then(r => r.ok ? r.json() : null).catch(() => null)
+  .then(src => { imagery = src; return src; });
 
 // ---------- colours & labels ----------------------------------------------------------------
 const CAT = {   // map category: measured status, or gap band of an unmeasured hex
@@ -404,7 +408,7 @@ function layersHtml() {
   const svcHint = L.services && z < SERVICE_ZOOM ? "zoom in to see" : L.services ? n("services", "in view") : "";
   const telHint = L.telecom && z < TELECOM_ZOOM ? "zoom in to see" : L.telecom ? n("telecom", "in Türkiye") : "";
   const lte = state.summary?.lte;
-  const bgNote = { satellite: "Sentinel-2 cloudless mosaic 2025 (EOX, modified Copernicus Sentinel data; CC BY-NC-SA 4.0), 10 m pixels: villages and fields, not single houses (the hex panel's Satellite link opens a sharper view). Lower the hex opacity to see it.",
+  const bgNote = { satellite: imagery ? esc(imagery.note) : imagery === null ? "Satellite imagery is not available (the API did not answer)." : "",
     night: `VIIRS night lights ${state.summary?.night_year ?? ""} (Earth Observation Group, Payne Institute, Colorado School of Mines; annual average, masked), drawn only for Türkiye's surroundings. Lower the hex opacity to see them. Brighter = more light at night; a dark village is not necessarily offline.`,
     map: "" }[state.background];
   return `<div class="bg-row" role="radiogroup" aria-label="Background">${Object.entries(BACKGROUNDS).map(([k, t]) =>
@@ -787,7 +791,8 @@ qEl.addEventListener("focus", () => { if (qEl.value.trim().length >= 2 && hits.l
 const map = new maplibregl.Map({
   container: "map",
   style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-  center: [35.2, 39.0], zoom: 5.3, minZoom: 4, maxZoom: 14, hash: true,   // URL #zoom/lat/lon = shareable view
+  // maxZoom 18: Esri imagery shows single houses and trees there (zoom 19 has no tiles in villages)
+  center: [35.2, 39.0], zoom: 5.3, minZoom: 4, maxZoom: 18, hash: true,   // URL #zoom/lat/lon = shareable view
   attributionControl: { customAttribution: "Speedtest® by Ookla® open data · WorldPop · OpenCelliD · © CARTO" },
 });
 const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getTooltip: tooltip });
@@ -814,16 +819,21 @@ map.on("style.load", () => {
   map.addLayer({ id: "relief", type: "hillshade", source: "dem", layout: { visibility: "none" },
     paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": "#6f6f6b", "hillshade-highlight-color": "#ffffff" } }, below);
   // Backgrounds: rasters over the basemap's land and water fills, below roads, hexes and labels.
-  // Satellite = EOxCloudless Sentinel-2 mosaic 2025 (10 m, CC BY-NC-SA 4.0, no key; WMTS
-  // GoogleMapsCompatible = z/y/x). Esri World Imagery was dropped (Dec 2026): its keyless legacy
-  // endpoint has unclear terms and the current service needs an ArcGIS account and API key.
+  // Satellite = Esri World Imagery with an ArcGIS Location Platform key (ESRI_API_KEY in .env),
+  // else the keyless EOxCloudless Sentinel-2 mosaic 2025 (10 m) – /api/imagery decides
+  // (src/gapmap/imagery.py). The browser fetches the tiles directly: Esri's terms allow no proxy.
   // Night lights = VIIRS tiles rendered by the API from the local raster (src/gapmap/tiles.py),
   // only inside Türkiye's bounding box.
   const bgBelow = map.getLayer("aeroway-runway") ? "aeroway-runway" : state.labelLayerId;
-  map.addSource("satellite", { type: "raster", tileSize: 256, maxzoom: 14,
-    tiles: ["https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg"],
-    attribution: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025), CC BY-NC-SA 4.0' });
-  map.addLayer({ id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } }, bgBelow);
+  imageryReady.then(src => {
+    if (!src || map.getSource("satellite")) return;
+    map.addSource("satellite", { type: "raster", tileSize: src.tileSize, maxzoom: src.maxzoom, tiles: src.tiles,
+      attribution: src.attribution });
+    map.addLayer({ id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } },
+      map.getLayer(bgBelow) ? bgBelow : undefined);
+    setBackground();
+    refreshLayers();
+  });
   map.addSource("night", { type: "raster", tileSize: 256, maxzoom: 9, bounds: [25.49, 35.70, 45.0, 42.21],
     tiles: [`${API}/api/tiles/nightlights/{z}/{x}/{y}.png`],
     attribution: "Night lights: VIIRS VNL, Earth Observation Group, Payne Institute for Public Policy" });

@@ -8,6 +8,7 @@ Endpoints
   GET /api/hexes?res=6|7|8&bbox=...       map layer; res 8 (and 7) need bbox=min_lon,min_lat,max_lon,max_lat
   GET /api/hex/{h3}                       click panel: status, speeds, risk, reasons, zone
   GET /api/summary                        country totals, provinces, zone list
+  GET /api/imagery                        satellite background source (Esri with ESRI_API_KEY, else EOX)
   GET /api/sites                          expansion zones as GeoJSON outlines
   GET /api/points?layer=cells|services|telecom|lte   map points (optional bbox)
   GET /api/search?q=...                   places, districts, provinces, coordinates, H3 ids (offline)
@@ -118,6 +119,14 @@ def summary():
     viirs = find_viirs(cfg["paths"]["interim"])
     return {**webdata.summary(get_data()), "night_year": int(viirs.stem.split("_")[-1]) if viirs else None,
             "pdf_available": _pdf_available()}
+
+
+@app.get("/api/imagery")
+def imagery_source():
+    """Satellite background: Esri World Imagery with ESRI_API_KEY in .env, else EOX Sentinel-2 (no key).
+    The browser loads the tiles itself – Esri's terms allow no proxy or server-side cache."""
+    from gapmap.imagery import satellite
+    return satellite()
 
 
 @app.get("/api/hex/{h3_id}")
