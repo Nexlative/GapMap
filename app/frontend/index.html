@@ -142,6 +142,8 @@
     .bg-row { display: flex; gap: 6px; margin: 2px 0 8px; }
     .bg-row label { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 5px 0; font-size: 13px; cursor: pointer; }
     .bg-row input { display: none; }
+    .elev-key { display: block; height: 8px; border-radius: 2px; border: 1px solid var(--line); margin-top: 2px; }
+    .elev-lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-2); margin: 1px 0 4px; }
     .bg-row label.on { border-color: var(--ink); font-weight: 600; background: var(--plane); }
     .opacity-row { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 6px; }
     .opacity-row input { flex: 1; }
@@ -205,6 +207,40 @@
 <script>
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8000";
 // satellite background source (Esri World Imagery with a key, else EOX Sentinel-2), asked for at once
+// Physical-map background (user request, Dec 2026): elevation colours (hypsometric tint) computed
+// in the browser from the same open terrarium DEM tiles as the relief, through a custom MapLibre
+// protocol (MapLibre 4 has no color-relief layer; it came in v5.6, and upgrading would also touch
+// deck.gl's interleaving). Muted atlas ramp, so the hex outlines stay the strongest colours.
+const ELEV_MAX = 4000;
+const ELEV_STOPS = [[-500, "#a9c79c"], [0, "#a9c79c"], [150, "#b9d1a1"], [400, "#cddaa8"], [700, "#e1e1b1"],
+  [1000, "#e8d7a3"], [1500, "#ddc08e"], [2000, "#cca581"], [2500, "#b89379"], [3000, "#a9968e"],
+  [3500, "#cdc8c3"], [4000, "#f3f1ee"]];
+const ELEV_LUT = (() => {          // RGB per metre from -500 to ELEV_MAX
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));      // (rgb() is defined later)
+  const lut = new Uint8Array((ELEV_MAX + 501) * 3), stops = ELEV_STOPS.map(([e, c]) => [e, hex(c)]);
+  for (let e = -500, k = 0; e <= ELEV_MAX; e++) {
+    while (k < stops.length - 2 && e > stops[k + 1][0]) k++;
+    const [e0, c0] = stops[k], [e1, c1] = stops[k + 1], t = Math.min(1, Math.max(0, (e - e0) / (e1 - e0)));
+    for (let j = 0; j < 3; j++) lut[(e + 500) * 3 + j] = Math.round(c0[j] + t * (c1[j] - c0[j]));
+  }
+  return lut;
+})();
+const DEM_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
+maplibregl.addProtocol("physical", async (params, abort) => {
+  const r = await fetch(params.url.replace("physical://", DEM_TILES), { signal: abort.signal });
+  if (!r.ok) throw new Error(`DEM tile ${r.status}`);
+  const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const cv = new OffscreenCanvas(bmp.width, bmp.height), g = cv.getContext("2d", { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0);
+  const img = g.getImageData(0, 0, bmp.width, bmp.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const e = Math.round(d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768);     // terrarium encoding
+    const o = (Math.min(ELEV_MAX, Math.max(-500, e)) + 500) * 3;
+    d[i] = ELEV_LUT[o]; d[i + 1] = ELEV_LUT[o + 1]; d[i + 2] = ELEV_LUT[o + 2]; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return { data: await (await cv.convertToBlob({ type: "image/png" })).arrayBuffer() };
+});
 let imagery;                 // undefined while loading, null if the API did not answer
 const imageryReady = fetch(`${API}/api/imagery`).then(r => r.ok ? r.json() : null).catch(() => null)
   .then(src => { imagery = src; return src; });
@@ -286,7 +322,7 @@ try {
   const s = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
   if (s) {
     for (const k in s.layers || {}) if (k in state.layers) state.layers[k] = !!s.layers[k];
-    if (["map", "satellite", "night"].includes(s.background)) state.background = s.background;
+    if (["map", "physical", "satellite", "night"].includes(s.background)) state.background = s.background;
     if (s.hexOpacity >= 0.1 && s.hexOpacity <= 1) state.hexOpacity = s.hexOpacity;
     state.hidden = new Set(s.hidden || []); state.svcHidden = new Set(s.svcHidden || []); state.opHidden = new Set(s.opHidden || []);
   }
@@ -304,7 +340,7 @@ for (const k of (QS.get("layers") || "").split(",").filter(Boolean)) {
   const off = k.startsWith("-"), key = k.replace(/^-/, "");
   if (key in state.layers) state.layers[key] = !off;
 }
-if (["map", "satellite", "night"].includes(QS.get("bg"))) state.background = QS.get("bg");
+if (["map", "physical", "satellite", "night"].includes(QS.get("bg"))) state.background = QS.get("bg");
 state.view3d = QS.get("view") === "3d";     // ?view=3d opens the 3D terrain view (not kept between visits)
 const statusEl = document.getElementById("status");
 const showStatus = msg => { statusEl.textContent = msg || ""; statusEl.hidden = !msg; };
@@ -399,7 +435,7 @@ const SERVICE_ZOOM = 10;     // services are fetched for the view only from this
 const TELECOM_ZOOM = 8;      // masts / exchanges (8 k points, loaded once) are drawn from this zoom
 const TEL = { comm_mast: { letter: "M", label: "Communication mast" }, telecom: { letter: "E", label: "Telephone exchange" } };
 const OPERATORS = ["Turkcell", "Vodafone", "Türk Telekom"];
-const BACKGROUNDS = { map: "Map", satellite: "Satellite", night: "Night lights" };
+const BACKGROUNDS = { map: "Map", physical: "Physical", satellite: "Satellite", night: "Night lights" };
 function layersHtml() {
   const L = state.layers, row = (key, marker, label, hint = "") =>
     `<label class="layer-row"><input type="checkbox" data-layer="${key}" ${L[key] ? "checked" : ""}/>${marker}<span>${label}</span>${hint ? `<span class="muted">${hint}</span>` : ""}</label>`;
@@ -410,6 +446,9 @@ function layersHtml() {
   const lte = state.summary?.lte;
   const bgNote = { satellite: imagery ? esc(imagery.note) : imagery === null ? "Satellite imagery is not available (the API did not answer)." : "",
     night: `VIIRS night lights ${state.summary?.night_year ?? ""} (Earth Observation Group, Payne Institute, Colorado School of Mines; annual average, masked), drawn only for Türkiye's surroundings. Lower the hex opacity to see them. Brighter = more light at night; a dark village is not necessarily offline.`,
+    physical: `<span class="elev-key" style="background:linear-gradient(90deg, ${ELEV_STOPS.filter(s => s[0] >= 0).map(s => `${s[1]} ${(100 * s[0] / ELEV_MAX).toFixed(1)}%`).join(", ")})"></span>`
+      + `<span class="elev-lbl"><span>0 m</span><span>1,000</span><span>2,000</span><span>3,000</span><span>4,000+</span></span>`
+      + `Elevation colours and relief shading from the open Terrain Tiles (SRTM, about 30–90 m; Mapzen / AWS). Hexes are drawn as coloured outlines on this background.`,
     map: "" }[state.background];
   return `<div class="bg-row" role="radiogroup" aria-label="Background">${Object.entries(BACKGROUNDS).map(([k, t]) =>
       `<label class="${state.background === k ? "on" : ""}"><input type="radio" name="bg" value="${k}" ${state.background === k ? "checked" : ""}/>${t}</label>`).join("")}</div>`
@@ -424,8 +463,8 @@ function layersHtml() {
     + row("telecom", `<span class="mk-svc">M</span>`, "Masts and telephone exchanges (OSM)", telHint)
     + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies (OSM)", svcHint)
     + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
-    + (state.view3d
-      ? `<label class="layer-row"><input type="checkbox" checked disabled/><span class="mk-relief"></span><span>Terrain relief (hillshade)</span><span class="muted">always on in 3D</span></label>`
+    + (reliefForced()
+      ? `<label class="layer-row"><input type="checkbox" checked disabled/><span class="mk-relief"></span><span>Terrain relief (hillshade)</span><span class="muted">always on ${state.view3d ? "in 3D" : "with Physical"}</span></label>`
       : row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)"))
     + `<p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
     + (lte ? ` 4G sites group the cells of one base station (eNodeB) from Mozilla Location Service (2014–24) and OpenCelliD; the circle shows how far its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
@@ -829,6 +868,13 @@ map.on("style.load", () => {
   // Night lights = VIIRS tiles rendered by the API from the local raster (src/gapmap/tiles.py),
   // only inside Türkiye's bounding box.
   const bgBelow = map.getLayer("aeroway-runway") ? "aeroway-runway" : state.labelLayerId;
+  // physical map: elevation colours under the relief shading and the basemap's water (sea and
+  // lakes keep their outlines; their colour turns atlas blue in setBackground)
+  map.addSource("physical", { type: "raster", tileSize: 256, maxzoom: 12, tiles: ["physical://{z}/{x}/{y}.png"],
+    attribution: "Terrain: Mapzen Terrain Tiles · SRTM, GMTED2010 courtesy of the U.S. Geological Survey" });
+  map.addLayer({ id: "physical", type: "raster", source: "physical", layout: { visibility: "none" } },
+    map.getLayer("relief") ? "relief" : bgBelow);
+  state.waterColor = map.getLayer("water") ? map.getPaintProperty("water", "fill-color") : null;
   imageryReady.then(src => {
     if (!src || map.getSource("satellite")) return;
     map.addSource("satellite", { type: "raster", tileSize: src.tileSize, maxzoom: src.maxzoom, tiles: src.tiles,
@@ -938,19 +984,24 @@ map.on("click", e => {
 });
 // relief: the switch in 2D, always in 3D (stronger there); the shadow layer over the hexes only in
 // 3D on the map background (satellite imagery has its own shadows, night lights are dark already)
+// The physical background always has its relief too (elevation colours alone look flat).
+const reliefForced = () => state.view3d || state.background === "physical";
 function setRelief() {
   if (!map.getLayer("relief")) return;
   const on3d = state.view3d;
-  map.setLayoutProperty("relief", "visibility", state.layers.relief || on3d ? "visible" : "none");
-  map.setPaintProperty("relief", "hillshade-exaggeration", on3d ? 0.5 : 0.35);
+  map.setLayoutProperty("relief", "visibility", state.layers.relief || reliefForced() ? "visible" : "none");
+  map.setPaintProperty("relief", "hillshade-exaggeration", reliefForced() ? 0.5 : 0.35);
   if (map.getLayer("shade3d"))
     map.setLayoutProperty("shade3d", "visibility", on3d && state.background === "map" ? "visible" : "none");
 }
-// On satellite / night lights the basemap's white roads would dominate (and on the dark night
-// raster they look like lit streets), so roads, bridges and buildings are hidden there.
+// On physical / satellite / night lights the basemap's white roads would dominate (and on the dark
+// night raster they look like lit streets), so roads, bridges and buildings are hidden there.
 const ROAD_LAYER = /^(tunnel|road|bridge|building|aeroway)/;
+const ATLAS_WATER = "#a9c8e0";
 function setBackground() {
-  for (const id of ["satellite", "night"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", state.background === id ? "visible" : "none");
+  for (const id of ["physical", "satellite", "night"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", state.background === id ? "visible" : "none");
+  if (map.getLayer("water") && state.waterColor)
+    map.setPaintProperty("water", "fill-color", state.background === "physical" ? ATLAS_WATER : state.waterColor);
   for (const l of map.getStyle()?.layers || []) {
     if (l.type !== "symbol" && ROAD_LAYER.test(l.id)) map.setLayoutProperty(l.id, "visibility", state.background === "map" ? "visible" : "none");
   }
@@ -969,14 +1020,14 @@ const fineLine = d => d.category === "sparse" ? SPARSE_LINE : [255, 255, 255, 20
 // On the satellite background the hexes are drawn as coloured outlines over a faint tint, so the
 // imagery stays visible (user request, Dec 2026). The tint keeps them clickable (fully transparent
 // fills are not picked) and still shows the category when hexes are only a few pixels wide.
-const outlineMode = () => state.background === "satellite";
+const outlineMode = () => state.background === "satellite" || state.background === "physical";
 const OUTLINE_FILL_ALPHA = 28;
 const OUTLINE_ORDER = ["sparse", "served", "low", "medium", "high", "underserved"];   // later = on top
 const fineColorOutline = d => d.category === "sparse" ? [250, 250, 248, 12]
   : [...rgb((CAT[d.category] || CAT.low).hex), OUTLINE_FILL_ALPHA];
 const fineLineOutline = d => [...rgb((CAT[d.category] || CAT.low).hex), 255];
 const coarseColorOutline = d => [...coarseRgb(d), Math.round(coarseAlpha(d.people) / 4)];
-const coarseLineOutline = d => [...coarseRgb(d), coarseAlpha(d.people)];
+const coarseLineOutline = d => [...coarseRgb(d), Math.min(255, coarseAlpha(d.people) + 60)];   // readable on tints
 // outline width grows with the zoom: hairlines on the country view, 3 px when hexes fill the screen
 const outlineWidth = () => Math.max(1, Math.min(3, (map.getZoom() - 8) / 2 + 1));
 
