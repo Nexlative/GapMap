@@ -516,7 +516,7 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     a hex, else its centre; zones and areas: the centre of their most populous hex
     (`stats_report.look_point`, named after its OSM place ≤ 3 km; `look` in `/api/sites` features and
     in `/api/province|district`). It opens Google Maps' `map_action=pano` (nearest panorama, no
-    documented radius) – `feature/streetview-nearest` replaces that. Stats PDFs
+    documented radius) – replaced by the Street View viewer below. Stats PDFs
     (`src/gapmap/stats_report.py`, templates `hex_report.html` / `area_report.html`, shared CSS
     `report_base.css`, also used by the zone report): `/report/hex/{h3}[.pdf]`,
     `/report/province/{name}[.pdf]`, `/report/district/{key}[.pdf]` (.pdf routes are declared first;
@@ -527,6 +527,21 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     by gap-weighted share (web coarse colours, no white edges – they washed out the pale bins) with
     zone outlines + ranks (halo and digits as two SVG texts: WeasyPrint ignores paint-order).
     Zone shares inside an area use `h3int.isin` (Series.isin on Arrow strings: 5.9 s for Konya).
+  - **Street View viewer (user, 3 Dec 2026, branch `feature/streetview-nearest`):** two Google keys in
+    `.env` (never in Git): `GOOGLE_STREETVIEW_KEY` (server only, API restriction Street View Static
+    API) for the metadata lookup – free, no quota – and `GOOGLE_MAPS_EMBED_KEY` (sent to the browser,
+    API restriction Maps Embed API, referrers 127.0.0.1:8000 / localhost:8000; free, no limits).
+    Tested 3 Dec 2026: the embed key is refused for metadata; Embed answers 200 with our Referer and
+    403 for another site or none (Google enforces it, unlike Esri). `src/gapmap/streetview.py` +
+    `/api/streetview?lat=&lon=`: radius 50 → 500 → 2,000 → 10,000 m, **source=google** (user photo
+    spheres ignore the radius: a Lake Van point got one 45 km away at radius 2 km), results beyond
+    radius + 100 m rejected, in-process cache only (Google: pano ids can change, do not persist).
+    40 random high-gap hexes: all found, median 0.53 km, 90% ≤ 1.5 km, max 4.0 km. The inspector's
+    Street View button opens a modal (`#sv`) with the Maps Embed iframe (`referrerpolicy=
+    strict-origin-when-cross-origin`, Google's recommendation) facing the clicked point when the
+    panorama is > 25 m away, plus distance, photo month and copyright; "Open in Google Maps" link;
+    "no panorama within 10 km" message. Escape closes the viewer first. Without both keys
+    (`/api/summary` → `streetview_viewer`) the button opens the Google Maps link as before.
   - **Load speed (user, 3 Dec 2026: "site çok yavaş mı", branch `feature/app-load-speed`):** the data
     used to load on the FIRST request (`get_data` lru_cache) and took ~24 s, so the first page after
     a server start waited that long. Cause: pandas 3 stores h3 ids as Arrow strings; per-row Python

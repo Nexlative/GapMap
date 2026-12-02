@@ -229,6 +229,23 @@
     body.insp-open.collapsed #quickbar, body.insp-open.collapsed #status { left: calc((100% - var(--insp) - var(--gap)) / 2); }
     @media (max-width: 1420px) { body.insp-open #quickbar .res, body.insp-open #quickbar .res + .sep { display: none; } }
     .deck-tooltip { font: 12.5px/1.4 system-ui, sans-serif !important; }
+    /* Street View viewer: the nearest panorama (server lookup) in a Maps Embed iframe */
+    #sv { position: fixed; inset: 0; z-index: 30; background: rgba(20, 20, 20, .55); display: flex; align-items: center; justify-content: center; }
+    #sv[hidden] { display: none; }
+    #sv .card { width: min(1180px, 94vw); height: min(760px, 88vh); background: var(--surface); border-radius: 14px; overflow: hidden;
+                display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+    #sv header { background: var(--ink); color: #fff; padding: 10px 14px; display: flex; gap: 12px; align-items: center; }
+    #sv header .t { flex: 1; min-width: 0; }
+    #sv header .t b { font-size: 15px; } #sv header .t div { font-size: 12px; color: #c9c9c5; margin-top: 2px; }
+    #sv header a, #sv header button { color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.25);
+                                      border-radius: 8px; padding: 5px 10px; font: 13px system-ui, sans-serif; text-decoration: none; cursor: pointer; white-space: nowrap; }
+    #sv header a:hover, #sv header button:hover { background: rgba(255,255,255,.2); }
+    #sv .view { flex: 1; position: relative; background: #2b2b2b; }
+    #sv iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    #sv .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #e6e6e3;
+               padding: 24px; text-align: center; font-size: 14px; line-height: 1.5; }
+    #sv .msg a { color: #9cc7ff; }
+    @media (max-width: 720px) { #sv .card { width: 100vw; height: 100%; border-radius: 0; } }
 
     @media (max-width: 720px) {
       :root { --side: 100%; --gap: 0px; }
@@ -280,6 +297,14 @@
   <footer id="insp-foot"></footer>
 </aside>
 <div id="status" hidden></div>
+<div id="sv" hidden role="dialog" aria-modal="true" aria-label="Street View">
+  <div class="card">
+    <header><div class="t"><b id="sv-title">Street View</b><div id="sv-meta"></div></div>
+      <a id="sv-maps" href="#" target="_blank" rel="noopener" hidden>Open in Google Maps</a>
+      <button id="sv-close" title="Close (Esc)" aria-label="Close">×</button></header>
+    <div class="view" id="sv-view"></div>
+  </div>
+</div>
 
 <script>
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:8000";
@@ -381,8 +406,44 @@ function lookPoint(d) {
   const at = state.lookAt?.h3 === d.h3 ? state.lookAt : null;
   return at ? { lat: at.lat, lon: at.lon, how: at.how } : { lat: d.lat, lon: d.lon, how: null };
 }
-function openStreetView(p) {
-  window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`, "_blank", "noopener");
+// With both Google keys (feature/streetview-nearest): /api/streetview finds Google's nearest
+// panorama (radius 50 m, then up to 10 km) and the app shows it in its own viewer, facing the point,
+// with its distance and date. Without the keys: the Google Maps link as before.
+const mapsPano = p => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+const svEl = document.getElementById("sv");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const svDate = d => { const [y, m] = (d || "").split("-"); return !y ? "date unknown" : m ? `${MONTHS[+m - 1]} ${y}` : y; };
+const svDist = m => m < 1000 ? `${m} m` : `${+(m / 1000).toFixed(1)} km`;
+function closeStreetView() { svEl.hidden = true; document.getElementById("sv-view").innerHTML = ""; }
+document.getElementById("sv-close").onclick = closeStreetView;
+svEl.onclick = e => { if (e.target === svEl) closeStreetView(); };
+async function openStreetView(p) {
+  if (!state.summary?.streetview_viewer) { window.open(mapsPano(p), "_blank", "noopener"); return; }
+  const where = p.how ? `the point you ${p.how}` : p.name ? `${p.name} (the most populous hexagon)` : "the hexagon centre";
+  const view = document.getElementById("sv-view"), meta = document.getElementById("sv-meta"), link = document.getElementById("sv-maps");
+  const msg = h => { view.innerHTML = `<div class="msg"><div>${h}</div></div>`; };
+  document.getElementById("sv-title").textContent = "Street View";
+  meta.textContent = `Looking for the panorama nearest to ${where} …`;
+  link.href = mapsPano(p); link.hidden = true; msg("Looking for the nearest panorama …");
+  svEl.hidden = false;
+  const token = svEl.dataset.token = String(Math.random());
+  let r = null;
+  try { r = await (await fetch(`${API}/api/streetview?lat=${p.lat}&lon=${p.lon}`)).json(); } catch (e) { r = { status: "error" }; }
+  if (svEl.hidden || svEl.dataset.token !== token) return;          // closed or replaced meanwhile
+  link.href = r.maps || mapsPano(p); link.hidden = false;
+  if (r.status === "ok" && r.embed) {
+    document.getElementById("sv-title").textContent = r.distance_m <= 50 ? "Street View" : `Street View · ${svDist(r.distance_m)} away`;
+    meta.textContent = (r.distance_m <= 50 ? `Panorama at ${where}` : `Nearest panorama, ${svDist(r.distance_m)} from ${where}${r.heading != null ? ", facing it" : ""}`)
+      + ` · photographed ${svDate(r.date)} · ${r.copyright || "© Google"}`;
+    view.innerHTML = `<iframe src="${esc(r.embed)}" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="Google Street View"></iframe>`;
+  } else if (r.status === "none") {
+    meta.textContent = `No panorama within ${svDist(r.radius_m)} of ${where}`;
+    msg(`Google has no Street View panorama within ${svDist(r.radius_m)} of this point.<br>Google Maps can still show it on the satellite map.`);
+    link.href = `https://www.google.com/maps/@${p.lat.toFixed(6)},${p.lon.toFixed(6)},1500m/data=!3m1!1e3`;
+  } else {
+    meta.textContent = "The panorama search did not answer";
+    msg(`The Street View search failed${r.message ? ` (${esc(r.message)})` : ""}. Open the point in Google Maps instead.`);
+  }
 }
 const swStyle = k => CAT[k].outline ? `background:#fff;box-shadow:inset 0 0 0 1.5px ${CAT[k].hex}` : `background:${CAT[k].hex}`;
 const catSwatch = k => `<span class="sw" style="${swStyle(k)}"></span>`;
@@ -1568,6 +1629,7 @@ let timer = null;
 map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(() => { loadHexes(); if (state.layers.services) loadPoints(); }, 200); });
 map.on("zoomend", () => { redraw(); if (state.layers.telecom || state.layers.services) refreshLayers(); });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !svEl.hidden) { closeStreetView(); return; }     // the viewer first, the selection stays
   if (e.key === "Escape" && document.activeElement !== qEl) clearSelection();
 });
 // start right away: waiting for the map "load" event would also wait for every basemap tile
