@@ -107,6 +107,11 @@ model:
     # Terrain (build_terrain.py: elev_mean_m, slope_mean_deg, elev_std_m) is built but NOT used:
     # slope + ruggedness gave a small spatial-CV gain (ROC +0.005) but the forward test on 2026
     # measurements leaned the other way (ROC −0.008, 95% CI [−0.018, +0.004]). Re-test with 2026 Q4.
+    # Data layers (src/gapmap/layer_features.py: Overture buildings, GHSL, Meta RWI, VIIRS, MLS+OpenCelliD
+    # LTE sites, OSM power / rail / motorway / telecom / public, mobile upload / latency) are NOT used
+    # (Dec 2026): spatial CV and the 2024 -> 2025 backtest improved (buildings+GHSL+VIIRS R² +0.016
+    # [0.007, 0.025]) but the 2026 forward test did not confirm it (R² +0.005 [−0.002, 0.013], ROC −0.006
+    # [−0.012, 0.001]); GHSL, power/rail/motorway and public institutions were worse on the forward set.
   n_splits: 5
   random_state: 42
   lgbm_params:

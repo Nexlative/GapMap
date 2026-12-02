@@ -20,6 +20,7 @@ from sklearn.metrics import r2_score, roc_auc_score
 from gapmap.backtest import calibration_from, fit_lgbm_params, make_split, metrics, paired_bootstrap, predict
 from gapmap.config import load_config, resolution_args
 from gapmap.forward import apply_calibration
+from gapmap import layer_features as lf
 from gapmap.signals import NeighbourIndex, neighbour_means
 
 def nb_fingerprint(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
@@ -65,6 +66,17 @@ def mobile(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFra
     return t
 
 
+def static_layers(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
+    """Overture buildings, GHSL, RWI, VIIRS, MLS+OpenCelliD LTE sites, OSM infrastructure
+    (src/gapmap/layer_features.py; one snapshot for every year)."""
+    return lf.add_static_layers(t, inter, res)
+
+
+def mobile_fp(t: pd.DataFrame, inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
+    """Own and 2-ring mobile upload / latency of `year`."""
+    return lf.mobile_fingerprint(t, inter, res, year)
+
+
 MOB_OWN = ["mob_log_kbps", "mob_log_tests"]
 MOB_NB = ["nb2_mob_log_kbps", "nb2_mob_log_tests", "nb5_mob_log_kbps", "nb5_mob_log_tests"]
 SERVICES = ["dist_school_km", "dist_clinic_km", "dist_hospital_km", "dist_pharmacy_km"]
@@ -74,6 +86,33 @@ OWN_FP = ["own_log_upload", "own_latency_ms"]
 NB_FP = ["nb2_log_upload", "nb2_log_latency"]
 # name -> {"add": [...], "drop": [...], "builders": [...], "params": {...}}; builders add the
 # per-year columns the candidate needs (f(table, inter, res, year, cfg) -> table).
+BLD = ["bld_log_n", "bld_log_n_k1", "bld_m2_share", "bld_mean_m2"]
+GHSL = ["ghsl_height_m", "ghsl_log_volume"]
+VIIRS = ["viirs_log", "viirs_log_max", "viirs_log_k1"]
+REG = ["reg_dist_lte_km", "reg_lte_sites_5km", "reg_dist_lte_recent_km"]
+REG_OPS = ["reg_dist_turkcell_km", "reg_dist_vodafone_km", "reg_dist_turk_telekom_km"]
+OCID = ["dist_any_km", "dist_lte_km", "dist_turkcell_km", "dist_vodafone_km", "dist_turk_telekom_km", "sites_5km"]
+LINES = ["dist_power_line_km", "dist_railway_km", "dist_motorway_km"]
+TELECOM = ["dist_telecom_site_km", "n_comm_mast_k1", "dist_substation_km"]
+PUBLIC = ["dist_public_km", "dist_townhall_km", "n_public"]
+MOB_FP = ["mob_log_upload", "mob_log_latency", "nb2_mob_log_upload", "nb2_mob_log_latency"]
+# Data-layer candidates (Burak-repo integration, Dec 2026)
+LAYER_CANDIDATES: dict[str, dict] = {
+    "layer: overture buildings": {"add": BLD, "builders": [static_layers]},
+    "layer: buildings per person": {"add": ["bld_per_person", "bld_mean_m2"], "builders": [static_layers]},
+    "layer: ghsl height+volume": {"add": GHSL, "builders": [static_layers]},
+    "layer: meta rwi": {"add": ["rwi"], "builders": [static_layers]},
+    "layer: viirs night lights": {"add": VIIRS, "builders": [static_layers]},
+    "layer: buildings+ghsl+viirs": {"add": BLD + GHSL + VIIRS, "builders": [static_layers]},
+    "layer: cell registry (add)": {"add": REG + REG_OPS, "builders": [static_layers]},
+    "layer: cell registry (replace opencellid)": {"add": REG + REG_OPS, "drop": OCID, "builders": [static_layers]},
+    "layer: power / rail / motorway": {"add": LINES, "builders": [static_layers]},
+    "layer: telecom sites + masts": {"add": TELECOM, "builders": [static_layers]},
+    "layer: public institutions": {"add": PUBLIC, "builders": [static_layers]},
+    "layer: mobile upload+latency": {"add": MOB_FP, "builders": [mobile_fp]},
+    "layer: all new layers": {"add": BLD + GHSL + ["rwi"] + VIIRS + REG + REG_OPS + LINES + TELECOM + PUBLIC + MOB_FP,
+                              "builders": [static_layers, mobile_fp]},
+}
 CANDIDATES: dict[str, dict] = {
     # technology fingerprint of the hex's own sparse tests / its measured neighbours
     "own upload+latency": {"add": OWN_FP},
@@ -103,6 +142,7 @@ CANDIDATES: dict[str, dict] = {
     "nb momentum (speed)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps"], "builders": [nb_momentum]},
     "nb momentum (speed+tests)": {"add": ["nb2_delta_log_kbps", "nb5_delta_log_kbps", "nb2_delta_log_tests",
                                           "nb5_delta_log_tests"], "builders": [nb_momentum]},
+    **LAYER_CANDIDATES,
 }
 
 

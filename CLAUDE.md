@@ -491,6 +491,25 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   0.02 (n.s.; many districts have 0). By tier 1 → 6 (population-weighted): measured share 96.5 →
   27.7%, slow among measured 0.0 → 4.9%, gap-weighted share 0.3 → 15.0%, high band 0.0 → 4.8%,
   tests per 100 people 9.4 → 0.7 – monotone in every step.
+- **Feature test round 2 (Dec 2026, branch `feature/feature-test-2`): no data layer adopted.**
+  `src/gapmap/layer_features.py` builds the candidates from the interim layer files (same code for
+  `backtest_features.py` → `LAYER_CANDIDATES` and `compare_features.py`, which now also reports a
+  paired BLOCK bootstrap CI over res-4 blocks and has `--only`). Results (diff vs current, 95% CI):
+  | candidate | spatial CV R² | backtest R² / ROC | forward 2026 R² (cal) / ROC |
+  |---|---|---|---|
+  | buildings+GHSL+VIIRS | +0.010 [0.007, 0.013] | +0.016 [0.007, 0.025] / +0.002 | +0.005 [−0.002, 0.013] / −0.006 [−0.012, 0.001] |
+  | all new layers (58 feats) | +0.011 [0.008, 0.015] | +0.017 [0.008, 0.027] / +0.003 | +0.004 [−0.004, 0.012] / −0.006 [−0.014, 0.003] |
+  | Overture buildings | +0.006 [0.004, 0.009] | +0.007 [−0.000, 0.014] / +0.007 [0.001, 0.014] | +0.002 / −0.007 [−0.014, 0.000] |
+  | VIIRS | +0.004 [0.001, 0.007] | +0.008 [0.000, 0.016] / +0.001 | +0.002 / −0.005 [−0.011, 0.000] |
+  | GHSL height+volume | +0.001 (n.s.) | −0.000 / −0.002 | **−0.007 [−0.012, −0.001]** / −0.003 |
+  | power / rail / motorway | +0.000 | +0.004 / +0.002 | −0.005 / **−0.008 [−0.015, −0.002]** |
+  | public institutions | +0.001 | −0.000 / +0.003 | −0.003 / **−0.007 [−0.012, −0.001]** |
+  | Meta RWI, cell registry (add or replace OpenCelliD), telecom sites, mobile upload/latency | all within ±0.003, CIs include 0 (registry "replace" and mobile lean negative on the forward set) |
+  Reading: the layers describe measured (mostly urban) hexes better, but that does not carry
+  over to the blind spots measured a year later – the forward ROC leans negative for almost all.
+  Rule (user, 2 Dec 2026): no clear forward gain → not in the model. Re-check buildings+GHSL+VIIRS
+  with 2026 Q4. `validate_forward.py` was not re-run: the production model is unchanged
+  (backtest_features' forward split reproduces it: R² 0.283, ROC 0.776).
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):
