@@ -488,6 +488,23 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     `selmark3d` circle layers in 3D). Before, a zoomed-out zone dimmed the whole map around a few
     pixels and a selected hex became a black-and-white blob. Checked with a DevTools script
     (empty click, hex click, Escape, zone at z 4.5 / 6.3, hex at z 8, 3D hex at z 7.5).
+  - **Floating HUD (user feedback 3 Dec 2026, "Burak'ın hud'ı daha şık", branch `feature/hud-redesign`):**
+    the map is full-screen; the panel (`#side`, 360 px) is a floating card (ink header, height = its
+    content, max the window). Overview = 4 compact KPI tiles, **Coverage** with a segmented
+    **coverage filter** (`FILTERS`: All / Underserved / High gap / All gaps / Served = presets of
+    `state.hidden`; legend rows still toggle single categories and show hexes · people), **Province
+    focus** select, then collapsible `details.more`: Layers (open state kept in settings as
+    `layersOpen`, opened by `?layers=`), the 2026 check, top provinces. Long layer notes sit under
+    "About these layers". **Quick bar** (`#quickbar`, top centre over the map): what the map shows
+    (res label), backgrounds Map / Physical / Satellite / Night lights, **Hexes** on / off
+    (`state.hexesOn`, kept) and **3D**. **Map key** (`#mapkey`, bottom left): elevation ramp,
+    night-light ramp (tiles.py RAMP, 0.3–300 nW log), imagery note, 3D tips – the old background
+    notes. **Filter at country zoom:** zoomed out (res 5–7) with a filter, the summary cells are
+    replaced by the hex raster tiles in 2D (`rasterHexes()`; same `hex3d` source as 3D, with
+    `&emph=1` = 5 x 5 opaque dots, `hextiles.EMPH_DOT_R`), so "High gap" shows the 20 k high-band
+    hexes across Türkiye; a click there opens the res-8 hex under the pointer (deck picks first).
+    Headless check: the overview fits except the collapsed sections (scroll 737 / 603 px at 900 px
+    height). NOTE for headless scripts: the map now starts at x = 0 (centre x = 750 at 1500 px).
   - **Load speed (user, 3 Dec 2026: "site çok yavaş mı", branch `feature/app-load-speed`):** the data
     used to load on the FIRST request (`get_data` lru_cache) and took ~24 s, so the first page after
     a server start waited that long. Cause: pandas 3 stores h3 ids as Arrow strings; per-row Python

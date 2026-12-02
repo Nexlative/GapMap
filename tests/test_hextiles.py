@@ -63,3 +63,14 @@ def test_dots_at_small_zoom_and_empty_tiles():
     assert ht.rgba(*_tile(10.0, 10.0, 6)) is None                        # far away
     assert Image.open(io.BytesIO(ht.png(*_tile(lat, lon, 12)))).size == (TILE, TILE)
     assert np.isclose(ht.hex_px(13), 2 * ht.hex_px(12))
+
+
+def test_emphasised_dots_are_bigger_and_opaque():
+    centre, ht = _toy()
+    lat, lon = h3.cell_to_latlng(centre)
+    plain, emph = ht.rgba(*_tile(lat, lon, 6)), ht.rgba(*_tile(lat, lon, 6), emph=True)
+    assert (emph[..., 3] > 0).sum() > (plain[..., 3] > 0).sum()
+    assert emph[..., 3].max() >= 235
+    # only the dots change: polygons at large zooms are the same
+    z = _tile(lat, lon, 13)
+    assert (ht.rgba(*z) == ht.rgba(*z, emph=True)).all()

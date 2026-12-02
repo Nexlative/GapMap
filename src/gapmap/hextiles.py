@@ -28,6 +28,10 @@ DOT = {**FILL, "sparse": (155, 155, 151, 60)}            # sparse as a faint dot
 DRAW_ORDER = ["sparse", "served", "low", "medium", "high", "underserved"]
 POLYGON_MIN_PX = 3.0      # hex wider than this (tile pixels) -> polygons, else dots
 EDGE_MIN_PX = 12.0        # white hex edges only when hexes are this wide
+# Bigger, opaque dots for the 2D country view with a coverage filter (user feedback, Dec 2026): a
+# res-8 hex is < 1 tile pixel there, so the chosen category was hard to see. Radius in tile pixels
+# (512 px tiles shown at 256 px: radius 2 = a 5 x 5 block = about 2.5 screen pixels).
+EMPH_DOT_R = 2
 # Outline style (satellite background): coloured outline over a faint tint, as in the 2D map
 OUTLINE_FILL_ALPHA = 28
 OUTLINE_SPARSE_FILL = (250, 250, 248, 12)
@@ -76,9 +80,10 @@ class HexTiles:
         return 2 * self.radius * 2 ** z * TILE
 
     def rgba(self, z: int, x: int, y: int, hidden: frozenset = frozenset(),
-             outline: bool = False) -> np.ndarray | None:
+             outline: bool = False, emph: bool = False) -> np.ndarray | None:
         """(512, 512, 4) uint8 tile, or None when no hex touches it. outline=True draws coloured
-        outlines over a faint tint (satellite background) instead of filled hexes."""
+        outlines over a faint tint (satellite background) instead of filled hexes. emph=True draws
+        the dots of small zooms bigger and opaque (2D country view with a coverage filter)."""
         self._prepare()
         n = 2 ** z
         pad = self.radius
@@ -91,18 +96,22 @@ class HexTiles:
             return None
         w = self.hex_px(z)
         if w < POLYGON_MIN_PX:
-            return self._dots(idx, z, x, y, w)
+            return self._dots(idx, z, x, y, w, emph)
         return self._polygons(idx, z, x, y, w, outline)
 
-    def _dots(self, idx, z, x, y, w) -> np.ndarray:
+    def _dots(self, idx, z, x, y, w, emph: bool = False) -> np.ndarray:
         out = np.zeros((TILE, TILE, 4), np.uint8)
         n = 2 ** z
         px = np.floor((self.cx[idx] * n - x) * TILE).astype(int)
         py = np.floor((self.cy[idx] * n - y) * TILE).astype(int)
         r = 1 if w >= 1.5 else 0                                  # 3x3 dots when a hex is ~2 px
+        if emph:
+            r = max(r, EMPH_DOT_R)
         order = np.argsort(self.code[idx], kind="stable")
         px, py, codes = px[order], py[order], self.code[idx][order]
         colours = np.array([DOT[c] for c in DRAW_ORDER], np.uint8)
+        if emph:
+            colours[:, 3] = np.maximum(colours[:, 3], 235)
         for dx in range(-r, r + 1):
             for dy in range(-r, r + 1):
                 qx, qy = px + dx, py + dy
@@ -135,8 +144,9 @@ class HexTiles:
         return np.asarray(img)
 
     @lru_cache(maxsize=1024)
-    def png(self, z: int, x: int, y: int, hidden: frozenset = frozenset(), outline: bool = False) -> bytes | None:
-        a = self.rgba(z, x, y, hidden, outline)
+    def png(self, z: int, x: int, y: int, hidden: frozenset = frozenset(), outline: bool = False,
+            emph: bool = False) -> bytes | None:
+        a = self.rgba(z, x, y, hidden, outline, emph)
         if a is None:
             return None
         from PIL import Image

@@ -17,40 +17,45 @@
       --surface: #ffffff; --plane: #f6f6f4; --ink: #191919; --ink-2: #5f5f5f; --line: #e7e7e5;
       --c-served: #c8c8c4; --c-under: #dc3c3d; --c-low: #6aabf1; --c-medium: #257de0; --c-high: #0f4a96;
       --c-uninh: #ececea; --accent: #1b64be; --warn-bg: #fff6df; --warn-line: #d99a00;
-      --radius: 10px; --side: 400px;
+      --radius: 10px; --side: 360px; --gap: 12px;
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane); }
-    #map { position: absolute; inset: 0 0 0 var(--side); }
-    body.collapsed #map { left: 0; }
+    #map { position: absolute; inset: 0; }
 
-    /* ---------- side panel ---------- */
-    #side { position: absolute; top: 0; left: 0; bottom: 0; width: var(--side); background: var(--surface);
-            border-right: 1px solid var(--line); display: flex; flex-direction: column; z-index: 10; }
+    /* ---------- floating panel (HUD) over a full-screen map (user feedback, Dec 2026: the old
+       full-height side panel needed a lot of scrolling; Burak's floating cards looked tidier) ---------- */
+    #side { position: absolute; top: var(--gap); left: var(--gap); width: var(--side); max-height: calc(100% - 2 * var(--gap));
+            background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+            box-shadow: 0 6px 24px rgba(20, 20, 20, .16); display: flex; flex-direction: column; z-index: 10; overflow: hidden; }
     body.collapsed #side { display: none; }
-    #side header { padding: 16px 18px 10px; display: flex; align-items: flex-start; gap: 10px; }
-    #side header h1 { margin: 0; font-size: 19px; letter-spacing: -.01em; }
-    #side header p { margin: 2px 0 0; color: var(--ink-2); font-size: 12.5px; }
+    #side header { padding: 12px 14px 11px; display: flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; }
+    #side header h1 { margin: 0; font-size: 16.5px; letter-spacing: -.01em; }
+    #side header p { margin: 1px 0 0; color: #c9c9c5; font-size: 11.5px; }
     .icon-btn { margin-left: auto; border: 1px solid var(--line); background: var(--surface); border-radius: 8px;
-                width: 32px; height: 32px; cursor: pointer; font-size: 16px; color: var(--ink-2); flex: none; }
+                width: 30px; height: 30px; cursor: pointer; font-size: 16px; color: var(--ink-2); flex: none; }
     .icon-btn:hover { background: var(--plane); }
-    #expand { position: absolute; top: 12px; left: 12px; z-index: 10; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
-    .search { padding: 0 18px 10px; position: relative; }
+    #side header .icon-btn { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.25); color: #fff; }
+    #expand { position: absolute; top: var(--gap); left: var(--gap); z-index: 10; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
+    .search { padding: 10px 14px 8px; position: relative; }
     .search input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--plane); }
-    #results { position: absolute; left: 18px; right: 18px; top: 40px; background: var(--surface); border: 1px solid var(--line);
+    #results { position: absolute; left: 14px; right: 14px; top: 48px; background: var(--surface); border: 1px solid var(--line);
                border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.12); z-index: 20; max-height: 360px; overflow-y: auto; }
     #results .res { padding: 7px 10px; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; }
     #results .res:hover, #results .res.on { background: var(--plane); }
     #results .res .s { grid-column: 1; font-size: 12px; color: var(--ink-2); }
     #results .res .p { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 12px; color: var(--ink-2); }
     #results .none { padding: 8px 10px; color: var(--ink-2); font-size: 13px; }
-    .tabs { display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+    .tabs { display: flex; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); }
     .tabs button { border: 0; background: none; padding: 9px 10px; font: inherit; font-weight: 600; color: var(--ink-2);
                    border-bottom: 2px solid transparent; cursor: pointer; }
     .tabs button.on { color: var(--ink); border-bottom-color: var(--ink); }
     .tabs button:disabled { opacity: .4; cursor: default; }
-    .pane { overflow-y: auto; padding: 14px 18px 28px; flex: 1; }
-    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 20px 0 8px; }
+    .pane { overflow-y: auto; padding: 12px 14px 16px; flex: 1 1 auto; min-height: 0; }
+    h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 16px 0 7px;
+         display: flex; align-items: baseline; gap: 6px; }
+    h2 .pill { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11px; color: var(--ink-2);
+               border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
     h2:first-child { margin-top: 2px; }
     .note { color: var(--ink-2); font-size: 12px; margin: 6px 0 0; }
     .muted { color: var(--ink-2); }
@@ -59,14 +64,31 @@
 
     /* KPI tiles */
     .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .tile { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
-    .tile .v { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
-    .tile .l { font-size: 12px; color: var(--ink-2); line-height: 1.3; margin-top: 2px; }
+    .tile { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; }
+    .tile .v { font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+    .tile .l { font-size: 11.5px; color: var(--ink-2); line-height: 1.3; margin-top: 1px; }
+    /* coverage filter: segmented control (one preset of visible categories) */
+    .segs { display: flex; flex-wrap: wrap; gap: 3px; background: var(--plane); border-radius: 9px; padding: 3px; }
+    .segs button { flex: 1 1 auto; border: 0; background: none; padding: 5px 6px; border-radius: 7px; font: inherit; font-size: 12px;
+                   font-weight: 600; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+    .segs button:hover { color: var(--ink); }
+    .segs button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.16); }
+    select.focus { width: 100%; margin-top: 10px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font: inherit;
+                   font-size: 13px; background: var(--surface); color: var(--ink); }
+    /* collapsible sections, closed by default, so the overview fits without scrolling */
+    details.more { border-top: 1px solid var(--line); margin-top: 12px; }
+    details.more > summary { cursor: pointer; list-style: none; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em;
+                             color: var(--ink-2); font-weight: 600; padding: 10px 0 2px; display: flex; gap: 6px; }
+    details.more > summary::-webkit-details-marker { display: none; }
+    details.more > summary::after { content: "+"; margin-left: auto; font-size: 14px; line-height: 1; }
+    details.more[open] > summary::after { content: "\2013"; }
+    details.more > summary:hover { color: var(--ink); }
+    details.info > summary { cursor: pointer; font-size: 12px; color: var(--accent); margin-top: 6px; }
 
     /* stacked bar + legend */
     .stack { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--surface); }
     .stack > span { display: block; min-width: 2px; }
-    .legend { margin-top: 8px; display: grid; gap: 4px; }
+    .legend { margin-top: 8px; display: grid; gap: 2px; }
     .legend .row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .legend .row .val { margin-left: auto; color: var(--ink-2); font-variant-numeric: tabular-nums; }
     .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
@@ -74,6 +96,11 @@
     .legend .row.toggle:hover { background: var(--plane); }
     .legend .row.off { opacity: .35; }
     .legend .row.off .sw { background: transparent !important; outline: 1.5px solid var(--ink-2); }
+    .legend .row .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .legend .row .val { white-space: nowrap; }
+    .legend .row.cap { font-size: 11px; color: var(--ink-2); padding: 0 4px; margin: 0 -4px; }
+    .seqrow { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--ink-2); margin-top: 8px; }
+    .seqrow i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 
     /* horizontal bars (forward check, reasons, zones) */
     .bars { display: grid; gap: 7px; }
@@ -139,12 +166,8 @@
     .look { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
     .mk-lte { width: 14px; height: 14px; border-radius: 50%; background: rgba(25,25,25,.10); border: 1px solid rgba(25,25,25,.55); flex: none; position: relative; }
     .mk-lte::after { content: ""; position: absolute; left: 4.5px; top: 4.5px; width: 3px; height: 3px; border-radius: 50%; background: var(--ink); }
-    .bg-row { display: flex; gap: 6px; margin: 2px 0 8px; }
-    .bg-row label { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 5px 0; font-size: 13px; cursor: pointer; }
-    .bg-row input { display: none; }
     .elev-key { display: block; height: 8px; border-radius: 2px; border: 1px solid var(--line); margin-top: 2px; }
     .elev-lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-2); margin: 1px 0 4px; }
-    .bg-row label.on { border-color: var(--ink); font-weight: 600; background: var(--plane); }
     .opacity-row { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 6px; }
     .opacity-row input { flex: 1; }
     .sim-box { margin-top: 8px; padding: 9px 11px; border-radius: 6px; background: var(--surface); border-left: 3px solid #cf5512; font-size: 13px; }
@@ -162,18 +185,43 @@
     .up-item .btn { margin-top: 0; padding: 3px 9px; font-size: 12px; grid-row: span 2; align-self: center; }
     .agree { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--surface); border-left: 3px solid var(--c-high); font-size: 13px; }
 
-    /* map overlays */
-    #status { position: absolute; bottom: 30px; left: calc(var(--side) + (100% - var(--side)) / 2); transform: translateX(-50%);
+    /* map overlays; centred on the map area right of the panel */
+    #status { position: absolute; bottom: 30px; left: calc((100% + var(--side) + var(--gap)) / 2); transform: translateX(-50%);
               background: var(--surface); padding: 6px 12px; border-radius: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.2); font-size: 13px; z-index: 5; }
-    body.collapsed #status { left: 50%; }
+    body.collapsed #status, body.collapsed #quickbar { left: 50%; }
+    /* quick bar: resolution, background, hexes on / off, 3D (like Burak's top pill) */
+    #quickbar { position: absolute; top: var(--gap); left: calc((100% + var(--side) + var(--gap)) / 2); transform: translateX(-50%);
+                z-index: 6; display: flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line);
+                border-radius: 999px; padding: 4px; box-shadow: 0 3px 14px rgba(20, 20, 20, .16); font-size: 12.5px; white-space: nowrap; }
+    #quickbar .res { padding: 0 6px 0 10px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+    #quickbar .res i { width: 7px; height: 7px; border-radius: 50%; background: #2f9e59; display: inline-block; }
+    #quickbar .sep { width: 1px; height: 20px; background: var(--line); }
+    #quickbar .seg { display: flex; gap: 2px; }
+    #quickbar button { border: 0; background: none; padding: 5px 11px; border-radius: 999px; font: inherit; font-weight: 600;
+                       color: var(--ink-2); cursor: pointer; }
+    #quickbar button:hover { color: var(--ink); background: var(--plane); }
+    #quickbar button.on { background: var(--ink); color: #fff; }
+    #quickbar .tog::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
+                             background: #b8b8b4; vertical-align: 1px; }
+    #quickbar .tog.on::before { background: #7ee2a0; }
+    /* map key for the background (elevation colours, night-light ramp, imagery source, 3D tips) */
+    #mapkey { position: absolute; bottom: 30px; left: calc(var(--side) + 2 * var(--gap)); z-index: 5; width: 270px;
+              background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px;
+              box-shadow: 0 2px 10px rgba(0,0,0,.14); font-size: 11.5px; color: var(--ink-2); line-height: 1.4; }
+    #mapkey b { color: var(--ink); }
+    #mapkey p { margin: 4px 0 0; }
+    body.collapsed #mapkey { left: var(--gap); }
     .deck-tooltip { font: 12.5px/1.4 system-ui, sans-serif !important; }
 
     @media (max-width: 720px) {
-      :root { --side: 100%; }
+      :root { --side: 100%; --gap: 0px; }
       #map { inset: 0 0 52% 0; }
-      #side { top: auto; height: 52%; width: 100%; border-right: 0; border-top: 1px solid var(--line); }
+      #side { top: auto; bottom: 0; height: 52%; max-height: 52%; width: 100%; border-radius: 14px 14px 0 0; }
       body.collapsed #map { inset: 0; }
       #status { left: 50%; bottom: 54%; }
+      #quickbar { left: 50%; top: 8px; max-width: calc(100% - 16px); overflow-x: auto; }
+      #quickbar .res { display: none; }
+      #mapkey { display: none; }
     }
   </style>
 </head>
@@ -182,7 +230,7 @@
   <header>
     <div>
       <h1>GapMap Türkiye</h1>
-      <p>Fixed broadband, Ookla 2025 · 10 Mb/s threshold (ITU / UN 2030)</p>
+      <p>Fixed broadband · Ookla 2025 · 10 Mb/s target (ITU / UN 2030)</p>
     </div>
     <button class="icon-btn" id="collapse" title="Hide panel" aria-label="Hide panel">‹</button>
   </header>
@@ -202,6 +250,8 @@
 </aside>
 <button class="icon-btn" id="expand" title="Show panel" aria-label="Show panel" hidden>›</button>
 <div id="map"></div>
+<div id="quickbar" role="toolbar" aria-label="Map view"></div>
+<div id="mapkey" hidden></div>
 <div id="status" hidden></div>
 
 <script>
@@ -247,14 +297,14 @@ const imageryReady = fetch(`${API}/api/imagery`).then(r => r.ok ? r.json() : nul
 
 // ---------- colours & labels ----------------------------------------------------------------
 const CAT = {   // map category: measured status, or gap band of an unmeasured hex
-  served:      { hex: "#c8c8c4", label: "Served",            long: "Measured ≥ 10 Mb/s" },
-  underserved: { hex: "#dc3c3d", label: "Underserved",       long: "Measured < 10 Mb/s" },
-  high:        { hex: "#0f4a96", label: "High gap",         long: "Unmeasured · top 10% gap score" },
-  medium:      { hex: "#257de0", label: "Medium gap",       long: "Unmeasured · next 20%" },
-  low:         { hex: "#6aabf1", label: "Low gap",          long: "Unmeasured · remaining 70%" },
+  served:      { hex: "#c8c8c4", label: "Served",            short: "measured ≥ 10 Mb/s", long: "Measured ≥ 10 Mb/s" },
+  underserved: { hex: "#dc3c3d", label: "Underserved",       short: "measured < 10 Mb/s", long: "Measured < 10 Mb/s" },
+  high:        { hex: "#0f4a96", label: "High gap",         short: "top 10% gap score", long: "Unmeasured · top 10% gap score" },
+  medium:      { hex: "#257de0", label: "Medium gap",       short: "next 20%", long: "Unmeasured · next 20%" },
+  low:         { hex: "#6aabf1", label: "Low gap",          short: "other 70%", long: "Unmeasured · remaining 70%" },
   // sparse = drawn as an outline, not a fill: every pale fill tested was within ΔE 5 of the served
   // grey on the map (palette validator, Dec 2026), so the encoding is "no fill" instead
-  sparse:      { hex: "#9b9b97", label: "Sparse",            long: "≤ 15 people, almost empty around · not ranked", outline: true },
+  sparse:      { hex: "#9b9b97", label: "Sparse",            short: "≤ 15 people, not ranked", long: "≤ 15 people, almost empty around · not ranked", outline: true },
 };
 const CAT_ORDER = ["underserved", "high", "medium", "low", "served", "sparse"];
 const SEQ = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"];   // coarse: gap-weighted share
@@ -320,7 +370,7 @@ const badge = cat => `<span class="badge">${catSwatch(cat)}${esc(CAT[cat].label)
 const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null,
                 layers: { zones: true, cells: false, services: false, telecom: false, lte: false, relief: false },
                 points: { cells: null, services: null, telecom: null, lte: null }, svcHidden: new Set(), opHidden: new Set(),
-                background: "map", hexOpacity: 1, pin: null, view3d: false, hexTileUrl: null,
+                background: "map", hexOpacity: 1, hexesOn: true, layersOpen: false, pin: null, view3d: false, hexTileUrl: null,
                 sim: null, simProfile: "lte800", simProfiles: { lte800: "4G macro, 800 MHz", lte1800: "4G macro, 1800 MHz" } };
 // The map settings (layers, background, hex opacity, hidden categories) are kept in this browser
 // (localStorage) between visits; a ?layers= link overrides them.
@@ -331,12 +381,14 @@ try {
     for (const k in s.layers || {}) if (k in state.layers) state.layers[k] = !!s.layers[k];
     if (["map", "physical", "satellite", "night"].includes(s.background)) state.background = s.background;
     if (s.hexOpacity >= 0.1 && s.hexOpacity <= 1) state.hexOpacity = s.hexOpacity;
+    if (s.hexesOn === false) state.hexesOn = false;
+    if (s.layersOpen) state.layersOpen = true;
     state.hidden = new Set(s.hidden || []); state.svcHidden = new Set(s.svcHidden || []); state.opHidden = new Set(s.opHidden || []);
   }
 } catch (e) { /* private mode or broken entry: defaults */ }
 function saveSettings() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ layers: state.layers, background: state.background, hexOpacity: state.hexOpacity,
+    localStorage.setItem(STORE_KEY, JSON.stringify({ layers: state.layers, background: state.background, hexOpacity: state.hexOpacity, hexesOn: state.hexesOn, layersOpen: state.layersOpen,
       hidden: [...state.hidden], svcHidden: [...state.svcHidden], opHidden: [...state.opHidden] }));
   } catch (e) { /* ignore */ }
 }
@@ -348,6 +400,7 @@ for (const k of (QS.get("layers") || "").split(",").filter(Boolean)) {
   if (key in state.layers) state.layers[key] = !off;
 }
 if (["map", "physical", "satellite", "night"].includes(QS.get("bg"))) state.background = QS.get("bg");
+if (QS.get("layers")) state.layersOpen = true;
 state.view3d = QS.get("view") === "3d";     // ?view=3d opens the 3D terrain view (not kept between visits)
 const statusEl = document.getElementById("status");
 const showStatus = msg => { statusEl.textContent = msg || ""; statusEl.hidden = !msg; };
@@ -367,71 +420,147 @@ document.getElementById("collapse").onclick = () => setCollapsed(true);
 document.getElementById("expand").onclick = () => setCollapsed(false);
 
 // ---------- overview ------------------------------------------------------------------------
+// Coverage filter (like Burak's "coverage layer filter"): presets of the categories to show. The
+// legend rows still toggle single categories (a mix that matches no preset highlights none).
+// Zoomed out (res 5-7 summary cells), an active filter draws the chosen categories as res-8 dots
+// from the hex tiles instead (src/gapmap/hextiles.py), so the filter works at every zoom.
+const FILTERS = [["all", "All", CAT_ORDER], ["underserved", "Underserved", ["underserved"]], ["high", "High gap", ["high"]],
+                 ["gaps", "All gaps", ["high", "medium", "low"]], ["served", "Served", ["served"]]];
+function currentFilter() {
+  for (const [k, , show] of FILTERS) if (CAT_ORDER.every(c => show.includes(c) !== state.hidden.has(c))) return k;
+  return null;
+}
+function setFilter(key) {
+  const show = FILTERS.find(f => f[0] === key)[2];
+  state.hidden = new Set(CAT_ORDER.filter(c => !show.includes(c)));
+  applyHidden();
+}
+function applyHidden() { saveSettings(); refreshLegend(); buildHexLayer(); redraw(); }
+// zoomed out with a filter: res-8 dots (raster tiles) instead of the summary cells
+const rasterHexes = () => !state.view3d && !state.sim && state.hexesOn && state.res != null && state.res !== 8 && state.hidden.size > 0;
+const resPill = () => state.sim && !state.view3d ? "coverage scenario" : state.view3d || state.res === 8 ? "res 8 hexes"
+  : rasterHexes() ? "res-8 hexes as dots" : `res ${state.res ?? 5} summary cells`;
+
 function legendHtml() {
   if (state.sim && !state.view3d) {   // a coverage scenario replaces the gap hexes on the (2D) map
     return `<div class="legend">` + SIM_ORDER.map(k => `<div class="row">${simSw(k)}<span><b>${SIM[k].label}</b> <span class="muted">· ${SIM[k].dbm} dBm</span></span></div>`).join("")
-      + `</div><p class="note">Coverage scenario on the map (illustrative): estimated outdoor 4G signal from one site; not a speed, not today's coverage. The gap colours return when the scenario is cleared.</p><button class="btn" id="sim-clear3">Clear scenario</button>`;
+      + `</div><p class="note">Coverage scenario on the map (illustrative): estimated outdoor signal from one site; not a speed, not today's coverage. The gap colours return when the scenario is cleared.</p><button class="btn" id="sim-clear3">Clear scenario</button>`;
   }
-  if (state.res === 8) {
-    return `<div class="legend">` + CAT_ORDER.map(k => `<div class="row toggle ${state.hidden.has(k) ? "off" : ""}" data-cat="${k}"
-        title="Click to show / hide">${catSwatch(k)}<span><b>${esc(CAT[k].label)}</b> <span class="muted">· ${esc(CAT[k].long)}</span></span></div>`).join("")
-      + `</div><p class="note">Blue = <b>gap score</b> for hexes with &lt; 5 speed tests: the model's 0–1 score for "below 10 Mb/s", used to rank hexes (darker = larger likely gap). Red and grey = measured. Outlined = sparse: at most 15 people and fewer than 100 with the 6 neighbours, left out of the gap ranking and the expansion zones. Click an entry to hide it. Uninhabited hexes are not drawn.</p>`;
+  const c = state.summary?.categories, f = currentFilter();
+  let h = `<div class="segs" role="radiogroup" aria-label="Coverage filter">${FILTERS.map(([k, label]) =>
+    `<button data-filter="${k}" class="${f === k ? "on" : ""}" role="radio" aria-checked="${f === k}">${label}</button>`).join("")}</div>`;
+  h += `<div class="legend"><div class="row cap"><span>Click a row to show / hide it</span><span class="val">hexes · people</span></div>`
+    + CAT_ORDER.map(k => `<div class="row toggle ${state.hidden.has(k) ? "off" : ""}" data-cat="${k}" title="${esc(CAT[k].long)} – click to show / hide">
+        ${catSwatch(k)}<span class="lbl"><b>${esc(CAT[k].label)}</b> <span class="muted">· ${esc(CAT[k].short)}</span></span>
+        <span class="val">${c ? `${num(c[k].hexes)} · ${big(c[k].people)}` : ""}</span></div>`).join("") + `</div>`;
+  if (!state.hexesOn) h += `<p class="note">Hexes are hidden – switch them on in the bar above the map.</p>`;
+  else if (rasterHexes()) h += `<p class="note">Zoomed out: each dot is one res-8 hex of the categories shown. Zoom in to click single hexes.</p>`;
+  else if (!state.view3d && state.res != null && state.res !== 8) {
+    h += `<div class="seqrow">${SEQ.map((col, i) => `<span><i style="background:${col}"></i>${SEQ_LABELS[i]}</span>`).join("")}</div>
+      <p class="note">Zoomed out: share of gap-weighted people per cell (fainter = fewer people). Pick a filter to see the hexes of one category.</p>`;
+  } else {
+    h += `<p class="note">Blue = <b>gap score</b> of hexes with &lt; 5 speed tests (darker = larger likely gap below 10 Mb/s). Red and grey = measured. Outlined = sparse, not ranked.</p>`;
   }
-  return `<div class="legend">` + SEQ.map((c, i) => `<div class="row">${swatch(c)}<span>${SEQ_LABELS[i]}</span></div>`).join("")
-    + `</div><p class="note">Gap-weighted share of people in each cell (measured slow = 1, measured fast = 0, unmeasured = gap score). A ranking score, not the share of people below 10 Mb/s. Fainter cells have fewer people. Zoom in to see single hexes.</p>`;
+  return h;
 }
 
 function renderOverview() {
   const s = state.summary, el = document.getElementById("tab-overview");
   if (!s) return;
   const c = s.categories, unmeasured = c.high.people + c.medium.people + c.low.people;
-  const stackOrder = ["underserved", "high", "medium", "low", "served", "sparse"];
   let html = `<div class="tiles">
-      <div class="tile"><div class="v">${pct(s.measured_share)}</div><div class="l">of people live in hexes with reliable speed data (≥ 5 tests)</div></div>
-      <div class="tile"><div class="v">${big(unmeasured)}</div><div class="l">people in inhabited hexes without enough tests</div></div>
-      <div class="tile"><div class="v">${big(c.high.people)}</div><div class="l">people in high-gap unmeasured hexes</div></div>
-      <div class="tile"><div class="v">${s.zones.length}</div><div class="l">recommended expansion zones</div></div>
+      <div class="tile" title="People in hexes with ≥ 5 fixed speed tests in 2025"><div class="v">${pct(s.measured_share)}</div><div class="l">people with reliable speed data</div></div>
+      <div class="tile" title="People in inhabited hexes with fewer than 5 tests (sparse hexes not counted)"><div class="v">${big(unmeasured)}</div><div class="l">people without enough tests</div></div>
+      <div class="tile" title="People in unmeasured hexes of the high gap band (top 10% gap score)"><div class="v">${big(c.high.people)}</div><div class="l">people in high-gap hexes</div></div>
+      <div class="tile" title="Greedy maximal coverage on people × gap score"><div class="v">${s.zones.length}</div><div class="l">expansion zones</div></div>
     </div>
-    <h2>Where people live, by status</h2>
-    <div class="stack" role="img" aria-label="People by status">${stackOrder.map(k =>
-      `<span style="flex:${c[k].people};${swStyle(k)}" title="${esc(CAT[k].label)}: ${big(c[k].people)} people"></span>`).join("")}</div>
-    <div class="legend">${stackOrder.map(k => `<div class="row">${catSwatch(k)}<span>${esc(CAT[k].label)}</span>
-      <span class="val">${big(c[k].people)} · ${pct(c[k].people / s.people, 1)}</span></div>`).join("")}</div>`;
+    <h2>Coverage <span class="pill" id="cov-res">${resPill()}</span></h2>
+    <div id="legend">${legendHtml()}</div>
+    <select class="focus" id="prov-select" aria-label="Province focus"><option value="">Province focus: all 81 provinces</option>
+      ${[...s.provinces].sort((a, b) => a.name.localeCompare(b.name, "tr")).map(p => `<option>${esc(p.name)}</option>`).join("")}</select>
+    <details class="more" id="layers-box" ${state.layersOpen ? "open" : ""}><summary>Layers</summary><div id="layers" style="margin-top:6px">${layersHtml()}</div></details>`;
   const v = s.validation;
   if (v) {
     const maxv = Math.max(...Object.values(v.bands));
-    html += `<h2>Does the gap score work? Check with ${v.year} data</h2>
-      <div class="bars">${["high", "medium", "low"].filter(b => b in v.bands).map(b => `
+    html += `<details class="more"><summary>Does the gap score work? ${v.year} check</summary>
+      <div class="bars" style="margin-top:8px">${["high", "medium", "low"].filter(b => b in v.bands).map(b => `
         <div class="bar-row" title="${esc(CAT[b].label)}: ${pct(v.bands[b], 1)} were below 10 Mb/s in ${v.year}">
           <span>${esc(CAT[b].label)}</span>
           <div class="bar-track"><div class="bar-fill" style="width:${100 * v.bands[b] / maxv}%;background:${CAT[b].hex}"></div></div>
           <span class="num">${pct(v.bands[b])}</span></div>`).join("")}</div>
-      <p class="note">Hexes unmeasured in 2025 that got ≥ 5 tests in ${v.year}: share really below 10 Mb/s, by the gap band the 2025 model gave them.${v.bands_cal ? ` The calibrated chance the model gave these hexes: ${["high", "medium", "low"].filter(b => b in v.bands_cal).map(b => `${b} ${pct(v.bands_cal[b])}`).join(", ")}.` : " The score ranks; it is not a probability."}</p>`;
+      <p class="note">Hexes unmeasured in 2025 that got ≥ 5 tests in ${v.year}: share really below 10 Mb/s, by the gap band the 2025 model gave them.${v.bands_cal ? ` The calibrated chance the model gave these hexes: ${["high", "medium", "low"].filter(b => b in v.bands_cal).map(b => `${b} ${pct(v.bands_cal[b])}`).join(", ")}.` : " The score ranks; it is not a probability."}</p></details>`;
   }
-  html += `<h2>Legend <span class="muted">(H3 res ${state.res ?? "…"})</span></h2><div id="legend">${legendHtml()}</div>
-    <h2>Layers</h2><div id="layers">${layersHtml()}</div>
-    <h2>Highest gap share by province</h2>
-    ${s.provinces.slice(0, 8).map(p => `<div class="prov-item" data-prov="${esc(p.name)}"><span>${esc(p.name)}</span>
-      <span class="muted">${pct(p.risk_share, 1)} · ${big(p.unmeasured_people)} unmeasured</span></div>`).join("")}
-    <p class="note">Data: Speedtest® by Ookla® open data (CC BY-NC-SA), WorldPop 2025, OpenCelliD, OpenStreetMap, BTK. Non-commercial, academic use.</p>`;
+  html += `<details class="more"><summary>Highest gap share by province</summary>
+      ${s.provinces.slice(0, 8).map(p => `<div class="prov-item" data-prov="${esc(p.name)}"><span>${esc(p.name)}</span>
+        <span class="muted">${pct(p.risk_share, 1)} · ${big(p.unmeasured_people)} unmeasured</span></div>`).join("")}</details>
+    <p class="note" style="margin-top:12px">Data: Speedtest® by Ookla® open data (CC BY-NC-SA), WorldPop 2025, OpenCelliD, OpenStreetMap, BTK. Non-commercial, academic use.</p>`;
   el.innerHTML = html;
   bindLayers();
   bindLegend();
   el.querySelectorAll(".prov-item").forEach(x => x.onclick = () => goToProvince(x.dataset.prov));
+  const lb = document.getElementById("layers-box");
+  lb.ontoggle = () => { state.layersOpen = lb.open; saveSettings(); };
+  const ps = document.getElementById("prov-select");
+  ps.onchange = () => { if (ps.value) goToProvince(ps.value); ps.value = ""; };
 }
 function bindLegend() {
   document.querySelectorAll("#legend .row.toggle").forEach(r => r.onclick = () => {
     const k = r.dataset.cat;
     state.hidden.has(k) ? state.hidden.delete(k) : state.hidden.add(k);
-    saveSettings();
-    document.getElementById("legend").innerHTML = legendHtml(); bindLegend(); buildHexLayer(); redraw();
+    applyHidden();
   });
+  document.querySelectorAll("#legend [data-filter]").forEach(b => b.onclick = () => setFilter(b.dataset.filter));
 }
 function refreshLegend() {
   const el = document.getElementById("legend");
-  if (el) { el.innerHTML = legendHtml(); el.previousElementSibling.innerHTML = state.sim && !state.view3d ? "Legend <span class=\"muted\">(coverage scenario)</span>" : `Legend <span class="muted">(H3 res ${state.res})</span>`; bindLegend(); }
+  if (el) { el.innerHTML = legendHtml(); bindLegend(); }
+  const r = document.getElementById("cov-res");
+  if (r) r.textContent = resPill();
   const c = document.getElementById("sim-clear3");
   if (c) c.onclick = () => { state.sim = null; refreshSim(); };
+  renderQuickbar();
+}
+
+// ---------- quick bar & map key -------------------------------------------------------------
+// Top bar over the map (like Burak's): what the map shows, the background, hexes on / off, 3D.
+function renderQuickbar() {
+  const q = document.getElementById("quickbar");
+  if (!q) return;
+  const label = state.sim && !state.view3d ? "Coverage scenario" : state.view3d ? "H3 res 8 · ~0.74 km² hexes · 3D"
+    : state.res === 8 ? "H3 res 8 · ~0.74 km² hexes" : rasterHexes() ? "Res-8 hexes as dots" : `H3 res ${state.res ?? 5} summary cells`;
+  q.innerHTML = `<span class="res"><i></i>${label}</span><span class="sep"></span>
+    <span class="seg" role="radiogroup" aria-label="Background">${Object.entries(BACKGROUNDS).map(([k, txt]) =>
+      `<button data-bg="${k}" class="${state.background === k ? "on" : ""}" role="radio" aria-checked="${state.background === k}"
+        ${k === "satellite" && imagery === null ? `disabled title="Satellite imagery is not available (the API did not answer)"` : ""}>${txt}</button>`).join("")}</span>
+    <span class="sep"></span>
+    <button class="tog ${state.hexesOn ? "on" : ""}" data-tog="hexes" title="Show or hide the hexes" aria-pressed="${state.hexesOn}">Hexes</button>
+    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D terrain view" aria-pressed="${state.view3d}">3D</button>`;
+  q.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => {
+    state.background = b.dataset.bg; saveSettings(); setBackground(); refreshLayers();
+    if (state.items) buildHexLayer();       // outlines on photo-like backgrounds, filled hexes on the map
+    redraw();
+  });
+  q.querySelector('[data-tog="hexes"]').onclick = () => { state.hexesOn = !state.hexesOn; saveSettings(); refreshLegend(); redraw(); };
+  q.querySelector('[data-tog="3d"]').onclick = () => { state.view3d = !state.view3d; set3d(true); refreshLayers(); };
+  renderMapKey();
+}
+const NIGHT_RAMP = "rgb(10,12,24), rgb(38,34,58), rgb(120,72,40), rgb(222,150,52), rgb(255,222,120), rgb(255,255,235)";  // tiles.py RAMP
+function renderMapKey() {
+  const k = document.getElementById("mapkey");
+  if (!k) return;
+  const parts = [];
+  if (state.background === "physical") parts.push(`<b>Elevation</b>
+    <span class="elev-key" style="background:linear-gradient(90deg, ${ELEV_STOPS.filter(s => s[0] >= 0).map(s => `${s[1]} ${(100 * s[0] / ELEV_MAX).toFixed(1)}%`).join(", ")})"></span>
+    <span class="elev-lbl"><span>0 m</span><span>1,000</span><span>2,000</span><span>3,000</span><span>4,000+</span></span>
+    Terrain Tiles (SRTM, about 30–90 m; Mapzen / AWS). Hexes are drawn as coloured outlines.`);
+  if (state.background === "night") parts.push(`<b>Night lights ${state.summary?.night_year ?? ""}</b>
+    <span class="elev-key" style="background:linear-gradient(90deg, ${NIGHT_RAMP})"></span>
+    <span class="elev-lbl"><span>0.3</span><span>3</span><span>30</span><span>300 nW/cm²/sr</span></span>
+    VIIRS annual average (Earth Observation Group, Payne Institute), drawn only inside Türkiye. A dark village is not necessarily offline.`);
+  if (state.background === "satellite" && imagery) parts.push(`<b>Satellite</b><p>${esc(imagery.note)}</p>`);
+  if (state.view3d) parts.push(`<b>3D terrain</b><p>Tilt and turn: right-drag or Ctrl + drag, or the compass. Heights ×${TERRAIN_EXAGGERATION}, relief always on. Hexes are images draped on the terrain; point layers and hover info are 2D only.</p>`);
+  k.innerHTML = parts.join(`<div style="height:7px"></div>`);
+  k.hidden = !parts.length;
 }
 
 // ---------- layer switches ------------------------------------------------------------------
@@ -451,31 +580,20 @@ function layersHtml() {
   const svcHint = L.services && z < SERVICE_ZOOM ? "zoom in to see" : L.services ? n("services", "in view") : "";
   const telHint = L.telecom && z < TELECOM_ZOOM ? "zoom in to see" : L.telecom ? n("telecom", "in Türkiye") : "";
   const lte = state.summary?.lte;
-  const bgNote = { satellite: imagery ? esc(imagery.note) : imagery === null ? "Satellite imagery is not available (the API did not answer)." : "",
-    night: `VIIRS night lights ${state.summary?.night_year ?? ""} (Earth Observation Group, Payne Institute, Colorado School of Mines; annual average, masked), drawn only inside Türkiye; the map around it is darkened and hexes are drawn as coloured outlines. Brighter = more light at night; a dark village is not necessarily offline.`,
-    physical: `<span class="elev-key" style="background:linear-gradient(90deg, ${ELEV_STOPS.filter(s => s[0] >= 0).map(s => `${s[1]} ${(100 * s[0] / ELEV_MAX).toFixed(1)}%`).join(", ")})"></span>`
-      + `<span class="elev-lbl"><span>0 m</span><span>1,000</span><span>2,000</span><span>3,000</span><span>4,000+</span></span>`
-      + `Elevation colours and relief shading from the open Terrain Tiles (SRTM, about 30–90 m; Mapzen / AWS). Hexes are drawn as coloured outlines on this background.`,
-    map: "" }[state.background];
-  return `<div class="bg-row" role="radiogroup" aria-label="Background">${Object.entries(BACKGROUNDS).map(([k, t]) =>
-      `<label class="${state.background === k ? "on" : ""}"><input type="radio" name="bg" value="${k}" ${state.background === k ? "checked" : ""}/>${t}</label>`).join("")}</div>`
-    + (bgNote ? `<p class="note" style="margin:-2px 0 8px">${bgNote}</p>` : "")
-    + `<div class="opacity-row"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
-    + `<label class="layer-row"><input type="checkbox" id="view3d" ${state.view3d ? "checked" : ""}/><span class="mk-relief"></span><span>3D terrain view</span></label>`
-    + (state.view3d ? `<p class="note" style="margin:-2px 0 8px">Tilt and turn: right-drag or Ctrl + drag, or the compass button. Elevation: open terrain tiles (SRTM, about 30–90 m), heights ×${TERRAIN_EXAGGERATION}; the relief shading is always on in 3D. In 3D the hexes are images draped on the terrain: point layers, hover info and the summary cells of the zoomed-out map are 2D only. Click a hex for its details.</p>` : "")
-    + row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
+  return row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
     + row("cells", `<span class="mk-cell"></span>`, "Mobile cells (OpenCelliD)", L.cells ? n("cells", "in Türkiye") : "")
-    + row("lte", `<span class="mk-lte"></span>`, "4G sites, approximate area (MLS + OpenCelliD)", L.lte ? n("lte", "sites") : "")
+    + row("lte", `<span class="mk-lte"></span>`, "4G sites, approximate area", L.lte ? n("lte", "sites") : "")
     + (L.lte ? `<div class="svc-key">${OPERATORS.map(o => `<span class="svc-tog op-tog${state.opHidden.has(o) ? " off" : ""}" data-op="${esc(o)}" title="Click to show / hide">${esc(o)}</span>`).join("")}</div>` : "")
-    + row("telecom", `<span class="mk-svc">M</span>`, "Masts and telephone exchanges (OSM)", telHint)
-    + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies (OSM)", svcHint)
+    + row("telecom", `<span class="mk-svc">M</span>`, "Masts and telephone exchanges", telHint)
+    + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies", svcHint)
     + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
     + (reliefForced()
       ? `<label class="layer-row"><input type="checkbox" checked disabled/><span class="mk-relief"></span><span>Terrain relief (hillshade)</span><span class="muted">always on ${state.view3d ? "in 3D" : "with Physical"}</span></label>`
       : row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)"))
-    + `<p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
+    + `<div class="opacity-row" style="margin-top:6px"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
+    + `<details class="info"><summary>About these layers</summary><p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
     + (lte ? ` 4G sites group the cells of one base station (eNodeB) from Mozilla Location Service (2014–24) and OpenCelliD; the circle shows how far its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
-    + ` OSM masts, exchanges and services are only partly mapped (about a third of schools). None of these layers is a coverage map.</p>`;
+    + ` Masts, exchanges and services come from OpenStreetMap and are only partly mapped (about a third of schools). None of these layers is a coverage map.</p></details>`;
 }
 function cellsGap() {
   const c = state.summary?.cells;
@@ -500,13 +618,6 @@ function bindLayers() {
     state.opHidden.has(k) ? state.opHidden.delete(k) : state.opHidden.add(k);
     saveSettings(); refreshLayers(); redraw();
   });
-  document.querySelectorAll('#layers input[name="bg"]').forEach(i => i.onchange = () => {
-    state.background = i.value; saveSettings(); setBackground(); refreshLayers();
-    if (state.items) buildHexLayer();       // outlines on satellite, filled hexes otherwise
-    redraw();
-  });
-  const v3 = document.getElementById("view3d");
-  if (v3) v3.onchange = () => { state.view3d = v3.checked; set3d(true); refreshLayers(); };
   const op = document.getElementById("hex-opacity");
   if (op) op.oninput = () => {
     state.hexOpacity = +op.value / 100; document.getElementById("hex-opacity-v").textContent = op.value + "%";
@@ -515,7 +626,12 @@ function bindLayers() {
 }
 function refreshLayers() {
   const el = document.getElementById("layers");
-  if (el) { el.innerHTML = layersHtml(); bindLayers(); }
+  if (el) {
+    const open = el.querySelector("details.info")?.open;      // keep "About these layers" open across refreshes
+    el.innerHTML = layersHtml(); bindLayers();
+    if (open) el.querySelector("details.info").open = true;
+  }
+  renderQuickbar();
 }
 
 // ---------- zones tab -----------------------------------------------------------------------
@@ -870,7 +986,7 @@ const map = new maplibregl.Map({
 });
 const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getTooltip: tooltip,
   // 2D: a click with nothing picked (no hex, zone or point) clears the selection; 3D has its own handler
-  onClick: info => { if (!info.object && !state.view3d) clearSelection(); } });
+  onClick: info => { if (!info.object && !state.view3d && !rasterHexes()) clearSelection(); } });
 map.addControl(overlay);
 map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
 map.on("style.load", () => {
@@ -975,13 +1091,12 @@ map.on("style.load", () => {
 // ---------- 3D terrain view -----------------------------------------------------------------
 const TERRAIN_EXAGGERATION = 1.5;
 const hexTileUrl = () => `${API}/api/tiles/hexes/{z}/{x}/{y}.png?hide=${[...state.hidden].sort().join(",")}`
-  + (outlineMode() ? "&style=outline" : "");
+  + (outlineMode() ? "&style=outline" : "") + (rasterHexes() ? "&emph=1" : "");
 function set3d(fly) {
   if (!map.getSource("dem3d")) return;
   const on = state.view3d;
   map.setTerrain(on ? { source: "dem3d", exaggeration: TERRAIN_EXAGGERATION } : null);
   setRelief();
-  map.setLayoutProperty("hex3d", "visibility", on ? "visible" : "none");
   if (on && state.res !== 8) { state.res = 8; refreshLegend(); }     // 3D always shows res-8 categories
   if (fly) map.easeTo(on ? { pitch: 60, zoom: Math.max(map.getZoom(), 9.5), duration: 1200 } : { pitch: 0, bearing: 0, duration: 800 });
   if (!on) loadHexes();
@@ -1011,7 +1126,10 @@ function sync3d() {
     geometry: { type: "Point", coordinates: [f.properties.lon, f.properties.lat] } }))));
   map.getSource("pin3d").setData(fc(state.pin ? [{ type: "Feature", properties: {},
     geometry: { type: "Point", coordinates: [state.pin.lon, state.pin.lat] } }] : []));
-  if (!on) return;
+  // hex raster tiles: in 3D (they drape), and in 2D zoomed out with a coverage filter (res-8 dots)
+  const raster = (on && state.hexesOn) || rasterHexes();
+  map.setLayoutProperty("hex3d", "visibility", raster ? "visible" : "none");
+  if (!raster) return;
   map.setPaintProperty("hex3d", "raster-opacity", state.hexOpacity);
   const url = hexTileUrl();
   if (url !== state.hexTileUrl) { map.getSource("hex3d").setTiles([url]); state.hexTileUrl = url; }
@@ -1019,7 +1137,9 @@ function sync3d() {
 // in 3D a click opens the zone whose outline is under the pointer, else the res-8 hex there
 // (e.lngLat already follows the terrain)
 map.on("click", e => {
-  if (!state.view3d) return;
+  if (!state.view3d && !rasterHexes()) return;
+  // 2D with res-8 dots: a zone or point under the pointer took the click already (deck onClick)
+  if (!state.view3d && overlay.pickObject({ x: e.point.x, y: e.point.y, radius: 2 })) return;
   const p = e.point, box = [[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]];
   const z = state.layers.zones ? map.queryRenderedFeatures(box, { layers: ["zones3d"] })[0] : null;
   if (z) selectZone(z.properties.rank);
@@ -1320,7 +1440,7 @@ function redraw() {
   // the selection outline sits above the streets (still below the place names)
   const named = l => (/^sel(-halo)?$/.test(l.id) && state.nameLayerId ? l.clone({ beforeId: state.nameLayerId }) : below(l));
   // a coverage scenario replaces the gap hexes (its orange ramp must not sit next to the red)
-  const base = state.sim ? simLayer() : hexLayer;
+  const base = state.sim ? simLayer() : state.hexesOn && !rasterHexes() ? hexLayer : null;
   overlay.setProps({ layers: [base && below(base), ...under.map(named), ...top].filter(Boolean) });
 }
 
@@ -1383,7 +1503,7 @@ async function loadMeta() {
     const [s, z] = await Promise.all([fetch(`${API}/api/summary`).then(r => r.json()),
                                       fetch(`${API}/api/sites`).then(r => r.ok ? r.json() : null)]);
     state.summary = s; state.zones = z;
-    renderOverview(); renderZones(); redraw();
+    renderOverview(); renderZones(); renderQuickbar(); redraw();
     // shareable selection: ?hex=<h3 id> or ?zone=<rank> (the map view itself is in the #hash)
     const qs = new URLSearchParams(location.search);
     if (qs.get("zone")) selectZone(+qs.get("zone"));
