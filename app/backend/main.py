@@ -20,6 +20,8 @@ Endpoints
   GET /api/coverage?lat=&lon=&profile=       signal bands around one site
   GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
   GET /report/zone/{rank}.pdf             same as a PDF file (needs WeasyPrint + Pango)
+  GET /report/hex/{h3}[.pdf]              hexagon fact sheet (one A4 page)
+  GET /report/province/{name}[.pdf]       province summary; /report/district/{key}[.pdf] district summary
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from functools import lru_cache
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -35,7 +38,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from gapmap import search as place_search
-from gapmap import webdata, zone_report
+from gapmap import stats_report, webdata, zone_report
 from gapmap.config import REPO_ROOT, load_config
 from gapmap.report import render_html
 
@@ -223,7 +226,8 @@ def district(key: str):
     data = get_data()
     for d in data.districts or []:
         if d["key"] == key:
-            return {**d, "outline": webdata.area_outline(data, "district", key)}
+            return {**d, "outline": webdata.area_outline(data, "district", key),
+                    "look": stats_report.look_point(data, stats_report.area_rows(data, "district", key))}
     raise HTTPException(404, f"Unknown district '{key}'")
 
 
@@ -233,7 +237,8 @@ def province(name: str):
     data = get_data()
     for p in webdata.summary(data)["provinces"]:
         if p["name"] == name:
-            return {**p, "outline": webdata.area_outline(data, "province", name)}
+            return {**p, "outline": webdata.area_outline(data, "province", name),
+                    "look": stats_report.look_point(data, stats_report.area_rows(data, "province", name))}
     raise HTTPException(404, f"Unknown province '{name}'")
 
 
@@ -325,7 +330,13 @@ def sites():
     data = get_data()
     if data.sites is None:
         raise HTTPException(503, "No expansion zones yet – run scripts/select_sites.py")
-    return webdata.site_geojson(data.sites, data.coverage_k)
+    if "sites" not in data.cache:
+        g = webdata.site_geojson(data.sites, data.coverage_k)
+        look = stats_report.zone_look_points(data)        # Street View point: the zone's most populous hex
+        for f in g["features"]:
+            f["properties"]["look"] = look.get(f["properties"]["rank"])
+        data.cache["sites"] = g
+    return data.cache["sites"]
 
 
 def _report_context(rank: int) -> dict:
@@ -351,3 +362,63 @@ def zone_report_pdf(rank: int):
 
     return Response(render_pdf(_report_context(rank)), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="gapmap_zone_{rank}.pdf"'})
+
+
+# Stats reports of the inspector card (src/gapmap/stats_report.py). The .pdf routes come first:
+# the HTML routes' path parameters would also match "<key>.pdf".
+def _pdf_response(context: dict, template: str, filename: str) -> Response:
+    if not _pdf_available():
+        raise HTTPException(501, "PDF rendering needs WeasyPrint with the Pango library (not installed) – "
+                                 "open the HTML report and use the browser's Save as PDF")
+    from gapmap.report import render_pdf
+
+    safe = "".join(c if c.isascii() and (c.isalnum() or c in "-_") else "_" for c in filename)
+    return Response(render_pdf(context, template=template), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{safe}.pdf"'})
+
+
+def _hex_context(h3_id: str) -> dict:
+    r = stats_report.hex_report_data(get_data(), h3_id)
+    if r is None:
+        raise HTTPException(404, "Unknown or uninhabited hex")
+    return {"r": r, "pdf_available": _pdf_available()}
+
+
+def _area_context(kind: str, key: str) -> dict:
+    r = stats_report.area_report_data(get_data(), kind, key)
+    if r is None:
+        raise HTTPException(404, f"Unknown {kind} '{key}'")
+    return {"r": r, "pdf_available": _pdf_available(), "pdf_url": f"/report/{kind}/{quote(key)}.pdf"}
+
+
+@app.get("/report/hex/{h3_id}.pdf")
+def hex_report_pdf(h3_id: str):
+    return _pdf_response(_hex_context(h3_id), "hex_report.html", f"gapmap_hex_{h3_id}")
+
+
+@app.get("/report/hex/{h3_id}", response_class=HTMLResponse)
+def hex_report_html(h3_id: str):
+    """Hexagon fact sheet (one A4 page)."""
+    return HTMLResponse(render_html(_hex_context(h3_id), "hex_report.html"))
+
+
+@app.get("/report/province/{name}.pdf")
+def province_report_pdf(name: str):
+    return _pdf_response(_area_context("province", name), "area_report.html", f"gapmap_province_{name}")
+
+
+@app.get("/report/province/{name}", response_class=HTMLResponse)
+def province_report_html(name: str):
+    """Province summary (A4)."""
+    return HTMLResponse(render_html(_area_context("province", name), "area_report.html"))
+
+
+@app.get("/report/district/{key:path}.pdf")
+def district_report_pdf(key: str):
+    return _pdf_response(_area_context("district", key), "area_report.html", f"gapmap_district_{key}")
+
+
+@app.get("/report/district/{key:path}", response_class=HTMLResponse)
+def district_report_html(key: str):
+    """District summary (A4); key = district_key, e.g. sanliurfa/siverek."""
+    return HTMLResponse(render_html(_area_context("district", key), "area_report.html"))
