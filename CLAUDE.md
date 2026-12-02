@@ -369,6 +369,22 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 - Data loading must not wait for the MapLibre `load` event (it waits for all basemap tiles).
 - Basemap: CARTO Positron (free, attribution, non-commercial). URL hash `#zoom/lat/lon` = shareable view.
 - Visual check without a GUI: headless Edge `--screenshot --virtual-time-budget=60000`.
+- **Map layers (Dec 2026, branch `feature/map-layers`):** Overview → Layers has switches for zones,
+  OpenCelliD cells (ink dots, all 20,164 in one `/api/points?layer=cells` request), OSM services
+  (white discs with S / H / C / P, `/api/points?layer=services&bbox=…`, only from zoom 10; the
+  letters in the panel toggle categories) and terrain relief (MapLibre hillshade from the open AWS
+  Terrain Tiles, terrarium, inserted below `waterway`; source attribution shows only when it is on).
+  Clicking a point opens the res-8 hex under it. `?layers=cells,services,relief` (`-zones` hides
+  zones) for demo links / headless screenshots. The hex panel has "Look around" links (Google Street
+  View `map_action=pano`, Mapillary, Google satellite, OSM) at the hex centre.
+  **3D terrain rejected (user decision):** with `map.setTerrain` the deck.gl hexes stay a flat sheet at
+  sea level (labels sit on the terrain → misaligned); `_TerrainExtension` changed nothing. Native
+  MapLibre fill layers do drape correctly (tested), but that would need a second drawing path for
+  hexes / zones / selection.
+  **OpenCelliD is very uneven:** 2.4% of its cells lie east of 36° E where 28% of people live
+  (`/api/summary` → `cells`, shown in the layer note); positions follow highways and ferry routes
+  (drive / ride measurements). So the cell-distance model features are partly a data-coverage
+  proxy in the east – worth remembering when reading "nearest cell 94 km" reasons.
 
 **Roadmap (user, 2 Dec 2026; one branch per item, the user opens and merges the PRs):**
 1. Model improvement – done (`feature/model-backtest`, nothing adopted, see section 7).
@@ -376,7 +392,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 3. "Risk" → "gap score" in user-facing text – done (`feature/gap-score`).
 4. Calibrate the score – done (`feature/score-calibration`, Platt, forward ECE 0.110 → 0.010).
 5. Hex context in the panel and zone report – done (`feature/hex-context`).
-6. Map: cell stations layer, POIs, 3D terrain / hillshade, Street View / Mapillary links.
+6. Map: cell stations layer, POIs, 3D terrain / hillshade, Street View / Mapillary links – done
+   (`feature/map-layers`, branched from `feature/hex-context`; see "Map layers" above).
 7. District level (geoBoundaries ADM2) + comparison with SEGE (Sanayi ve Teknoloji Bakanlığı
    district socio-economic development index): readable for municipalities, external validation.
 8. Population check: VIIRS night lights, building footprints, district-level TÜİK population

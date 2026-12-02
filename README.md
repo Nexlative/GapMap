@@ -184,7 +184,7 @@ flowchart LR
 ## Repository structure
 ```
 ├── app/
-│   ├── backend/main.py        # FastAPI: /api/hexes, /api/hex/{h3}, /api/summary, /api/sites, /report/zone/{rank}
+│   ├── backend/main.py        # FastAPI: /api/hexes, /api/hex/{h3}, /api/summary, /api/sites, /api/points, /report/zone/{rank}
 │   └── frontend/index.html    # MapLibre + deck.gl map: overview / selection / zones panel, res 5 → 8 by zoom
 ├── configs/config.yaml        # all parameters (resolutions, 10 Mb/s threshold, model, budget)
 ├── data/                      # NOT committed – see data/README.md
@@ -297,6 +297,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
       neighbourhood, 2026 measurement), zone list, province search, shareable links (`?hex=…`, `?zone=…`)
 - [x] "What is around" a hexagon and a zone: nearest named place, schools / hospitals / health centres /
       pharmacies mapped in OpenStreetMap, peaks, rivers, lakes, road bridges, terrain (Copernicus DEM)
+- [x] Map layers: OpenCelliD mobile cells, OSM schools / health / pharmacies, terrain relief (hillshade),
+      Street View / Mapillary / satellite links in the hex panel; `?layers=cells,services,relief` in the URL
 - [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
       `/report/zone/<rank>.pdf` renders directly once WeasyPrint + Pango are installed)
 - [ ] Final report and demo
@@ -312,6 +314,7 @@ Programme: Samsung Innovation Campus (SIC) 20 – AI Capstone, Group 1.
 ## Attribution
 Speedtest® by Ookla® Global Fixed and Mobile Network Performance Maps. Ookla trademarks used under
 license and reprinted with permission. Map data © OpenStreetMap contributors. Cell data © OpenCelliD.
+Terrain relief: Mapzen Terrain Tiles on AWS (SRTM and GMTED2010 courtesy of the U.S. Geological Survey).
 
 ## License
 Code: [MIT](LICENSE). The code licence does not change the licences of the datasets above –

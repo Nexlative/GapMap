@@ -9,6 +9,7 @@ Endpoints
   GET /api/hex/{h3}                       click panel: status, speeds, risk, reasons, zone
   GET /api/summary                        country totals, provinces, zone list
   GET /api/sites                          expansion zones as GeoJSON outlines
+  GET /api/points?layer=cells|services    map points: OpenCelliD cells / OSM services (optional bbox)
   GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
   GET /report/zone/{rank}.pdf             same as a PDF file (needs WeasyPrint + Pango)
 """
@@ -27,6 +28,7 @@ from gapmap.report import render_html
 cfg = load_config()
 FRONTEND = REPO_ROOT / "app" / "frontend"
 MAX_FEATURES = 60_000          # per request; the frontend asks the user to zoom in beyond this
+MAX_POINTS = 25_000            # per point-layer request (all 20 k OpenCelliD cells fit)
 FINE_FIELDS = ["h3", "category", "population"]       # details come from /api/hex/{h3} on click
 COARSE_FIELDS = ["h3", "people", "risk_share", "underserved_hexes", "unmeasured_people", "high_risk_people"]
 
@@ -109,6 +111,23 @@ def hex_detail(h3_id: str):
     if d is None:
         raise HTTPException(404, "Unknown or uninhabited hex")
     return d
+
+
+@app.get("/api/points")
+def points(layer: str, bbox: str | None = None):
+    """Point layer of the map: 'cells' (OpenCelliD, estimated positions) or 'services' (OSM)."""
+    if layer not in webdata.POINT_LAYERS:
+        raise HTTPException(400, f"layer must be one of {list(webdata.POINT_LAYERS)}")
+    box = _parse_bbox(bbox)
+    df = webdata.point_table(get_data(), layer)
+    if df is None:
+        raise HTTPException(503, f"No data for layer '{layer}' – see data/README.md")
+    if box is not None:
+        df = webdata.in_bbox(df, box, pad=0.02)
+    truncated = len(df) > MAX_POINTS
+    if truncated:
+        df = df.head(MAX_POINTS)
+    return {"layer": layer, "count": len(df), "truncated": truncated, "items": webdata.records(df, list(df.columns), 5)}
 
 
 @app.get("/api/sites")

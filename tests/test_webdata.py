@@ -186,3 +186,32 @@ def test_load_validation_reads_calibrated_band_means(tmp_path):
         tmp_path / "validation_forward_2026_bands.csv", index=False)
     v = webdata.load_validation(tmp_path)
     assert v == {"year": 2026, "bands": {"high": 0.37, "low": 0.06}, "bands_cal": {"high": 0.39, "low": 0.06}}
+
+
+def test_point_layers(client, monkeypatch):
+    from app.backend import main
+
+    data = main.get_data()
+    assert client.get("/api/points?layer=cells").status_code == 503              # not loaded
+    assert client.get("/api/points?layer=towers").status_code == 400
+    data.cells = pd.DataFrame({"lon": [32.85, 40.0], "lat": [39.93, 40.0], "operator": ["Turkcell", "Vodafone"],
+                               "radio": ["LTE", "GSM"], "samples": [5, 2]})
+    pts = pd.DataFrame({"cat": ["school", "peak", "pharmacy"], "name": ["A", "B", ""],
+                        "lat": [39.93, 39.94, 39.95], "lon": [32.85, 32.86, 32.87]})
+    data.osm = {"points": pts}
+    j = client.get("/api/points?layer=cells").json()
+    assert j["count"] == 2 and set(j["items"][0]) == {"lon", "lat", "operator", "radio", "samples"}
+    j = client.get("/api/points?layer=cells&bbox=32,39.5,33.5,40.5").json()
+    assert j["count"] == 1 and j["items"][0]["operator"] == "Turkcell"
+    c = client.get("/api/summary").json()["cells"]
+    assert c["n"] == 2 and c["share_east"] == 0.5 and c["people_share_east"] == 0.0
+    j = client.get("/api/points?layer=services").json()
+    assert [x["cat"] for x in j["items"]] == ["school", "pharmacy"]             # peaks are not services
+    assert client.get("/api/points?layer=cells&bbox=1,2,3").status_code == 400
+
+
+def test_load_cells(tmp_path):
+    assert webdata.load_cells(tmp_path) is None
+    pd.DataFrame({"lon": [30.0], "lat": [40.0], "operator": ["Turkcell"], "radio": ["LTE"], "samples": [3],
+                  "cell": [1]}).to_parquet(tmp_path / "opencellid_tur.parquet")
+    assert list(webdata.load_cells(tmp_path).columns) == webdata.CELL_COLUMNS

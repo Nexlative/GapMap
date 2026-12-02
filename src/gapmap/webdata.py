@@ -43,6 +43,11 @@ PRIOR_COLUMNS = ["prior_log_kbps", "prior_tests"]
 # map category of a hex: status for measured hexes, risk band for unmeasured ones, "sparse" for
 # unmeasured hexes with <= 15 people and an almost empty neighbourhood (not ranked, risk 0)
 CATEGORIES = ["served", "underserved", "high", "medium", "low", "sparse"]
+# point layers of the map (GET /api/points): OpenCelliD cells and OSM services
+CELL_COLUMNS = ["lon", "lat", "operator", "radio", "samples"]
+SERVICE_CATS = ["school", "hospital", "clinic", "pharmacy"]          # same as around.SERVICES
+POINT_LAYERS = ("cells", "services")
+EAST_LON = 36.0                 # "east of 36° E" in the cell-layer note (OpenCelliD coverage check)
 
 
 @dataclass
@@ -61,6 +66,7 @@ class MapData:
     prior_label: str | None = None                       # e.g. "2023–24" (years of prior_* columns)
     around: pd.DataFrame | None = None                   # OSM + terrain context per hex, indexed by h3 (around.py)
     osm: dict | None = None                              # OSM points / river / lake samples for zone reports
+    cells: pd.DataFrame | None = None                    # OpenCelliD cells (estimated positions), CELL_COLUMNS
     _index: dict = field(default_factory=dict, repr=False)   # h3 -> row number in fine
 
     def __post_init__(self):
@@ -212,6 +218,25 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
     return out
 
 
+def point_table(data: MapData, layer: str) -> pd.DataFrame | None:
+    """Rows of a map point layer: 'cells' (OpenCelliD) or 'services' (OSM schools / health / pharmacies)."""
+    if layer == "cells":
+        return data.cells
+    if layer == "services" and data.osm is not None:
+        p = data.osm["points"]
+        return p.loc[p["cat"].isin(SERVICE_CATS), ["lon", "lat", "cat", "name"]]
+    return None
+
+
+def load_cells(inter) -> pd.DataFrame | None:
+    """OpenCelliD cells for the map layer (scripts/download_opencellid.py); None if not downloaded."""
+    path = inter / "opencellid_tur.parquet"
+    if not path.exists():
+        return None
+    have = set(pq.read_schema(path).names)
+    return pd.read_parquet(path, columns=[c for c in CELL_COLUMNS if c in have])
+
+
 def summary(data: MapData) -> dict:
     """Country totals, per-province summaries (with a bounding box for fly-to) and zone list."""
     f = data.fine
@@ -240,8 +265,14 @@ def summary(data: MapData) -> dict:
                   "risk_weighted_people": round(float(s.risk_weighted_people)),
                   "people_in_zone": round(float(s.people_in_zone))}
                  for s in data.sites.sort_values("rank").itertuples(index=False)]
+    cells = None
+    if data.cells is not None and len(data.cells):
+        # OpenCelliD is crowd-sourced and very uneven across Türkiye (panel note of the cell layer)
+        cells = {"n": len(data.cells), "east_lon": EAST_LON,
+                 "share_east": round(float((data.cells["lon"] > EAST_LON).mean()), 4),
+                 "people_share_east": round(float(f.loc[f["lon"] > EAST_LON, "population"].sum() / people), 4) if people else None}
     return {"people": round(people), "hexes": len(f), "categories": cats, "provinces": provinces,
-            "zones": zones, "validation": data.validation,
+            "zones": zones, "validation": data.validation, "cells": cells,
             "measured_share": (cats["served"]["people"] + cats["underserved"]["people"]) / people if people else 0.0}
 
 
@@ -304,6 +335,7 @@ def load(cfg: dict) -> MapData:
         if any(c in have for c in TERRAIN) else None
     data.around = load_around(cfg["paths"]["interim"], res, pd.Index(fine["h3"]), terrain)
     data.osm = load_osm_points(cfg["paths"]["interim"], cfg["grid"]["siting_resolution"])
+    data.cells = load_cells(cfg["paths"]["interim"])
     if (proc / "reasons.parquet").exists():
         data.reasons = pd.read_parquet(proc / "reasons.parquet").set_index("h3")
     if (proc / "sites.parquet").exists():
