@@ -118,6 +118,18 @@
     .prov-item { display: flex; justify-content: space-between; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
     .prov-item:hover { background: var(--plane); }
     .empty { color: var(--ink-2); padding: 18px 0; text-align: center; }
+    /* layer switches; point markers mirror the map: cell = ink dot, service = white disc with a letter */
+    .layer-row { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; cursor: pointer; }
+    .layer-row .muted { margin-left: auto; font-size: 12px; text-align: right; }
+    .mk-cell { width: 7px; height: 7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px var(--line); flex: none; margin: 0 2.5px; }
+    .mk-svc { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1.5px solid var(--ink); flex: none;
+              font-size: 9px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+    .mk-relief { width: 12px; height: 12px; border-radius: 3px; flex: none; background: linear-gradient(135deg, #fff 0%, #b9b9b5 100%); border: 1px solid var(--line); }
+    .svc-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 4px 24px; font-size: 12px; color: var(--ink-2); }
+    .svc-key span { display: inline-flex; gap: 5px; align-items: center; }
+    .svc-key .svc-tog { cursor: pointer; user-select: none; }
+    .svc-key .svc-tog.off { opacity: .35; }
+    .look { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
 
     /* map overlays */
     #status { position: absolute; bottom: 30px; left: calc(var(--side) + (100% - var(--side)) / 2); transform: translateX(-50%);
@@ -213,12 +225,28 @@ function aroundHtml(a) {
   }
   return h + `<p class="note">OpenStreetMap (ODbL) and Copernicus DEM. Schools and health centres are only partly mapped in OSM (about a third of schools in Türkiye), so “none mapped” does not mean there is none.</p>`;
 }
+// Street-level imagery around the hex centre (opens the nearest panorama / photos, if there are any)
+function lookAround(lat, lon) {
+  const ll = `${lat.toFixed(5)},${lon.toFixed(5)}`, a = (href, t) => `<a href="${href}" target="_blank" rel="noopener">${t} ↗</a>`;
+  return `<h2>Look around</h2><div class="look">
+      ${a(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll}`, "Google Street View")}
+      ${a(`https://www.mapillary.com/app/?lat=${lat.toFixed(5)}&lng=${lon.toFixed(5)}&z=15`, "Mapillary")}
+      ${a(`https://www.google.com/maps/@?api=1&map_action=map&center=${ll}&zoom=15&basemap=satellite`, "Satellite")}
+      ${a(`https://www.openstreetmap.org/#map=15/${lat.toFixed(5)}/${lon.toFixed(5)}`, "OpenStreetMap")}</div>
+    <p class="note">External sites, at the hex centre. Many villages have no street-level imagery; Street View then opens the nearest panorama it finds or none.</p>`;
+}
 const swStyle = k => CAT[k].outline ? `background:#fff;box-shadow:inset 0 0 0 1.5px ${CAT[k].hex}` : `background:${CAT[k].hex}`;
 const catSwatch = k => `<span class="sw" style="${swStyle(k)}"></span>`;
 const badge = cat => `<span class="badge">${catSwatch(cat)}${esc(CAT[cat].label)}</span>`;
 
 // ---------- state ---------------------------------------------------------------------------
-const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null };
+const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null,
+                layers: { zones: true, cells: false, services: false, relief: false }, points: { cells: null, services: null }, svcHidden: new Set() };
+// optional ?layers=cells,services,relief (and "-zones" to hide the zones), e.g. for a demo link
+for (const k of (new URLSearchParams(location.search).get("layers") || "").split(",").filter(Boolean)) {
+  const off = k.startsWith("-"), key = k.replace(/^-/, "");
+  if (key in state.layers) state.layers[key] = !off;
+}
 const statusEl = document.getElementById("status");
 const showStatus = msg => { statusEl.textContent = msg || ""; statusEl.hidden = !msg; };
 
@@ -275,15 +303,13 @@ function renderOverview() {
       <p class="note">Hexes unmeasured in 2025 that got ≥ 5 tests in ${v.year}: share really below 10 Mb/s, by the gap band the 2025 model gave them.${v.bands_cal ? ` The calibrated chance the model gave these hexes: ${["high", "medium", "low"].filter(b => b in v.bands_cal).map(b => `${b} ${pct(v.bands_cal[b])}`).join(", ")}.` : " The score ranks; it is not a probability."}</p>`;
   }
   html += `<h2>Legend <span class="muted">(H3 res ${state.res ?? "…"})</span></h2><div id="legend">${legendHtml()}</div>
-    <h2>Layers</h2>
-    <label class="legend row" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="show-zones" ${state.showZones !== false ? "checked" : ""}/>
-      Recommended expansion zones (outlines)</label>
+    <h2>Layers</h2><div id="layers">${layersHtml()}</div>
     <h2>Highest gap share by province</h2>
     ${s.provinces.slice(0, 8).map(p => `<div class="prov-item" data-prov="${esc(p.name)}"><span>${esc(p.name)}</span>
       <span class="muted">${pct(p.risk_share, 1)} · ${big(p.unmeasured_people)} unmeasured</span></div>`).join("")}
     <p class="note">Data: Speedtest® by Ookla® open data (CC BY-NC-SA), WorldPop 2025, OpenCelliD, OpenStreetMap, BTK. Non-commercial, academic use.</p>`;
   el.innerHTML = html;
-  el.querySelector("#show-zones").onchange = e => { state.showZones = e.target.checked; redraw(); };
+  bindLayers();
   bindLegend();
   el.querySelectorAll(".prov-item").forEach(x => x.onclick = () => goToProvince(x.dataset.prov));
 }
@@ -297,6 +323,46 @@ function bindLegend() {
 function refreshLegend() {
   const el = document.getElementById("legend");
   if (el) { el.innerHTML = legendHtml(); el.previousElementSibling.innerHTML = `Legend <span class="muted">(H3 res ${state.res})</span>`; bindLegend(); }
+}
+
+// ---------- layer switches ------------------------------------------------------------------
+const SVC = { school: { letter: "S", label: "School" }, hospital: { letter: "H", label: "Hospital" },
+              clinic: { letter: "C", label: "Health centre / clinic" }, pharmacy: { letter: "P", label: "Pharmacy" } };
+const RADIO = { GSM: "2G (GSM)", UMTS: "3G (UMTS)", LTE: "4G (LTE)", NR: "5G (NR)" };
+const SERVICE_ZOOM = 10;     // services are fetched for the view only from this zoom (~50 k points in Türkiye)
+function layersHtml() {
+  const L = state.layers, row = (key, marker, label, hint = "") =>
+    `<label class="layer-row"><input type="checkbox" data-layer="${key}" ${L[key] ? "checked" : ""}/>${marker}<span>${label}</span>${hint ? `<span class="muted">${hint}</span>` : ""}</label>`;
+  const n = (k, w) => state.points[k] ? `${num(state.points[k].length)} ${w}` : "";
+  const svcHint = L.services && map.getZoom() < SERVICE_ZOOM ? "zoom in to see" : L.services ? n("services", "in view") : "";
+  return row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
+    + row("cells", `<span class="mk-cell"></span>`, "Mobile cells (OpenCelliD)", L.cells ? n("cells", "in Türkiye") : "")
+    + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies (OSM)", svcHint)
+    + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
+    + row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)")
+    + `<p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network. OSM services are only partly mapped (about a third of schools). Neither layer is a coverage map.</p>`;
+}
+function cellsGap() {
+  const c = state.summary?.cells;
+  return c && c.people_share_east != null ? `: only ${pct(c.share_east, 1)} of its ${num(c.n)} cells in Türkiye lie east of ${c.east_lon}° E, where ${pct(c.people_share_east)} of people live` : "";
+}
+function bindLayers() {
+  document.querySelectorAll("#layers input[data-layer]").forEach(i => i.onchange = () => {
+    state.layers[i.dataset.layer] = i.checked;
+    if (i.dataset.layer === "relief") setRelief();
+    else if (i.dataset.layer === "zones") redraw();
+    else loadPoints();
+    refreshLayers();
+  });
+  document.querySelectorAll("#layers .svc-tog").forEach(t => t.onclick = () => {
+    const k = t.dataset.svc;
+    state.svcHidden.has(k) ? state.svcHidden.delete(k) : state.svcHidden.add(k);
+    refreshLayers(); redraw();
+  });
+}
+function refreshLayers() {
+  const el = document.getElementById("layers");
+  if (el) { el.innerHTML = layersHtml(); bindLayers(); }
 }
 
 // ---------- zones tab -----------------------------------------------------------------------
@@ -388,6 +454,7 @@ async function selectHex(h3id, fly = false) {
     <div class="legend">${order.filter(k => nb.counts[k]).map(k => `<div class="row">${`<span class="sw" style="${col(k)}"></span>`}<span>${esc(k === "uninhabited" ? "Uninhabited" : CAT[k].label)}</span><span class="val">${nb.counts[k]}</span></div>`).join("")}</div>`;
   html += `<div>${d.zone_rank ? `<button class="btn" id="go-zone">Show expansion zone #${d.zone_rank}</button>
       <a class="btn" href="${API}/report/zone/${d.zone_rank}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Zone report</a> ` : ""}<button class="btn" id="zoom-hex">Zoom to hex</button></div>
+    ${lookAround(d.lat, d.lon)}
     <p class="note">H3 ${esc(d.h3)} · ${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</p>`;
   el.innerHTML = html;
   el.querySelector("#zoom-hex").onclick = () => map.flyTo({ center: [d.lon, d.lat], zoom: 13 });
@@ -468,8 +535,21 @@ map.on("style.load", () => {
       map.setPaintProperty(l.id, "text-halo-width", /place|country|state/.test(l.id) ? 2 : 1.5);
     } catch (e) { /* layer without text */ }
   }
+  // Terrain relief: hillshade from the open AWS Terrain Tiles (USGS SRTM / GMTED2010 for Türkiye),
+  // below water, roads and the hexes. 3D terrain was tried and left out (Dec 2026): deck.gl hexes
+  // stay flat at sea level under MapLibre terrain instead of draping over it.
+  map.addSource("dem", { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 12,
+    tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+    attribution: "Terrain: Mapzen Terrain Tiles · SRTM, GMTED2010 courtesy of the U.S. Geological Survey" });
+  const below = map.getLayer("waterway") ? "waterway" : state.labelLayerId;
+  map.addLayer({ id: "relief", type: "hillshade", source: "dem", layout: { visibility: "none" },
+    paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": "#6f6f6b", "hillshade-highlight-color": "#ffffff" } }, below);
+  setRelief();
   redraw();
 });
+function setRelief() {
+  if (map.getLayer("relief")) map.setLayoutProperty("relief", "visibility", state.layers.relief ? "visible" : "none");
+}
 
 const resForZoom = z => z < 6 ? 5 : z < 7.5 ? 6 : z < 9 ? 7 : 8;
 const LABEL_ZOOM = 6.5;
@@ -486,6 +566,8 @@ function tooltip({ object, layer }) {
   if (layer.id.startsWith("hex-8")) return { html: `<b>${esc(CAT[object.category]?.label)}</b><br>${num(object.population)} people · click for details`, style };
   if (layer.id.startsWith("hex-")) return { html: `<b>${pct(object.risk_share)}</b> gap-weighted share<br>${big(object.people)} people`, style };
   if (layer.id === "zones") return { html: `<b>Expansion zone #${object.properties.rank}</b><br>${esc(object.properties.province)}`, style };
+  if (layer.id === "cells") return { html: `<b>${esc(object.operator)}</b> · ${esc(RADIO[object.radio] || object.radio)} cell<br><span style="color:#5f5f5f">Estimated position (OpenCelliD, ${num(object.samples)} samples)</span>`, style };
+  if (layer.id === "services") return { html: `<b>${esc(SVC[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
   return null;
 }
 
@@ -525,7 +607,7 @@ function overlayLayers() {
     if (f) under.push(new deck.GeoJsonLayer({ id: "sel-zone-mask", data: [zoneMask(f)], filled: true, stroked: false,
       getFillColor: [250, 250, 248, 150], pickable: false }));
   }
-  if (state.zones && state.showZones !== false) {
+  if (state.zones && state.layers.zones) {
     under.push(new deck.GeoJsonLayer({ id: "zones-halo", data: state.zones, filled: false, stroked: true, pickable: false,
       getLineColor: [...WHITE, 220], lineWidthUnits: "pixels", getLineWidth: near ? 4.5 : 3, updateTriggers: { getLineWidth: near } }));
     under.push(new deck.GeoJsonLayer({ id: "zones", data: state.zones, filled: false, stroked: true, pickable: true,
@@ -535,6 +617,25 @@ function overlayLayers() {
       getPosition: f => [f.properties.lon, f.properties.lat], getText: f => String(f.properties.rank), getSize: 12,
       getColor: [...INK, 255], fontWeight: 700, outlineWidth: 3, outlineColor: [...WHITE, 240],
       fontSettings: { sdf: true }, characterSet: "0123456789" }));
+  }
+  // point layers: a click on a point opens the res-8 hex under it (when single hexes are shown)
+  const toHex = ({ object }) => { if (object && state.res === 8) selectHex(h3.latLngToCell(object.lat, object.lon, 8)); };
+  const z = map.getZoom();
+  if (state.layers.cells && state.points.cells) {
+    const r = z < 7 ? 1.1 : z < 9 ? 2 : 3.5;
+    under.push(new deck.ScatterplotLayer({ id: "cells", data: state.points.cells, pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: r, getFillColor: [...INK, z < 7 ? 110 : 230],
+      stroked: z >= 7, lineWidthUnits: "pixels", getLineWidth: 1.2, getLineColor: [...WHITE, 230],
+      updateTriggers: { getRadius: r, getFillColor: z < 7 } }));
+  }
+  if (state.layers.services && state.points.services && z >= SERVICE_ZOOM) {
+    const svc = state.svcHidden.size ? state.points.services.filter(d => !state.svcHidden.has(d.cat)) : state.points.services;
+    under.push(new deck.ScatterplotLayer({ id: "services", data: svc, pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: 6.5, getFillColor: [...WHITE, 245],
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...INK, 255] }));
+    under.push(new deck.TextLayer({ id: "services-letter", data: svc, pickable: false,
+      getPosition: d => [d.lon, d.lat], getText: d => SVC[d.cat]?.letter || "?", getSize: 8.5, fontWeight: 700,
+      getColor: [...INK, 255], fontSettings: { sdf: true }, characterSet: "SHCP?" }));
   }
   if (s?.type === "hex") {
     // outline as a closed path from h3-js (an unfilled H3HexagonLayer drew nothing in testing)
@@ -589,6 +690,31 @@ async function loadHexes() {
   redraw();
 }
 
+// Point layers: all ~20 k cells in one request (once); services only for the view from SERVICE_ZOOM.
+const pointCtrl = {};
+async function loadPoints() {
+  const jobs = [];
+  if (state.layers.cells && !state.points.cells) jobs.push(["cells", ""]);
+  if (state.layers.services && map.getZoom() >= SERVICE_ZOOM) {
+    const b = map.getBounds();
+    jobs.push(["services", `&bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(",")}`]);
+  }
+  for (const [layer, q] of jobs) {
+    if (pointCtrl[layer]) pointCtrl[layer].abort();
+    pointCtrl[layer] = new AbortController();
+    try {
+      const r = await fetch(`${API}/api/points?layer=${layer}${q}`, { signal: pointCtrl[layer].signal });
+      if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+      state.points[layer] = (await r.json()).items;
+    } catch (e) {
+      if (e.name !== "AbortError") showStatus(`${layer === "cells" ? "Mobile cells" : "Services"}: ${e.message}`);
+      continue;
+    }
+  }
+  refreshLayers();
+  redraw();
+}
+
 async function loadMeta() {
   try {
     const [s, z] = await Promise.all([fetch(`${API}/api/summary`).then(r => r.json()),
@@ -606,12 +732,13 @@ async function loadMeta() {
 }
 
 let timer = null;
-map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(loadHexes, 200); });
+map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(() => { loadHexes(); if (state.layers.services) loadPoints(); }, 200); });
 map.on("zoomend", () => redraw());
 document.addEventListener("keydown", e => { if (e.key === "Escape" && state.selected) { state.selected = null; redraw(); } });
 // start right away: waiting for the map "load" event would also wait for every basemap tile
 loadHexes();
 loadMeta();
+if (state.layers.cells || state.layers.services) loadPoints();
 </script>
 </body>
 </html>
