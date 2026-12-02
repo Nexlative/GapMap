@@ -410,8 +410,18 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   - Zone report header: "Districts: A (74%), B (23%), C (2%)" (people share, top 3 + "and N more").
     All 50 reports still print as exactly 2 A4 pages (headless Edge, Dec 2026).
   - Backgrounds (Layers → Map / Satellite / Night lights) + hex-opacity slider (deck `opacity`).
-    Satellite = Esri World Imagery tiles (attribution shown; check Esri's terms before any public
-    or commercial deployment). Night lights = `/api/tiles/nightlights/{z}/{x}/{y}.png` rendered
+    Satellite = **EOxCloudless Sentinel-2 2025** (user decision 2 Dec 2026, branch
+    `fix/satellite-eox`): `tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/
+    GoogleMapsCompatible/{z}/{y}/{x}.jpg`, no key, CC BY-NC-SA 4.0 (non-commercial incl. academic /
+    university projects; commercial needs a paid EOX licence; 2016–17 layers are CC BY 4.0).
+    Required credit: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains
+    modified Copernicus Sentinel data 2025)". 10 m pixels: villages and fields, not houses (the
+    panel's Google satellite link gives detail). Esri World Imagery was dropped: its keyless legacy
+    `server.arcgisonline.com` endpoint has unclear current terms (Esri moved users to the keyed
+    service in 2022 – blog not readable here), and the current service needs an ArcGIS Location
+    Platform account + API key; the Location Platform agreement allows basemap output only for
+    visualisation in the customer's app, with attribution, caching only per HTTP cache headers.
+    Night lights = `/api/tiles/nightlights/{z}/{x}/{y}.png` rendered
     from `viirs_tur_<year>.tif` by `src/gapmap/tiles.py` (nearest pixel, log ramp 0.3–300 nW,
     lru-cached, 15–270 ms per tile, source maxzoom 9). Both rasters go below `aeroway-runway`
     (above land and water fills). In both modes the basemap's road / bridge / building layers are
