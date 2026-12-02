@@ -20,6 +20,9 @@
       --radius: 10px; --side: 360px; --gap: 12px; --insp: 380px;
     }
     * { box-sizing: border-box; }
+    /* the hidden attribute must always win: id rules such as #insp { display: flex } override the
+       browser's own [hidden] style, and the card stayed on screen at start-up and after × */
+    [hidden] { display: none !important; }
     html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane); }
     #map { position: absolute; inset: 0; }
 
@@ -231,7 +234,6 @@
     .deck-tooltip { font: 12.5px/1.4 system-ui, sans-serif !important; }
     /* Street View viewer: the nearest panorama (server lookup) in a Maps Embed iframe */
     #sv { position: fixed; inset: 0; z-index: 30; background: rgba(20, 20, 20, .55); display: flex; align-items: center; justify-content: center; }
-    #sv[hidden] { display: none; }
     #sv .card { width: min(1180px, 94vw); height: min(760px, 88vh); background: var(--surface); border-radius: 14px; overflow: hidden;
                 display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
     #sv header { background: var(--ink); color: #fff; padding: 10px 14px; display: flex; gap: 12px; align-items: center; }
