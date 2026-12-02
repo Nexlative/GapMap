@@ -445,7 +445,7 @@ function layersHtml() {
   const telHint = L.telecom && z < TELECOM_ZOOM ? "zoom in to see" : L.telecom ? n("telecom", "in Türkiye") : "";
   const lte = state.summary?.lte;
   const bgNote = { satellite: imagery ? esc(imagery.note) : imagery === null ? "Satellite imagery is not available (the API did not answer)." : "",
-    night: `VIIRS night lights ${state.summary?.night_year ?? ""} (Earth Observation Group, Payne Institute, Colorado School of Mines; annual average, masked), drawn only for Türkiye's surroundings. Lower the hex opacity to see them. Brighter = more light at night; a dark village is not necessarily offline.`,
+    night: `VIIRS night lights ${state.summary?.night_year ?? ""} (Earth Observation Group, Payne Institute, Colorado School of Mines; annual average, masked), drawn only inside Türkiye; the map around it is darkened and hexes are drawn as coloured outlines. Brighter = more light at night; a dark village is not necessarily offline.`,
     physical: `<span class="elev-key" style="background:linear-gradient(90deg, ${ELEV_STOPS.filter(s => s[0] >= 0).map(s => `${s[1]} ${(100 * s[0] / ELEV_MAX).toFixed(1)}%`).join(", ")})"></span>`
       + `<span class="elev-lbl"><span>0 m</span><span>1,000</span><span>2,000</span><span>3,000</span><span>4,000+</span></span>`
       + `Elevation colours and relief shading from the open Terrain Tiles (SRTM, about 30–90 m; Mapzen / AWS). Hexes are drawn as coloured outlines on this background.`,
@@ -842,6 +842,7 @@ const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getToolt
 map.addControl(overlay);
 map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
 map.on("style.load", () => {
+  state.basemapIds = new Set(map.getStyle().layers.map(l => l.id));      // before our own layers
   const symbols = map.getStyle().layers.filter(l => l.type === "symbol");
   state.labelLayerId = (symbols[0] || {}).id;
   // basemap labels sit above the data: darker text and a stronger white halo keep them readable
@@ -874,7 +875,6 @@ map.on("style.load", () => {
     attribution: "Terrain: Mapzen Terrain Tiles · SRTM, GMTED2010 courtesy of the U.S. Geological Survey" });
   map.addLayer({ id: "physical", type: "raster", source: "physical", layout: { visibility: "none" } },
     map.getLayer("relief") ? "relief" : bgBelow);
-  state.waterColor = map.getLayer("water") ? map.getPaintProperty("water", "fill-color") : null;
   imageryReady.then(src => {
     if (!src || map.getSource("satellite")) return;
     map.addSource("satellite", { type: "raster", tileSize: src.tileSize, maxzoom: src.maxzoom, tiles: src.tiles,
@@ -997,11 +997,39 @@ function setRelief() {
 // On physical / satellite / night lights the basemap's white roads would dominate (and on the dark
 // night raster they look like lit streets), so roads, bridges and buildings are hidden there.
 const ROAD_LAYER = /^(tunnel|road|bridge|building|aeroway)/;
-const ATLAS_WATER = "#a9c8e0";
+// Basemap paint per background: physical = atlas-blue water; night = a dark basemap, so the night
+// raster (clipped to Türkiye by the API) has no light frame around it, with light labels.
+// Neighbouring countries stay a dark grey (no night-light data there), Türkiye's unlit land is the
+// raster's darker navy. Originals are saved on first change and restored for the other backgrounds.
+const BASEMAP_PAINT = {
+  physical: l => l.id === "water" ? { "fill-color": "#a9c8e0" } : null,
+  night: l => l.type === "background" ? { "background-color": "#1b1e27" }
+    : l.id === "water" ? { "fill-color": "#0e1320" }
+    : l.type === "fill" ? { "fill-color": "rgba(0, 0, 0, 0)" }
+    : l.id === "waterway" ? { "line-color": "#1f2a3a" }
+    : l.id.startsWith("boundary") ? { "line-color": l.id === "boundary_country_inner" ? "#5a606e" : "#3a3f4c" }
+    : l.type === "symbol" ? { "text-color": "#ecece8", "text-halo-color": "rgba(12, 14, 22, 0.9)" } : null,
+};
+const basemapOriginal = new Map();
+function setBasemapPaint() {
+  const rule = BASEMAP_PAINT[state.background];
+  for (const l of map.getStyle()?.layers || []) {
+    if (!state.basemapIds?.has(l.id)) continue;           // our own layers keep their paint
+    const want = rule ? rule(l) || {} : {};
+    for (const [k, v] of Object.entries(want)) {
+      const key = `${l.id}|${k}`;
+      if (!basemapOriginal.has(key)) basemapOriginal.set(key, map.getPaintProperty(l.id, k));
+      map.setPaintProperty(l.id, k, v);
+    }
+    for (const [key, v] of basemapOriginal) {           // restore what this background does not change
+      const [id, k] = key.split("|");
+      if (id === l.id && !(k in want)) map.setPaintProperty(id, k, v);
+    }
+  }
+}
 function setBackground() {
   for (const id of ["physical", "satellite", "night"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", state.background === id ? "visible" : "none");
-  if (map.getLayer("water") && state.waterColor)
-    map.setPaintProperty("water", "fill-color", state.background === "physical" ? ATLAS_WATER : state.waterColor);
+  setBasemapPaint();
   for (const l of map.getStyle()?.layers || []) {
     if (l.type !== "symbol" && ROAD_LAYER.test(l.id)) map.setLayoutProperty(l.id, "visibility", state.background === "map" ? "visible" : "none");
   }
@@ -1020,7 +1048,7 @@ const fineLine = d => d.category === "sparse" ? SPARSE_LINE : [255, 255, 255, 20
 // On the satellite background the hexes are drawn as coloured outlines over a faint tint, so the
 // imagery stays visible (user request, Dec 2026). The tint keeps them clickable (fully transparent
 // fills are not picked) and still shows the category when hexes are only a few pixels wide.
-const outlineMode = () => state.background === "satellite" || state.background === "physical";
+const outlineMode = () => state.background !== "map";      // physical, satellite, night lights
 const OUTLINE_FILL_ALPHA = 28;
 const OUTLINE_ORDER = ["sparse", "served", "low", "medium", "high", "underserved"];   // later = on top
 const fineColorOutline = d => d.category === "sparse" ? [250, 250, 248, 12]

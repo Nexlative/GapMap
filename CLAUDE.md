@@ -466,6 +466,17 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     (above land and water fills). In both modes the basemap's road / bridge / building layers are
     hidden: white roads dominated the imagery, and on the dark night raster they looked like lit
     streets.
+    **Night lights clipped + dark basemap (user feedback 2 Dec 2026: "shows as a rectangle, blends
+    badly with the hexes"; branch `feature/night-lights-clip`):** `NightLights.from_tif(path,
+    clip=paths.boundary)` rasterises the ADM0 outline onto the VIIRS grid (all_touched, 64% of the
+    window, ~2.7 s once on the first tile) and tiles are transparent outside it. In night mode the
+    basemap goes dark (`BASEMAP_PAINT.night` in index.html: background `#1b1e27` = neighbouring
+    countries without data, water `#0e1320`, land fills transparent, dim boundaries, light labels
+    `#ecece8` with a dark halo); Türkiye's unlit land is the raster's darker navy. Original paint
+    is saved on first change and restored on other backgrounds (`setBasemapPaint`, only the
+    basemap's own layers – ids recorded at style load). Hexes use the outline style on every
+    background except Map (`outlineMode`). High-gap `#0f4a96` outlines on the navy are the weakest
+    contrast (≈ 2.2:1) – readable as 2–3 px lines but worth knowing.
   - Layers: "4G sites" = `lte_sites.parquet` (40,724 shown; 2,259 with cell spread > 10 km left
     out, `LTE_MAX_SPREAD_KM`; 64% last seen before 2021), drawn as rings of radius max(spread,
     300 m) from zoom 9 plus a dot, with operator toggles. Filled circles stacked to solid black in

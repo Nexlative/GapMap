@@ -30,3 +30,35 @@ def test_tiles_inside_and_outside_the_raster():
     assert (a[..., :3].astype(int).sum(-1) > 600).any()      # the bright pixel is there
     from PIL import Image
     assert Image.open(io.BytesIO(nl.png(6, 38, 24))).size == (256, 256)
+
+
+def test_mask_clips_the_tiles_to_the_country():
+    data = np.full((40, 80), 50.0, np.float32)
+    mask = np.zeros((40, 80), bool)
+    mask[:, :40] = True                                      # only the western half is "inside"
+    full = NightLights(data, west=34.0, north=40.0, res_deg=0.025).rgba(6, 38, 24)
+    clipped = NightLights(data, west=34.0, north=40.0, res_deg=0.025, mask=mask).rgba(6, 38, 24)
+    assert 0 < (clipped[..., 3] > 0).sum() < (full[..., 3] > 0).sum()
+    lon, lat = tile_lonlat(6, 38, 24)
+    rows = (lat > 39.05) & (lat < 39.95)                     # inside the raster window
+    assert clipped[rows][:, lon > 35.05, 3].max() == 0       # east of the mask edge (35.0 E): transparent
+    assert clipped[rows][:, (lon > 34.05) & (lon < 34.95), 3].min() == 255   # west of it: drawn
+    # a mask with nothing inside the tile gives no tile at all
+    assert NightLights(data, 34.0, 40.0, 0.025, mask=np.zeros((40, 80), bool)).rgba(6, 38, 24) is None
+
+
+def test_from_tif_with_a_clip_polygon(tmp_path):
+    import json
+
+    import rasterio
+    from rasterio.transform import from_origin
+    tif = tmp_path / "viirs_tur_2025.tif"
+    with rasterio.open(tif, "w", driver="GTiff", height=40, width=80, count=1, dtype="float32", crs="EPSG:4326",
+                       transform=from_origin(34.0, 40.0, 0.025, 0.025)) as r:
+        r.write(np.full((1, 40, 80), 50.0, np.float32))
+    clip = tmp_path / "adm0.geojson"
+    clip.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+        "geometry": {"type": "Polygon", "coordinates": [[[34, 39], [35, 39], [35, 40], [34, 40], [34, 39]]]}}]}))
+    nl = NightLights.from_tif(tif, clip=clip)
+    assert nl.mask is not None and 0.45 < nl.mask.mean() < 0.6     # about the western half (all_touched)
+    assert NightLights.from_tif(tif).mask is None
