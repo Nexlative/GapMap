@@ -40,6 +40,11 @@
   .box { background: var(--plane); border-radius: 2.5mm; padding: 3mm 4mm; margin-top: 3mm; font-size: 8.8pt; }
   .warn { border-left: 3px solid #d99a00; background: #fff6df; padding: 2mm 3mm; font-size: 8.8pt; margin-top: 3mm; }
   .page-break { break-before: page; }
+  .box.small { font-size: 8.5pt; line-height: 1.4; }
+  table.tight { font-size: 8.5pt; }
+  table.tight td.mono { font-size: 7.5pt; }
+  footer { font-size: 7pt !important; }
+  .warn { font-size: 8.5pt; }
   .mono { font-family: ui-monospace, Consolas, monospace; font-size: 8pt; }
   .ok { color: #0a7a1e; font-weight: 600; } .bad { color: #b3261e; font-weight: 600; }
   footer { margin-top: 6mm; padding-top: 2mm; border-top: 1px solid var(--line); font-size: 7.5pt; color: var(--ink-2); }
@@ -79,19 +84,18 @@
       <p class="note">Each hexagon ≈ 0.8 km². Uninhabited land is left blank. Outline = the zone (a res-6 cell and its neighbours).</p>
     </div>
     <div>
-      <h2>Legend</h2>
-      <div class="legend">
-        {% for l in z.legend %}<div><span class="sw" style="{{ l.style }}"></span>{{ l.label }}</div>{% endfor %}
-        <div><span class="zone-sw"></span>Expansion zone</div>
-      </div>
-      <h2>People by status</h2>
+      <h2>Map colours · people by status</h2>
       <div class="stack">{% for s in z.status_mix %}<span style="flex:{{ s.people }};{{ s.style }}"></span>{% endfor %}</div>
       <table style="margin-top:2mm">
         {% for s in z.status_mix %}<tr><td><span class="sw" style="{{ s.style }};display:inline-block;vertical-align:middle;margin-right:1.5mm"></span>{{ s.label.split(' (')[0] }}</td>
           <td class="n">{{ s.people|big }}</td><td class="n">{{ s.share|pct }}</td></tr>{% endfor %}
       </table>
+      <p class="note">Served / underserved = measured (≥ / &lt; 10 Mb/s); gap bands = model estimate for hexagons with
+        &lt; 5 tests; sparse = ≤ 15 people, not ranked (outline). Black outline = the expansion zone.</p>
     </div>
   </div>
+
+  {% if z.special_hexes %}<div class="warn" style="margin-top:3mm">{{ z.special_hexes }} hexagon{{ "" if z.special_hexes == 1 else "s" }} in this zone {{ "is" if z.special_hexes == 1 else "are" }} at least half industrial, airport, military or port land (OpenStreetMap). WorldPop can count those buildings as homes, so their people are discounted in the ranking.</div>{% endif %}
 
   <h2>Why the model sees a gap here</h2>
   {% if z.reasons %}
@@ -104,24 +108,23 @@
   {% else %}<p class="note">No SHAP explanations for hexes in this zone.</p>{% endif %}
 
   <div class="page-break"></div>
-  {% if z.special_hexes %}<div class="warn" style="margin-top:0">{{ z.special_hexes }} hexagon{{ "" if z.special_hexes == 1 else "s" }} in this zone {{ "is" if z.special_hexes == 1 else "are" }} at least half industrial, airport, military or port land (OpenStreetMap). WorldPop can count those buildings as homes, so their people are discounted in the ranking.</div>{% endif %}
+
 
   <h2>Unmeasured hexagons with the largest gap (people × gap score)</h2>
   {% if z.top_hexes %}
-  <table>
-    <tr><th>Hexagon (H3)</th><th class="n">People</th><th class="n">Gap score</th><th class="n">Chance &lt; 10 Mb/s</th><th>Strongest specific reason</th><th class="n">{{ z.validation.year if z.validation else "Later" }} measurement</th></tr>
-    {% for h in z.top_hexes %}<tr><td class="mono">{{ h.h3 }}</td><td class="n">{{ h.people|num }}</td><td class="n">{{ '%.2f'|format(h.score) }} ({{ h.band }})</td>
-      <td class="n">{{ h.chance|pct if h.chance is not none else "–" }}</td>
+  <table class="tight">
+    <tr><th>Hexagon (H3)</th><th class="n">People</th><th class="n">Gap score · chance &lt; 10 Mb/s</th><th>Strongest specific reason</th><th class="n">{{ z.validation.year if z.validation else "Later" }} measurement</th></tr>
+    {% for h in z.top_hexes %}<tr><td class="mono">{{ h.h3 }}</td><td class="n">{{ h.people|num }}</td><td class="n">{{ '%.2f'|format(h.score) }} {{ h.band }}{% if h.chance is not none %} · {{ h.chance|pct }}{% endif %}</td>
       <td>{{ h.reason or "–" }}</td>
       <td class="n">{% if h.later and h.later.tests >= 5 %}<span class="{{ 'bad' if h.later.mbps < 10 else 'ok' }}">{{ '%.1f'|format(h.later.mbps) }} Mb/s</span>{% elif h.later %}<span class="note">{{ h.later.tests }} test{{ "" if h.later.tests == 1 else "s" }}</span>{% else %}–{% endif %}</td></tr>{% endfor %}
   </table>
-  <p class="note">Sorted by people × gap score. The gap score ranks hexagons (0–1). The chance is the same score calibrated on hexagons that got measured a year later (2024 → 2025); in the {{ z.validation.year if z.validation else "later" }} check it matched the measured shares within a few points per band. A later measurement needs ≥ 5 tests to count.</p>
+  <p class="note">Sorted by people × gap score. Chance = the gap score calibrated on hexagons measured a year later (see the check below). A later measurement needs ≥ 5 tests.</p>
   {% else %}<p class="note">No unmeasured hexagons in this zone.</p>{% endif %}
 
   <div class="two" style="grid-template-columns:1fr 1fr">
     <div>
       <h2>Zone compared with Türkiye</h2>
-      <table>
+      <table class="tight">
         <tr><th>Median of inhabited hexes</th><th class="n">Zone</th><th class="n">Türkiye</th></tr>
         {% for c in z.compare %}<tr><td>{{ c.label }}</td><td class="n">{{ c.zone }}</td><td class="n">{{ c.turkey }}</td></tr>{% endfor %}
       </table>
@@ -130,7 +133,7 @@
     <div>
       <h2>How reliable is the gap score?</h2>
       {% if z.validation %}
-      <div class="box">The 2025 model was checked against {{ z.validation.year }} measurements of hexagons it had to predict
+      <div class="box small">The 2025 model was checked against {{ z.validation.year }} measurements of hexagons it had to predict
         (unmeasured in 2025, ≥ 5 tests in {{ z.validation.year }}). Share really below 10 Mb/s by the band the model gave:
         <b>high {{ z.validation.bands.high|pct }}</b>, medium {{ z.validation.bands.medium|pct }}, low {{ z.validation.bands.low|pct }}.
         {% if z.validation.bands_cal %}The calibrated chance the model gave them: high {{ z.validation.bands_cal.high|pct }},
@@ -141,8 +144,22 @@
     </div>
   </div>
 
+  {% if z.around %}{% set a = z.around %}
+  <h2>In and around the zone</h2>
+  <div class="box small">
+    <b>Mapped in OSM inside the zone:</b> {{ a.counts.school }} school{{ "" if a.counts.school == 1 else "s" }} ·
+    {{ a.counts.hospital }} hospital{{ "" if a.counts.hospital == 1 else "s" }} · {{ a.counts.clinic }} health centre{{ "" if a.counts.clinic == 1 else "s" }} / clinic{{ "" if a.counts.clinic == 1 else "s" }} ·
+    {{ a.counts.pharmacy }} pharmac{{ "y" if a.counts.pharmacy == 1 else "ies" }} · {{ a.counts.bridge }} road bridge{{ "" if a.counts.bridge == 1 else "s" }}
+    (lower bounds: OSM has about a third of Türkiye's schools).<br>
+    <b>Named places:</b> {{ a.n_places }}{% if a.places %} – largest: {% for p in a.places %}{{ p.name }}{{ ", " if not loop.last }}{% endfor %}{% endif %}.<br>
+    {% if a.rivers %}<b>Rivers:</b> {{ a.rivers|join(", ") }}. {% endif %}{% if a.lakes %}<b>Lakes / reservoirs:</b> {{ a.lakes|join(", ") }}. {% endif %}
+    {% if a.peak %}<b>Highest named peak:</b> {{ a.peak.name }} ({{ a.peak.ele|num }} m). {% endif %}
+    {% if a.elev %}<b>Inhabited hexagons</b> at {{ a.elev.min|num }}–{{ a.elev.max|num }} m (Copernicus DEM).{% endif %}
+  </div>
+  {% endif %}
+
   <h2>Method in brief</h2>
-  <div class="box">
+  <div class="box small">
     Türkiye is split into H3 hexagons (res 8, ~0.8 km²). Hexagons with ≥ 5 fixed-broadband speed tests (Ookla 2025) are
     <i>measured</i>; for the others a LightGBM classifier gives a gap score for "below 10 Mb/s", the ITU / UN 2030 target.
     Features: population, distances to cities, roads and mobile cells (per operator), OpenStreetMap land use and BTK
@@ -154,7 +171,7 @@
 
   <footer>
     Data: Speedtest® by Ookla® Global Fixed and Mobile Network Performance Maps (CC BY-NC-SA 4.0) · WorldPop 2025 (CC BY 4.0) ·
-    OpenCelliD (CC BY-SA 4.0) · © OpenStreetMap contributors (ODbL) · BTK 2025 · geoBoundaries. Non-commercial academic project:
+    OpenCelliD (CC BY-SA 4.0) · © OpenStreetMap contributors (ODbL) · Copernicus DEM GLO-90 (© DLR / Airbus, ESA) · BTK 2025 · geoBoundaries. Non-commercial academic project:
     SIC 20 AI Capstone, Group 1 (Samsung Innovation Campus). Zone centre {{ '%.4f'|format(z.lat) }}, {{ '%.4f'|format(z.lon) }}.
   </footer>
 </div>

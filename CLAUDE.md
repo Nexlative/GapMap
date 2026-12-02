@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (73 tests as of the score calibration).
+- `pytest` must pass before every commit (76 tests as of the hex context).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
@@ -247,6 +247,25 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   the real number (6×), clinics / ASM uneven (199×) → panel may say "mapped in OSM", never "no
   school". **Backtest: no context distance helps** (all diffs within ±0.006, CIs include 0) –
   settlement hierarchy is already in dist_city_km / roads / population → used only for the panel.
+  Health tagging fix (`osm_context.refine_health`, applied when the context table is built and when
+  the web app loads the points): 242 OSM "hospitals" named like ASM / sağlık ocağı / sağlık evi /
+  ağız-diş / tıp merkezi / poliklinik / dispanser / diyaliz become "clinic"; 38 "clinics" named
+  "... Hastanesi" become "hospital"; unnamed points keep their tag.
+- **"What is around" (Dec 2026, branch `feature/hex-context`, `src/gapmap/around.py`):** the map
+  panel shows "Near <place> (village, 1.9 km)" under the province, and a section with school /
+  hospital / health centre / pharmacy (count in the hex or nearest distance + name, "none mapped
+  within 50 km" beyond), peak (≤ 15 km, name + elevation), river (≤ 10 km), lake (≤ 10 km), stream
+  (≤ 2 km), road bridges within ~1 km, terrain (elevation, slope, flat / steep). The zone report
+  page 2 has "In and around the zone": OSM counts inside the zone, named places ordered by the
+  people in their hex, rivers / lakes crossing the zone, highest named peak, elevation range of
+  inhabited hexes. Texts say "mapped in OSM" / "lower bounds". Web app start-up ~11 s (OSM points
+  get their res-6 parent at load). Lakes = natural=water areas ≥ 0.05 km² WITHOUT water=river /
+  canal / stream / ditch / drain / … (river beds were listed as lakes; 3,578 → 2,798 lakes).
+  **Zone report is full:** to keep 2 A4 pages the separate legend block was dropped (the status
+  table carries the colour key), the top-hex table shows 5 rows with "gap score band · chance" in
+  one cell, the land-use warning moved to page 1, and page 2 uses 8.5 pt boxes / tables. All 50
+  reports print as exactly 2 pages (headless Edge --print-to-pdf, Dec 2026); measured content:
+  page 1 ≤ 260 mm, page 2 ≤ 264 mm of 267 mm. Any addition must be re-checked on all 50 zones.
 - Mobile Ookla 2024 downloaded for the backtest (4 quarters, 1.5 min; 45,955 hexes, 543 k tests):
   the hex's own mobile speed / tests and 2- / 5-ring mobile neighbours **do not help** (backtest
   R² −0.004…+0.004, forward −0.002…−0.006, ROC ±0.004, all CIs include 0). Model phase closed
@@ -356,8 +375,7 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 2. Sparse status – done (`feature/sparse-status`).
 3. "Risk" → "gap score" in user-facing text – done (`feature/gap-score`).
 4. Calibrate the score – done (`feature/score-calibration`, Platt, forward ECE 0.110 → 0.010).
-5. Hex context in the panel and zone report (`osm_context_r8.parquet` is built; schools / clinics
-   are incompletely mapped → "mapped in OSM", never "no school").
+5. Hex context in the panel and zone report – done (`feature/hex-context`).
 6. Map: cell stations layer, POIs, 3D terrain / hillshade, Street View / Mapillary links.
 7. District level (geoBoundaries ADM2) + comparison with SEGE (Sanayi ve Teknoloji Bakanlığı
    district socio-economic development index): readable for municipalities, external validation.

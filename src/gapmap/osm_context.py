@@ -10,6 +10,8 @@ counts varied 55× per person), so a COUNT is only a model feature after a per-p
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -24,6 +26,7 @@ AREA_TAGS = [("amenity", v) for v in ("school", "kindergarten", "university", "c
             [("healthcare", v) for v in ("hospital", "clinic", "centre", "doctor", "pharmacy")] + \
             [("natural", "water")]
 MIN_LAKE_KM2 = 0.05
+RUNNING_WATER = {"river", "canal", "stream", "ditch", "drain", "wastewater", "lock", "rapids", "riverbank"}
 
 
 def poi_category(tags) -> str | None:
@@ -41,6 +44,27 @@ def poi_category(tags) -> str | None:
     if amenity in ("clinic", "doctors") or health in ("clinic", "centre", "doctor"):
         return "clinic"
     return None
+
+
+# OSM tags many family health centres, health posts, dental and medical centres as amenity=hospital
+# (~220 of 2,110 in Dec 2026). Their names say what they are, so names decide between the two.
+CLINIC_NAME = re.compile(r"sağlık\s*ev|sağlık\s*oca|aile\s*sağlı|aile\s*hekim|\basm\b|ağız|\bdiş|sağlık\s*merkez|"
+                         r"tıp\s*merkez|poli[ck]li?n|polikinl|dispanser|laboratuvar|diyaliz|hemodiyaliz")
+HOSPITAL_NAME = re.compile(r"hastane|hospital")
+
+
+def _tr_lower(s: pd.Series) -> pd.Series:
+    return s.fillna("").str.replace("İ", "i").str.replace("I", "ı").str.lower()
+
+
+def refine_health(points: pd.DataFrame) -> pd.DataFrame:
+    """Re-label health points by name: 'hospital' named like a clinic -> 'clinic', 'clinic' named
+    '... Hastanesi' -> 'hospital'. Unnamed points keep their OSM tag."""
+    name = _tr_lower(points["name"])
+    cat = points["cat"].copy()
+    cat[(cat == "hospital") & name.str.contains(CLINIC_NAME) & ~name.str.contains(HOSPITAL_NAME)] = "clinic"
+    cat[(cat == "clinic") & name.str.contains(HOSPITAL_NAME)] = "hospital"
+    return points.assign(cat=cat)
 
 
 def _ele(tags) -> float:
@@ -97,7 +121,9 @@ def read_osm_context(pbf_path, step_km: float = 0.2) -> dict[str, pd.DataFrame]:
                     pts.append(("bridge", name or tags.get("bridge:name", ""), mid.lat, mid.lon, np.nan))
             elif obj.is_area():
                 cat = poi_category(tags)
-                is_lake = tags.get("natural") == "water"
+                # natural=water also draws river beds and canals (water=river / canal / ...); only
+                # standing water counts as a lake
+                is_lake = tags.get("natural") == "water" and tags.get("water") not in RUNNING_WATER
                 if not cat and not is_lake:
                     continue
                 geom = wkb.loads(fab.create_multipolygon(obj), hex=True)
@@ -152,7 +178,7 @@ def context_features(grid: pd.DataFrame, ctx: dict[str, pd.DataFrame], resolutio
     """Per hex (grid: h3, lat, lon): counts and nearest distance / name per category.
     Numeric columns are model candidates; *_name columns are for the panel and the report."""
     out = pd.DataFrame({"h3": grid["h3"].to_numpy()})
-    p = ctx["points"]
+    p = refine_health(ctx["points"])
     for cat in POI_CATS:
         sub = p[p["cat"] == cat].reset_index(drop=True)
         out[f"n_{cat}"] = count_in_hex(grid, sub, resolution)
