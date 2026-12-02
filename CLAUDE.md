@@ -467,6 +467,40 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   - Headless check: `cdp_shots.py`-style DevTools script (websocket-client is installed) can type
     into the search box; plain `--screenshot` cannot.
 
+- **Coverage scenario / RF simulator (Dec 2026, branch `feature/rf-simulator`, user choice "signal +
+  people": no Mb/s, no costs).** `src/gapmap/rf.py`, config `rf` (profiles lte800 / lte1800: EIRP
+  61 dBm = 46 dBm + 17 dBi − 2 dB, 10 / 20 MHz, mast 30 m; phone 1.5 m; margin 8 dB; radius 15 km;
+  RSRP bands good ≥ −95, fair ≥ −105, weak ≥ −115 dBm = rule of thumb). Per inhabited res-8 hex:
+  Okumura-Hata (≤ 1500 MHz) / COST-231 Hata, environment by people in the hex (city / town
+  thresholds of `context.places` scaled to the hex → urban / suburban / open correction; open vs
+  suburban differs ~18 dB at 800 MHz, so neighbouring hexes can change band with their population –
+  speckle is the model, not noise), effective mast height = mast + site ground − mean ground beyond
+  20% of the path (clip 20–200 m), plus ONE knife edge (largest Fresnel v along the path, 4/3 earth,
+  ITU-R P.526 J(v)) from the GLO-90 DEM (nearest pixel, ≤ 220 samples per path). RSRP = EIRP −
+  10·log10(12 × resource blocks) − loss − diffraction − margin. One antenna for all directions, no
+  interference, no buildings / indoor loss; Hata already contains average terrain → slight
+  double-counting in hills (conservative). Sanity: 800 MHz open land, good to ~4.5 km, fair ~8 km.
+  Upgrade vs new (rule of Burak's `derive_ground_truth_action`, costs removed): up to 5 existing 4G
+  sites (`lte_sites`, spread ≤ 10 km) within 10 km are simulated with the same profile; "upgrade"
+  when a site reaches the target hex with a good / fair signal, clear line of sight, ≤ 6 km, and
+  ≥ 0.88 × the new site's gap-weighted people with a usable (good + fair) signal; else "new".
+  Backhaul (his `evaluate_backhaul_los` idea): fibre if an OSM telephone exchange is ≤ 1.2 km (only
+  57 mapped), else 7 GHz microwave with 60% first-Fresnel clearance (v ≤ −0.6·√2) to 4G sites / OSM
+  masts / exchanges ≤ 25 km (both masts 30 m); reports the nearest clear end or the least-blocked one.
+  API `/api/simulate?lat=&lon=&profile=` (0.1–0.4 s), `/api/coverage` (one site, for "Show" on an
+  upgrade option). Panel: hex → "Coverage scenario" (profile select, "Simulate a site here"),
+  recommendation box, band table (hexes, people, gap-weighted, high-gap), backhaul text, upgrade
+  options with "Show", assumptions + note "illustrative … tower positions are estimates". Map (2D
+  only): the scenario REPLACES the gap hexes (orange must not sit next to the slow red); the
+  Overview legend switches to the scenario key with "Clear scenario". Colours: one-hue orange
+  ordinal ramp weak `#f39a5e` / fair `#cf5512` / good `#86340b`, none = grey outline `#9b9b97`
+  (dataviz validator vs #fafaf8: adjacent normal-vision ΔE ≥ 17.1, CVD ≥ 14.7; weak 2.09:1 → bands
+  are labelled in table, legend and tooltip). Example: Şanlıurfa zone #19 hex (800 MHz) → upgrade of
+  a Turkcell site 4.96 km away (111% of the new site's gap-weighted people), microwave backhaul;
+  Rize zone #17 shows valley shadows. Not validated against operator coverage maps or drive tests.
+  Not taken from Burak: Mb/s from `_engineered_fwa_mbps`, his "rural credit" on Hata, CAPEX utility,
+  72-ray wave fronts.
+
 **Roadmap (user, 2 Dec 2026; one branch per item, the user opens and merges the PRs):**
 1. Model improvement – done (`feature/model-backtest`, nothing adopted, see section 7).
 2. Sparse status – done (`feature/sparse-status`).

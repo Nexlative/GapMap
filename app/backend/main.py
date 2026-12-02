@@ -15,6 +15,8 @@ Endpoints
   GET /api/province/{name}                province summary + outline
   GET /api/tiles/nightlights/{z}/{x}/{y}.png   VIIRS night-light tiles (local raster)
   GET /api/tiles/hexes/{z}/{x}/{y}.png?hide=   res-8 hex categories as raster tiles (3D terrain view)
+  GET /api/simulate?lat=&lon=&profile=       illustrative 4G coverage scenario (new site vs upgrade, backhaul)
+  GET /api/coverage?lat=&lon=&profile=       signal bands around one site
   GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
   GET /report/zone/{rank}.pdf             same as a PDF file (needs WeasyPrint + Pango)
 """
@@ -204,6 +206,53 @@ def hex_tile(z: int, x: int, y: int, hide: str = Query("", max_length=80)):
     if png is None:
         return Response(status_code=204)
     return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@lru_cache(maxsize=1)
+def _rf():
+    """DEM sampler and backhaul link ends for the coverage scenario (loaded on first use)."""
+    from gapmap import rf
+    data = get_data()
+    return rf.Dem(cfg["paths"]["raw"] / "dem"), rf.backhaul_candidates(data.lte, data.telecom)
+
+
+def _rf_profile(profile: str) -> dict:
+    p = cfg.get("rf", {}).get("profiles", {}).get(profile)
+    if p is None:
+        raise HTTPException(400, f"unknown profile {profile!r}; use one of {sorted(cfg['rf']['profiles'])}")
+    return p
+
+
+def _check_point(lat: float, lon: float):
+    if not (34.0 <= lat <= 43.0 and 25.0 <= lon <= 46.0):
+        raise HTTPException(400, "point outside Türkiye's surroundings")
+
+
+@app.get("/api/simulate")
+def simulate(lat: float, lon: float, profile: str = "lte800"):
+    """Illustrative coverage scenario: a new 4G site at (lat, lon) vs upgrading a nearby existing
+    4G site; signal bands per inhabited hex, backhaul line of sight. No speeds, no costs."""
+    from gapmap import rf
+    _check_point(lat, lon)
+    p = _rf_profile(profile)
+    dem, masts = _rf()
+    if not dem.available:
+        raise HTTPException(503, "No DEM tiles - run scripts/download_dem.py")
+    data = get_data()
+    s = rf.scenario(data.fine, dem, lat, lon, p, cfg["rf"], cfg["context"]["places"], lte=data.lte, masts=masts,
+                    hex_res=cfg["grid"]["analysis_resolution"])
+    return {**rf.scenario_json(s, p, cfg["rf"]), "profile": profile, "profiles": {k: v["label"] for k, v in cfg["rf"]["profiles"].items()}}
+
+
+@app.get("/api/coverage")
+def coverage(lat: float, lon: float, profile: str = "lte800"):
+    """Signal bands around one site (e.g. an existing 4G site shown as an upgrade option)."""
+    from gapmap import rf
+    _check_point(lat, lon)
+    p = _rf_profile(profile)
+    dem, _ = _rf()
+    cov = rf.coverage(get_data().fine, dem, lat, lon, p, cfg["rf"], cfg["context"]["places"], cfg["grid"]["analysis_resolution"])
+    return {"lat": lat, "lon": lon, "summary": rf.summary_json(rf.summarise(cov)), "hexes": rf.hexes_json(cov)}
 
 
 @app.get("/api/sites")

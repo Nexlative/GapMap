@@ -145,6 +145,19 @@
     .bg-row label.on { border-color: var(--ink); font-weight: 600; background: var(--plane); }
     .opacity-row { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 6px; }
     .opacity-row input { flex: 1; }
+    .sim-box { margin-top: 8px; padding: 9px 11px; border-radius: 6px; background: var(--surface); border-left: 3px solid #cf5512; font-size: 13px; }
+    .sim-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+    .sim-row select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+    .sim-row .btn { margin-top: 0; }
+    table.sim { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+    table.sim th { text-align: right; font-weight: 600; color: var(--ink-2); padding: 3px 4px; border-bottom: 1px solid var(--line); }
+    table.sim th:first-child, table.sim td:first-child { text-align: left; }
+    table.sim td { text-align: right; padding: 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    table.sim .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+    table.sim small { display: block; color: var(--ink-2); font-size: 11px; margin-left: 16px; }
+    table.sim tr.usable td { font-weight: 650; border-top: 1px solid var(--ink); }
+    .up-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+    .up-item .btn { margin-top: 0; padding: 3px 9px; font-size: 12px; grid-row: span 2; align-self: center; }
     .agree { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--surface); border-left: 3px solid var(--c-high); font-size: 13px; }
 
     /* map overlays */
@@ -260,7 +273,8 @@ const badge = cat => `<span class="badge">${catSwatch(cat)}${esc(CAT[cat].label)
 const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null,
                 layers: { zones: true, cells: false, services: false, telecom: false, lte: false, relief: false },
                 points: { cells: null, services: null, telecom: null, lte: null }, svcHidden: new Set(), opHidden: new Set(),
-                background: "map", hexOpacity: 1, pin: null, view3d: false, hexTileUrl: null };
+                background: "map", hexOpacity: 1, pin: null, view3d: false, hexTileUrl: null,
+                sim: null, simProfile: "lte800", simProfiles: { lte800: "4G macro, 800 MHz", lte1800: "4G macro, 1800 MHz" } };
 // The map settings (layers, background, hex opacity, hidden categories) are kept in this browser
 // (localStorage) between visits; a ?layers= link overrides them.
 const STORE_KEY = "gapmap.settings.v1";
@@ -307,6 +321,10 @@ document.getElementById("expand").onclick = () => setCollapsed(false);
 
 // ---------- overview ------------------------------------------------------------------------
 function legendHtml() {
+  if (state.sim && !state.view3d) {   // a coverage scenario replaces the gap hexes on the (2D) map
+    return `<div class="legend">` + SIM_ORDER.map(k => `<div class="row">${simSw(k)}<span><b>${SIM[k].label}</b> <span class="muted">· ${SIM[k].dbm} dBm</span></span></div>`).join("")
+      + `</div><p class="note">Coverage scenario on the map (illustrative): estimated outdoor 4G signal from one site; not a speed, not today's coverage. The gap colours return when the scenario is cleared.</p><button class="btn" id="sim-clear3">Clear scenario</button>`;
+  }
   if (state.res === 8) {
     return `<div class="legend">` + CAT_ORDER.map(k => `<div class="row toggle ${state.hidden.has(k) ? "off" : ""}" data-cat="${k}"
         title="Click to show / hide">${catSwatch(k)}<span><b>${esc(CAT[k].label)}</b> <span class="muted">· ${esc(CAT[k].long)}</span></span></div>`).join("")
@@ -364,7 +382,9 @@ function bindLegend() {
 }
 function refreshLegend() {
   const el = document.getElementById("legend");
-  if (el) { el.innerHTML = legendHtml(); el.previousElementSibling.innerHTML = `Legend <span class="muted">(H3 res ${state.res})</span>`; bindLegend(); }
+  if (el) { el.innerHTML = legendHtml(); el.previousElementSibling.innerHTML = state.sim && !state.view3d ? "Legend <span class=\"muted\">(coverage scenario)</span>" : `Legend <span class="muted">(H3 res ${state.res})</span>`; bindLegend(); }
+  const c = document.getElementById("sim-clear3");
+  if (c) c.onclick = () => { state.sim = null; refreshSim(); };
 }
 
 // ---------- layer switches ------------------------------------------------------------------
@@ -539,12 +559,117 @@ async function selectHex(h3id, fly = false) {
     <div class="legend">${order.filter(k => nb.counts[k]).map(k => `<div class="row">${`<span class="sw" style="${col(k)}"></span>`}<span>${esc(k === "uninhabited" ? "Uninhabited" : CAT[k].label)}</span><span class="val">${nb.counts[k]}</span></div>`).join("")}</div>`;
   html += `<div>${d.zone_rank ? `<button class="btn" id="go-zone">Show expansion zone #${d.zone_rank}</button>
       <a class="btn" href="${API}/report/zone/${d.zone_rank}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Zone report</a> ` : ""}<button class="btn" id="zoom-hex">Zoom to hex</button></div>
+    ${simSection(d)}
     ${lookAround(d.lat, d.lon)}
     <p class="note">H3 ${esc(d.h3)} · ${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</p>`;
   el.innerHTML = html;
   el.querySelector("#zoom-hex").onclick = () => map.flyTo({ center: [d.lon, d.lat], zoom: 13 });
   if (d.district && d.district_key) el.querySelector("#go-district").onclick = () => goToDistrict(d.district_key);
   if (d.zone_rank) el.querySelector("#go-zone").onclick = () => selectZone(d.zone_rank, true);
+  bindSim(d);
+}
+
+// ---------- coverage scenario (illustrative; src/gapmap/rf.py) ------------------------------------
+// One new 4G site at the hex vs adding the layer to a nearby existing 4G site: estimated outdoor
+// signal per inhabited hex. No speeds, no costs. Colours: one-hue orange ordinal ramp (validated
+// with the dataviz validator: weak #f39a5e / fair #cf5512 / good #86340b, adjacent normal-vision ΔE ≥ 17.1, CVD ≥ 14.7; weak is 2.09:1 vs the basemap, so tiers are labelled in the table and tooltip); the gap layer is hidden while a scenario
+// is on the map, so the orange never sits next to the red of measured-slow hexes.
+const SIM = { good: { hex: "#86340b", label: "Good", dbm: "≥ −95" }, fair: { hex: "#cf5512", label: "Fair", dbm: "−105 to −95" },
+              weak: { hex: "#f39a5e", label: "Weak", dbm: "−115 to −105" }, none: { hex: "#9b9b97", label: "No usable signal", dbm: "below −115", outline: true } };
+const SIM_ORDER = ["good", "fair", "weak", "none"];
+const simSw = k => SIM[k].outline ? `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 1.5px ${SIM[k].hex}"></span>` : swatch(SIM[k].hex);
+function simSection(d) {
+  const sim = state.sim;
+  let h = `<h2>Coverage scenario <span class="muted">(illustrative)</span></h2>`;
+  if (sim && sim.target !== d.h3) {
+    const x = sim.show.hexes.find(o => o.h3 === d.h3);
+    h += `<div class="sim-box">A scenario for a site near ${sim.lat.toFixed(3)}, ${sim.lon.toFixed(3)} is on the map${x ? `: this hex gets a <b>${SIM[x.tier].label.toLowerCase()}</b> signal (${x.rsrp} dBm, line of sight ${x.los ? "clear" : "blocked by terrain"})` : ": this hex is outside its 15 km radius"}.
+      <div class="sim-row"><button class="btn" id="sim-clear">Clear scenario</button></div></div>`;
+  }
+  h += `<p class="note" style="margin-top:4px">What one 4G site at this hex could reach: estimated outdoor signal at every inhabited hex within 15 km, from the terrain and a standard radio model – compared with adding the same layer to a nearby existing 4G site. Not a speed, not today's coverage.</p>
+    <div class="sim-row"><select id="sim-prof" aria-label="Site type">${Object.entries(state.simProfiles).map(([k, v]) => `<option value="${k}" ${k === state.simProfile ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <button class="btn" id="sim-run">Simulate a site here</button></div>
+    <div id="sim-out">${sim && sim.target === d.h3 ? simHtml(sim) : ""}</div>`;
+  return h;
+}
+function bindSim(d) {
+  const run = document.getElementById("sim-run");
+  if (run) run.onclick = () => runSim(d);
+  const prof = document.getElementById("sim-prof");
+  if (prof) prof.onchange = () => { state.simProfile = prof.value; };
+  bindSimOut();
+}
+function bindSimOut() {
+  for (const b of document.querySelectorAll("#sim-clear, #sim-clear2")) b.onclick = () => { state.sim = null; refreshSim(); };
+  for (const b of document.querySelectorAll(".sim-show")) b.onclick = () => showSite(+b.dataset.i);
+}
+function refreshSim() {
+  refreshLegend();
+  if (state.selected?.type === "hex") selectHex(state.selected.h3); else redraw();
+  if (!state.sim) { buildHexLayer(); redraw(); }
+}
+async function runSim(d) {
+  const out = document.getElementById("sim-out");
+  out.innerHTML = `<div class="empty">Computing signal over the terrain…</div>`;
+  try {
+    const r = await fetch(`${API}/api/simulate?lat=${d.lat}&lon=${d.lon}&profile=${state.simProfile}`);
+    if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+    const j = await r.json();
+    state.simProfiles = j.profiles;
+    state.sim = { ...j, lat: j.new.lat, lon: j.new.lon,
+                  show: { i: -1, lat: j.new.lat, lon: j.new.lon, label: "New site", hexes: j.new.hexes, summary: j.new.summary } };
+    out.innerHTML = simHtml(state.sim); bindSimOut(); refreshLegend(); redraw();
+  } catch (e) { out.innerHTML = `<div class="empty">Scenario failed: ${esc(e.message)}</div>`; }
+}
+async function showSite(i) {          // -1 = the new site, else upgrade option i
+  const sim = state.sim;
+  if (i < 0) sim.show = { i: -1, lat: sim.new.lat, lon: sim.new.lon, label: "New site", hexes: sim.new.hexes, summary: sim.new.summary };
+  else {
+    const u = sim.upgrades[i];
+    const r = await fetch(`${API}/api/coverage?lat=${u.lat}&lon=${u.lon}&profile=${sim.profile}`);
+    if (!r.ok) return;
+    const j = await r.json();
+    sim.show = { i, lat: u.lat, lon: u.lon, label: `Upgrade: ${u.operator} site`, hexes: j.hexes, summary: j.summary };
+  }
+  document.getElementById("sim-out").innerHTML = simHtml(sim); bindSimOut(); redraw();
+}
+function simHtml(sim) {
+  const a = sim.assumptions, rec = sim.recommendation, s = sim.show.summary, t = sim.new.target_row;
+  const gp = v => v < 10 ? v.toFixed(1) : num(v);
+  let h = "";
+  if (rec.action === "upgrade") {
+    const u = rec.site;
+    h += `<div class="sim-box"><b>Upgrade an existing site:</b> the ${esc(u.operator)} 4G site ${u.dist_km} km away reaches this hex with a ${SIM[u.target_row.tier].label.toLowerCase()} signal and clear line of sight, and ${pct(u.share_of_new)} of the gap-weighted people the new site would reach.</div>`;
+  } else {
+    const n = sim.upgrades.length, reach = sim.upgrades.filter(u => u.reaches_target).length;
+    const why = !n ? `no existing 4G site is mapped within ${a.upgrade.max_km} km`
+      : !reach ? `none of the ${n} nearest existing 4G sites reaches this hex with a usable signal and clear line of sight (within ${a.upgrade.target_max_km} km)`
+      : `the existing sites that reach this hex cover less than ${pct(a.upgrade.share_of_new)} of the new site's gap-weighted people`;
+    h += `<div class="sim-box"><b>A new site here</b> – ${why}.</div>`;
+  }
+  if (t) h += `<p class="note" style="margin-top:6px">This hex with a new site: ${t.rsrp_dbm} dBm (${SIM[t.tier].label.toLowerCase()}), ${t.los_clear ? "line of sight clear" : `terrain ${num(t.obstruction_m)} m above the radio line`}.</p>`;
+  h += `<table class="sim"><tr><th>${esc(sim.show.label)}: signal</th><th>Hexes</th><th>People</th><th title="People × gap score (1 measured slow, 0 measured fast)">Gap-weighted</th><th>High gap</th></tr>`
+    + SIM_ORDER.map(k => `<tr><td>${simSw(k)}${SIM[k].label}<small>${SIM[k].dbm} dBm</small></td><td>${num(s[k].hexes)}</td><td>${num(s[k].people)}</td><td>${gp(s[k].gap_people)}</td><td>${num(s[k].high_gap_hexes)}</td></tr>`).join("")
+    + `<tr class="usable"><td>Usable (good + fair)</td><td>${num(s.usable.hexes)}</td><td>${num(s.usable.people)}</td><td>${gp(s.usable.gap_people)}</td><td>${num(s.usable.high_gap_hexes)}</td></tr></table>`;
+  const bh = sim.backhaul;
+  if (bh) {
+    const b = bh.best, kind = x => esc(x.label);
+    h += `<h2>Backhaul</h2><p class="note" style="margin-top:0">` + ({
+      fibre: () => `${kind(b)} ${b.dist_km} km away: a fibre tie-in looks possible (OSM maps only 57 exchanges in Türkiye).`,
+      microwave: () => `Clear microwave line of sight (${pct(a.backhaul.clearance)} of the first Fresnel zone, ${a.backhaul.freq_ghz} GHz, both masts ${a.mast_m} m) to ${kind(b)} ${b.dist_km} km away; ${bh.n_clear} of ${bh.n_candidates} sites / masts within ${a.backhaul.max_km} km are clear.`,
+      blocked: () => `No clear microwave path to any of the ${bh.n_candidates} sites / masts within ${a.backhaul.max_km} km; best: ${kind(b)} ${b.dist_km} km away, terrain ${num(b.obstruction_m)} m above the line. A relay mast or satellite backhaul would be needed.`,
+      none: () => `No existing 4G site or mast is mapped within ${a.backhaul.max_km} km.`,
+    }[bh.type])() + ` ${rec.action === "upgrade" ? "Checked from the existing site." : "Checked from the new site."}</p>`;
+  }
+  if (sim.upgrades.length) {
+    h += `<h2>Existing 4G sites nearby <span class="muted">(upgrade options)</span></h2>`
+      + sim.upgrades.map((u, i) => `<div class="up-item"><span><b>${esc(u.operator)}</b> · ${u.dist_km} km${u.year ? ` · last seen ${u.year}` : ""}</span>
+          <button class="btn sim-show" data-i="${i}">${sim.show.i === i ? "Shown" : "Show"}</button>
+          <span class="muted">${u.reaches_target ? "reaches this hex" : "does not reach this hex well"} · ${gp(u.summary.usable.gap_people)} gap-weighted people with a usable signal${u.share_of_new != null ? ` (${pct(u.share_of_new)} of new)` : ""}</span></div>`).join("");
+  }
+  h += `<div class="sim-row">${sim.show.i >= 0 ? `<button class="btn sim-show" data-i="-1">Show new site</button>` : ""}<button class="btn" id="sim-clear2">Clear scenario</button></div>
+    <p class="note">Illustrative mobile coverage scenario; tower positions are estimates. Assumptions: ${esc(a.label)}, EIRP ${a.eirp_dbm} dBm, ${a.bandwidth_mhz} MHz, mast ${a.mast_m} m, phone ${a.rx_height_m} m outdoors, ${a.margin_db} dB margin; one antenna for all directions, no interference, no buildings or indoor loss. Model: Okumura-Hata / COST-231 Hata and one knife edge (ITU-R P.526) over the Copernicus DEM (90 m). Bands are rule-of-thumb LTE signal levels, not speeds. Existing 4G sites are Mozilla Location Service + OpenCelliD position estimates, many last seen before 2021.${state.view3d ? " The scenario is drawn in the 2D view only." : ""}</p>`;
+  return h;
 }
 
 // ---------- selection: coarse cell & zone ---------------------------------------------------
@@ -820,6 +945,8 @@ function tooltip({ object, layer }) {
   if (layer.id === "services") return { html: `<b>${esc(SVC[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
   if (layer.id === "telecom") return { html: `<b>${esc(TEL[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
   if (layer.id.startsWith("lte")) return { html: `<b>${esc(object.operator)}</b> · 4G site (${num(object.n_cells)} cell${object.n_cells === 1 ? "" : "s"})<br><span style="color:#5f5f5f">Approximate: cells spread ${object.spread_km < 1 ? Math.round(object.spread_km * 1000) + " m" : object.spread_km.toFixed(1) + " km"} · last seen ${object.year}</span>`, style };
+  if (layer.id === "sim") return { html: `<b>${SIM[object.tier].label} signal</b> · ${object.rsrp} dBm<br><span style="color:#5f5f5f">Line of sight ${object.los ? "clear" : "blocked by terrain"} · scenario, not today's coverage</span>`, style };
+  if (layer.id === "sim-site") return { html: `<b>${esc(object.label)}</b>`, style };
   if (layer.id === "pin") return { html: `<b>${esc(object.name)}</b>`, style };
   return null;
 }
@@ -932,6 +1059,21 @@ function overlayLayers() {
     under.push(new deck.GeoJsonLayer({ id: "sel-zone", data: f, filled: false, stroked: true, getLineColor: [...INK, 255],
       lineWidthUnits: "pixels", getLineWidth: 2.5, lineJointRounded: true }));
   }
+  const sim = state.sim;
+  if (sim) {
+    const sh = sim.show, bh = sim.backhaul?.best, from = sim.recommendation.action === "upgrade" ? sim.recommendation.site : sim.new;
+    if (bh && sim.backhaul.type !== "none") {
+      const path = [{ path: [[from.lon, from.lat], [bh.lon, bh.lat]] }];
+      under.push(new deck.PathLayer({ id: "sim-bh-halo", data: path, getPath: x => x.path, getColor: [...WHITE, 230], widthUnits: "pixels", getWidth: 4.5 }));
+      under.push(new deck.PathLayer({ id: "sim-bh", data: path, getPath: x => x.path, widthUnits: "pixels", getWidth: 1.8,
+        getColor: sim.backhaul.type === "blocked" ? [...INK, 120] : [...INK, 255] }));
+    }
+    const sites = [{ lon: sim.new.lon, lat: sim.new.lat, label: "New site (scenario)", main: sh.i === -1 },
+      ...sim.upgrades.map((u, i) => ({ lon: u.lon, lat: u.lat, label: `Existing 4G site · ${u.operator} · ${u.dist_km} km`, main: sh.i === i }))];
+    top.push(new deck.ScatterplotLayer({ id: "sim-site", data: sites, pickable: true, getPosition: d => [d.lon, d.lat],
+      radiusUnits: "pixels", getRadius: d => d.main ? 7 : 4.5, getFillColor: d => d.main ? [...INK, 255] : [...WHITE, 255],
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: d => d.main ? 3 : 1.8, getLineColor: d => d.main ? [...WHITE, 255] : [...INK, 255] }));
+  }
   if (state.pin) {   // search result
     top.push(new deck.ScatterplotLayer({ id: "pin", data: [state.pin], pickable: true, getPosition: d => [d.lon, d.lat],
       radiusUnits: "pixels", getRadius: 6, getFillColor: [...INK, 255], stroked: true, lineWidthUnits: "pixels",
@@ -940,13 +1082,25 @@ function overlayLayers() {
   return { under, top };
 }
 
+function simLayer() {
+  const rgbA = (k, a) => [...rgb(SIM[k].hex), a];
+  return new deck.H3HexagonLayer({
+    id: "sim", data: state.sim.show.hexes, pickable: true, extruded: false, highPrecision: true, opacity: state.hexOpacity,
+    getHexagon: d => d.h3, getFillColor: d => d.tier === "none" ? [250, 250, 248, 60] : rgbA(d.tier, 215),
+    stroked: true, lineWidthUnits: "pixels", getLineWidth: d => d.tier === "none" ? 1.1 : 0.6, lineWidthMinPixels: 0.6,
+    getLineColor: d => d.tier === "none" ? rgbA("none", 255) : [255, 255, 255, 200],
+    updateTriggers: { getFillColor: state.sim.show.i }, onClick: ({ object }) => object && selectHex(object.h3),
+  });
+}
 function redraw() {
   sync3d();
   if (state.view3d) { overlay.setProps({ layers: [] }); return; }
   const beforeId = state.labelLayerId;
   const below = l => (beforeId ? l.clone({ beforeId }) : l);
   const { under, top } = overlayLayers();
-  overlay.setProps({ layers: [hexLayer && below(hexLayer), ...under.map(below), ...top].filter(Boolean) });
+  // a coverage scenario replaces the gap hexes (its orange ramp must not sit next to the red)
+  const base = state.sim ? simLayer() : hexLayer;
+  overlay.setProps({ layers: [base && below(base), ...under.map(below), ...top].filter(Boolean) });
 }
 
 async function loadHexes() {

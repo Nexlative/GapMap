@@ -337,6 +337,12 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
       high-gap hexes; map settings kept in the browser; `?bg=satellite|night`, `?layers=lte,telecom`
 - [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
       `/report/zone/<rank>.pdf` renders directly with WeasyPrint + Pango, e.g. MSYS2 on Windows)
+- [x] Illustrative 4G coverage scenario in the hex panel ("Simulate a site here"): estimated outdoor
+      signal (RSRP bands, not speeds) at every inhabited hex within 15 km from Okumura-Hata / COST-231
+      Hata + one knife edge (ITU-R P.526) over the Copernicus DEM, people and gap-weighted people per
+      band, a new site compared with upgrading a nearby existing 4G site, and a microwave / fibre
+      backhaul line-of-sight check. No speeds and no costs; tower positions are estimates
+      (`src/gapmap/rf.py`, assumptions in `configs/config.yaml` → `rf`)
 - [ ] Final report and demo
 
 ## Team
