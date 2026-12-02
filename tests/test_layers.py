@@ -105,3 +105,30 @@ def test_viirs_window_and_cells(tmp_path):
     full = viirs_to_cells(src, pd.DataFrame({"h3": [h3.latlng_to_cell(41.0 - px / 2, 31.0 + px / 2, 8)],
                                              "lat": [41.0 - px / 2], "lon": [31.0 + px / 2]}), 8)
     assert full["viirs_max"].iloc[0] == 1000.0
+
+
+def test_layer_features_from_interim_files(tmp_path):
+    from gapmap import layer_features as lf
+
+    lat, lon = 39.0, 32.0
+    c = h3.latlng_to_cell(lat, lon, 8)
+    nb = [x for x in h3.grid_disk(c, 1) if x != c][0]
+    t = pd.DataFrame({"h3": [c], "lat": [lat], "lon": [lon], "population": [50.0], "area_km2": [0.75]})
+    pd.DataFrame({"h3": [c, nb], "n_buildings": [10, 5], "building_m2": [1500.0, 500.0],
+                  "n_buildings_osm": [0, 0]}).to_parquet(tmp_path / "buildings_r8.parquet")
+    pd.DataFrame({"h3": [c], "viirs_mean": [3.0], "viirs_max": [9.0]}).to_parquet(tmp_path / "viirs_r8.parquet")
+    pd.DataFrame({"operator": ["Turkcell", "Vodafone"], "lat": [lat, lat + 0.1], "lon": [lon, lon],
+                  "updated": [1_500_000_000, 1_700_000_000]}).to_parquet(tmp_path / "lte_sites.parquet")
+    pd.DataFrame({"h3": [nb], "tests": [4], "upload_kbps": [np.expm1(2.0)], "latency_ms": [np.expm1(3.0)]}) \
+        .to_parquet(tmp_path / "ookla_mobile_2025_r8.parquet")
+
+    f = lf.buildings(t, tmp_path, 8).iloc[0]
+    assert np.isclose(f["bld_log_n"], np.log1p(10)) and np.isclose(f["bld_log_n_k1"], np.log1p(15))
+    assert np.isclose(f["bld_m2_share"], 1500 / 750_000) and f["bld_mean_m2"] == 150 and f["bld_per_person"] == 0.2
+    v = lf.viirs(t, tmp_path, 8).iloc[0]
+    assert np.isclose(v["viirs_log"], np.log1p(3.0)) and np.isclose(v["viirs_log_k1"], np.log1p(3.0 / 7))
+    w = lf.towers(t, tmp_path, 8).iloc[0]
+    assert w["reg_dist_lte_km"] < 0.01 and 11 < w["reg_dist_lte_recent_km"] < 11.3     # 2017 site is not recent
+    assert w["reg_lte_sites_5km"] == 1 and w["reg_dist_turkcell_km"] < 0.01
+    m = lf.mobile_fingerprint(t, tmp_path, 8, 2025).iloc[0]
+    assert np.isnan(m["mob_log_upload"]) and np.isclose(m["nb2_mob_log_upload"], 2.0)   # own none, neighbour yes
