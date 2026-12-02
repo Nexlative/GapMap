@@ -14,6 +14,10 @@ Variants (src/gapmap/methods.py; everything else as in production):
   stack lgb+xgb+cat        simplex weights on spatial-OOF predictions (regression and classifier)
   kriging (oof residuals)  + Matérn-3/2 simple kriging of the spatial-OOF residuals of the training hexes
   kriging (fit residuals)  the prototype's version: residuals of the fitted model on its own rows
+  panel 8q                 + hexes with < 5 tests in the training year but >= 5 over 8 quarters (that
+                           year + the year before, recency weights 1.0 … 0.27, the older year scaled to
+                           the newer level; the prototype's panel). Their own_* / prior_* are masked
+                           (they are in the label); weight log1p(sum of tests · recency weight)
 The regression is scored raw on the backtest and calibrated on the forward split with the line
 learned on the SAME variant's backtest predictions (as train_model.py does).
 """
@@ -26,8 +30,9 @@ from sklearn.model_selection import GroupKFold
 from gapmap.backtest import calibration_from, fit_lgbm_params, make_split, metrics, paired_bootstrap
 from gapmap.config import load_config, resolution_args
 from gapmap.forward import apply_calibration
-from gapmap.methods import (LocalMaternKriging, inverse_propensity_weights, precision_weights, sampling_kappa,
-                            simplex_weights)
+from gapmap.forward import year_files
+from gapmap.methods import (RECENCY_WEIGHTS, LocalMaternKriging, inverse_propensity_weights, precision_weights,
+                            recency_panel, sampling_kappa, simplex_weights)
 from gapmap.model import spatial_groups, training_label
 
 OWN = ["own_log_kbps", "own_tests", "own_log_upload", "own_latency_ms"]
@@ -36,7 +41,7 @@ XGB = dict(n_estimators=420, learning_rate=0.03, max_depth=6, min_child_weight=3
 CAT = dict(iterations=750, learning_rate=0.04, depth=7, l2_leaf_reg=8.0, verbose=0, thread_count=-1,
            allow_writing_files=False)
 VARIANTS = ["current", "ipw", "ipw × tests", "eb min 3", "eb min 3 + ipw", "xgboost", "catboost",
-            "stack lgb+xgb+cat", "kriging (oof residuals)", "kriging (fit residuals)"]
+            "stack lgb+xgb+cat", "kriging (oof residuals)", "kriging (fit residuals)", "panel 8q"]
 
 
 def reg_model(family: str, params: dict, seed: int):
@@ -74,6 +79,13 @@ def train_rows(split, variant: str, static: pd.DataFrame, feats: list[str], cfg:
     """(rows, y_log, slow, reg_weight, clf_weight)."""
     seed, thr = cfg["model"]["random_state"], cfg["labels"]["underserved_kbps"]
     rows = split.train
+    if variant == "panel 8q":
+        extra = split.kept.merge(split.panel[["h3", "download_kbps", "tests_eff"]], on="h3")
+        extra[OWN + ["prior_log_kbps", "prior_tests"]] = np.nan     # both are part of the pooled label
+        extra["label_kbps"], extra["label_tests"] = extra["download_kbps"], extra["tests_eff"]
+        print(f"    panel: +{len(extra):,} rows ({(extra['fixed_tests'] == 0).sum():,} without tests in "
+              f"{split.train_year}), {100 * (extra['label_kbps'] < thr).mean():.1f}% slow", flush=True)
+        rows = pd.concat([rows, extra.drop(columns=["download_kbps", "tests_eff"])], ignore_index=True)
     if variant.startswith("eb"):
         extra = split.sparse[split.sparse["fixed_tests"] >= 3].copy()
         extra[OWN] = np.nan                      # own_* = the label for these rows
@@ -150,6 +162,24 @@ def predict_variant(split, variant: str, static, feats, cfg, params) -> dict:
     return {"reg_raw": reg, "p_slow": p}
 
 
+def panel(inter, res: int, year: int, cfg: dict) -> pd.DataFrame:
+    """8-quarter panel of `year` and `year` − 1; only hexes that it turns into training rows
+    (>= min_tests pooled, < min_tests_train in `year`)."""
+    quarters = []
+    for back in (0, 1):
+        for q in (1, 2, 3, 4):
+            p = inter / f"ookla_fixed_{year - back}q{q}_r{res}.parquet"
+            if p.exists():
+                quarters.append((pd.read_parquet(p), RECENCY_WEIGHTS[(back, q)]))
+    recent = pd.read_parquet(inter / f"ookla_fixed_{year}_r{res}.parquet")
+    pan = recency_panel(quarters, recent, cfg["labels"]["min_tests"])
+    new = pan[(pan["tests"] >= cfg["labels"]["min_tests"]) & (pan["tests_recent"] < cfg["model"]["min_tests_train"])]
+    print(f"panel {year - 1}–{year}: {len(quarters)} quarters, older quarters scaled "
+          f"{', '.join(f'x{f:.2f}' for f in pan.attrs['drift_factors'] if f != 1)}; "
+          f"{len(new):,} new training hexes ({(new['tests_recent'] == 0).sum():,} without tests in {year})", flush=True)
+    return new.reset_index(drop=True)
+
+
 def main() -> None:
     cfg = load_config()
     a, res, sfx = resolution_args(cfg, extra=[(("--n-boot",), {"type": int, "default": 1000}),
@@ -163,8 +193,14 @@ def main() -> None:
 
     static = pd.read_parquet(proc / f"features_r{res}.parquet")
     ann = lambda y: pd.read_parquet(inter / f"ookla_fixed_{y}_r{res}.parquet", columns=["h3", "download_kbps", "tests"])
-    splits = {"backtest": make_split(static, inter, res, bt_year, ann(bt_year + 1), cfg, name=f"backtest {bt_year}->{bt_year + 1}"),
-              "forward": make_split(static, inter, res, year, ann(year + 1), cfg, name=f"forward {year}->{year + 1}")}
+    panels = {y: panel(inter, res, y, cfg) if "panel 8q" in variants else None for y in (bt_year, year)}
+    keep = lambda y: [] if panels[y] is None else panels[y]["h3"]
+    splits = {"backtest": make_split(static, inter, res, bt_year, ann(bt_year + 1), cfg, keep=keep(bt_year),
+                                     name=f"backtest {bt_year}->{bt_year + 1}"),
+              "forward": make_split(static, inter, res, year, ann(year + 1), cfg, keep=keep(year),
+                                    name=f"forward {year}->{year + 1}")}
+    for (k, s), y in zip(splits.items(), (bt_year, year)):
+        s.panel = panels[y]
     for s in splits.values():
         print(f"{s.name}: {len(s.train):,} training rows, {len(s.test):,} test hexes "
               f"({100 * (s.test.later_kbps < thr).mean():.1f}% slow)", flush=True)

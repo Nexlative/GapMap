@@ -35,12 +35,14 @@ class Split:
     test: pd.DataFrame       # blind spots of train_year with >= min_tests tests in the next year: later_kbps
     level: float             # national median log1p speed of train_year (calibration reference)
     sparse: pd.DataFrame | None = None   # rows with 1..min_tests-1 tests in train_year (method tests)
+    kept: pd.DataFrame | None = None     # rows of make_split(keep=...) with < min_tests_train tests
 
 
 def make_split(static: pd.DataFrame, inter: Path, res: int, train_year: int, later: pd.DataFrame,
-               cfg: dict, builders: list[Builder] = (), name: str | None = None) -> Split:
+               cfg: dict, builders: list[Builder] = (), name: str | None = None, keep=()) -> Split:
     """static: the feature table (any year's fixed columns; they are replaced by train_year's).
-    later: annual table (h3, download_kbps, tests) of train_year + 1."""
+    later: annual table (h3, download_kbps, tests) of train_year + 1.
+    keep: extra h3 ids carried through (with signals) even without tests in train_year (`Split.kept`)."""
     mc, m = cfg["model"], cfg["labels"]["min_tests"]
     annual = pd.read_parquet(inter / f"ookla_fixed_{train_year}_r{res}.parquet")
     t = with_year(static, annual)
@@ -49,7 +51,8 @@ def make_split(static: pd.DataFrame, inter: Path, res: int, train_year: int, lat
     t = t.merge(later, on="h3", how="left")
     is_test = ((t["fixed_tests"] < m) & (t["population"] >= 1) & (t["later_tests"].fillna(0) >= m))
     # only measured hexes (neighbour sources, training rows) and test rows are needed
-    t = t[(t["fixed_tests"] > 0) | is_test].reset_index(drop=True)
+    keep = set(keep)
+    t = t[(t["fixed_tests"] > 0) | is_test | t["h3"].isin(keep)].reset_index(drop=True)
     t = add_year_signals(t, inter, res, train_year, cfg)
     for b in builders:
         t = b(t, inter, res, train_year, cfg)
@@ -57,8 +60,10 @@ def make_split(static: pd.DataFrame, inter: Path, res: int, train_year: int, lat
     train = t[(t["fixed_tests"] >= mc["min_tests_train"]).to_numpy()].reset_index(drop=True)
     level = national_level(annual["download_kbps"], annual["tests"], m)
     sparse = t[((t["fixed_tests"] > 0) & (t["fixed_tests"] < mc["min_tests_train"])).to_numpy()]
+    kept = t[(t["h3"].isin(keep) & (t["fixed_tests"] < mc["min_tests_train"])).to_numpy()]
     return Split(name or f"{train_year}->{train_year + 1}", train_year, train,
-                 t[is_test].reset_index(drop=True), level, sparse.reset_index(drop=True))
+                 t[is_test].reset_index(drop=True), level, sparse.reset_index(drop=True),
+                 kept.reset_index(drop=True))
 
 
 def predict(split: Split, feats: list[str], params: dict, thr: float) -> dict:
