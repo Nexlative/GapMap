@@ -453,7 +453,7 @@ const state = { summary: null, zones: null, res: null, items: [], hidden: new Se
                 layers: { zones: true, cells: false, services: false, telecom: false, lte: false, relief: false },
                 points: { cells: null, services: null, telecom: null, lte: null }, svcHidden: new Set(), opHidden: new Set(),
                 background: "map", hexOpacity: 1, hexesOn: true, layersOpen: false, pin: null, view3d: false, hexTileUrl: null,
-                sim: null, simProfile: "lte800", simProfiles: { lte800: "4G macro, 800 MHz", lte1800: "4G macro, 1800 MHz" } };
+                sim: null, simProfile: "lte800", simProfiles: { lte800: "4G macro, 800 MHz" } };      // the full list comes with /api/summary
 // The map settings (layers, background, hex opacity, hidden categories) are kept in this browser
 // (localStorage) between visits; a ?layers= link overrides them.
 const STORE_KEY = "gapmap.settings.v1";
@@ -859,7 +859,7 @@ async function selectHex(h3id, fly = false, emptyClears = false, at = null, how 
 }
 
 // ---------- coverage scenario (illustrative; src/gapmap/rf.py) ------------------------------------
-// One new 4G site at the hex vs adding the layer to a nearby existing 4G site: estimated outdoor
+// One new 4G / 4.5G / 5G site at the hex vs adding the layer to a nearby existing 4G site: estimated outdoor
 // signal per inhabited hex. No speeds, no costs. Colours: one-hue orange ordinal ramp (validated
 // with the dataviz validator: weak #f39a5e / fair #cf5512 / good #86340b, adjacent normal-vision ΔE ≥ 17.1, CVD ≥ 14.7; weak is 2.09:1 vs the basemap, so tiers are labelled in the table and tooltip); the gap layer is hidden while a scenario
 // is on the map, so the orange never sits next to the red of measured-slow hexes.
@@ -875,7 +875,7 @@ function simSection(d) {
     h += `<div class="sim-box">A scenario for a site near ${sim.lat.toFixed(3)}, ${sim.lon.toFixed(3)} is on the map${x ? `: this hex gets a <b>${SIM[x.tier].label.toLowerCase()}</b> signal (${x.rsrp} dBm, line of sight ${x.los ? "clear" : "blocked by terrain"})` : ": this hex is outside its 15 km radius"}.
       <div class="sim-row"><button class="btn" id="sim-clear">Clear scenario</button></div></div>`;
   }
-  h += `<p class="note" style="margin-top:4px">What one 4G site at this hex could reach: estimated outdoor signal at every inhabited hex within 15 km, from the terrain and a standard radio model – compared with adding the same layer to a nearby existing 4G site. Not a speed, not today's coverage.</p>
+  h += `<p class="note" style="margin-top:4px">What one mobile site at this hex could reach (4G, 4.5G or 5G): estimated outdoor signal at every inhabited hex within 15 km, from the terrain and a standard radio model – compared with adding the same layer to a nearby existing 4G site. Not a speed, not today's coverage.</p>
     <div class="sim-row"><select id="sim-prof" aria-label="Site type">${Object.entries(state.simProfiles).map(([k, v]) => `<option value="${k}" ${k === state.simProfile ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
       <button class="btn" id="sim-run">Simulate a site here</button></div>
     <div id="sim-out">${sim && sim.target === d.h3 ? simHtml(sim) : ""}</div>`;
@@ -928,7 +928,7 @@ function simHtml(sim) {
   let h = "";
   if (rec.action === "upgrade") {
     const u = rec.site;
-    h += `<div class="sim-box"><b>Upgrade an existing site:</b> the ${esc(u.operator)} 4G site ${u.dist_km} km away reaches this hex with a ${SIM[u.target_row.tier].label.toLowerCase()} signal and clear line of sight, and ${pct(u.share_of_new)} of the gap-weighted people the new site would reach.</div>`;
+    h += `<div class="sim-box"><b>Upgrade an existing site:</b> with ${esc(a.label)} added, the ${esc(u.operator)} 4G site ${u.dist_km} km away reaches this hex with a ${SIM[u.target_row.tier].label.toLowerCase()} signal and clear line of sight, and ${pct(u.share_of_new)} of the gap-weighted people the new site would reach.</div>`;
   } else {
     const n = sim.upgrades.length, reach = sim.upgrades.filter(u => u.reaches_target).length;
     const why = !n ? `no existing 4G site is mapped within ${a.upgrade.max_km} km`
@@ -936,10 +936,13 @@ function simHtml(sim) {
       : `the existing sites that reach this hex cover less than ${pct(a.upgrade.share_of_new)} of the new site's gap-weighted people`;
     h += `<div class="sim-box"><b>A new site here</b> – ${why}.</div>`;
   }
+  if (a.note) h += `<p class="note" style="margin-top:6px"><b>${esc(a.label)}.</b> ${esc(a.note)}</p>`;
   if (t) h += `<p class="note" style="margin-top:6px">This hex with a new site: ${t.rsrp_dbm} dBm (${SIM[t.tier].label.toLowerCase()}), ${t.los_clear ? "line of sight clear" : `terrain ${num(t.obstruction_m)} m above the radio line`}.</p>`;
   h += `<table class="sim"><tr><th>${esc(sim.show.label)}: signal</th><th>Hexes</th><th>People</th><th title="People × gap score (1 measured slow, 0 measured fast)">Gap-weighted</th><th>High gap</th></tr>`
     + SIM_ORDER.map(k => `<tr><td>${simSw(k)}${SIM[k].label}<small>${SIM[k].dbm} dBm</small></td><td>${num(s[k].hexes)}</td><td>${num(s[k].people)}</td><td>${gp(s[k].gap_people)}</td><td>${num(s[k].high_gap_hexes)}</td></tr>`).join("")
-    + `<tr class="usable"><td>Usable (good + fair)</td><td>${num(s.usable.hexes)}</td><td>${num(s.usable.people)}</td><td>${gp(s.usable.gap_people)}</td><td>${num(s.usable.high_gap_hexes)}</td></tr></table>`;
+    + `<tr class="usable"><td>Usable (good + fair)</td><td>${num(s.usable.hexes)}</td><td>${num(s.usable.people)}</td><td>${gp(s.usable.gap_people)}</td><td>${num(s.usable.high_gap_hexes)}</td></tr>`
+    + (s.ca ? `<tr><td title="Both carriers (${a.carriers.map(c => c.freq_mhz + " MHz").join(" + ")}) arrive with a usable signal">Aggregation possible<small>all carriers usable</small></td><td>${num(s.ca.hexes)}</td><td>${num(s.ca.people)}</td><td>${gp(s.ca.gap_people)}</td><td>${num(s.ca.high_gap_hexes)}</td></tr>` : "")
+    + `</table>`;
   const bh = sim.backhaul;
   if (bh) {
     const b = bh.best, kind = x => esc(x.label);
@@ -957,7 +960,9 @@ function simHtml(sim) {
           <span class="muted">${u.reaches_target ? "reaches this hex" : "does not reach this hex well"} · ${gp(u.summary.usable.gap_people)} gap-weighted people with a usable signal${u.share_of_new != null ? ` (${pct(u.share_of_new)} of new)` : ""}</span></div>`).join("");
   }
   h += `<div class="sim-row">${sim.show.i >= 0 ? `<button class="btn sim-show" data-i="-1">Show new site</button>` : ""}<button class="btn" id="sim-clear2">Clear scenario</button></div>
-    <p class="note">Illustrative mobile coverage scenario; tower positions are estimates. Assumptions: ${esc(a.label)}, EIRP ${a.eirp_dbm} dBm, ${a.bandwidth_mhz} MHz, mast ${a.mast_m} m, phone ${a.rx_height_m} m outdoors, ${a.margin_db} dB margin; one antenna for all directions, no interference, no buildings or indoor loss. Model: Okumura-Hata / COST-231 Hata and one knife edge (ITU-R P.526) over the Copernicus DEM (90 m). Bands are rule-of-thumb LTE signal levels, not speeds. Existing 4G sites are Mozilla Location Service + OpenCelliD position estimates, many last seen before 2021.${state.view3d ? " The scenario is drawn in the 2D view only." : ""}</p>`;
+    <p class="note">Illustrative mobile coverage scenario; tower positions are estimates. Assumptions: ${esc(a.label)}, ${a.carriers.length ? a.carriers.map(c => `${c.freq_mhz} MHz ${c.bandwidth_mhz} MHz wide`).join(" + ") : `${a.bandwidth_mhz} MHz wide`}, EIRP ${a.eirp_dbm} dBm${a.model === "tr38901" ? " (assumed massive-MIMO beam gain, as if the beam pointed at every hex)" : ""}, mast ${a.mast_m} m, phone ${a.rx_height_m} m outdoors, ${a.margin_db} dB margin; one antenna for all directions, no interference, no buildings or indoor loss. Model: ${a.model === "tr38901"
+      ? "3GPP TR 38.901 (RMa in open land, UMa in towns and cities, LOS / NLOS weighted by its LOS probability; in open land it is clearly more cautious than the Hata formula used for the low bands, so compare 3.5 GHz with them only roughly)"
+      : "Okumura-Hata / COST-231 Hata"} and one knife edge (ITU-R P.526) over the Copernicus DEM (90 m). Bands are rule-of-thumb LTE / 5G signal levels (RSRP / SS-RSRP), not speeds. Existing 4G sites are Mozilla Location Service + OpenCelliD position estimates, many last seen before 2021; no open data on 5G sites exists.${state.view3d ? " The scenario is drawn in the 2D view only." : ""}</p>`;
   return h;
 }
 
@@ -1615,6 +1620,7 @@ async function loadMeta() {
     const [s, z] = await Promise.all([fetch(`${API}/api/summary`).then(r => r.json()),
                                       fetch(`${API}/api/sites`).then(r => r.ok ? r.json() : null)]);
     state.summary = s; state.zones = z;
+    if (s.rf_profiles) state.simProfiles = s.rf_profiles;
     renderOverview(); renderZones(); renderQuickbar(); redraw();
     // shareable selection: ?hex=<h3 id> or ?zone=<rank> (the map view itself is in the #hash)
     const qs = new URLSearchParams(location.search);

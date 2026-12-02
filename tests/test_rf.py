@@ -111,3 +111,67 @@ def test_api_simulate(dem, monkeypatch):
     assert c.get("/api/simulate?lat=10&lon=10").status_code == 400
     k = c.get(f"/api/coverage?lat={SITE[0]}&lon={SITE[1]}&profile=lte1800").json()
     assert sum(v["hexes"] for t, v in k["summary"].items() if t != "usable") == len(k["hexes"])
+
+
+def test_tr38901_formulas():
+    """Hand-computed values from 3GPP TR 38.901 V17.0.0 Table 7.4.1-1 (fc in GHz, d in m)."""
+    hb, hm = 30.0, 1.5
+    # UMa NLOS at d3D = 1,000 m, 3.5 GHz: 13.54 + 39.08·3 + 20·log10(3.5) = 141.66 dB (NLOS when the terrain blocks)
+    d2 = math.sqrt(1000 ** 2 - (hb - hm) ** 2) / 1000
+    assert rf.tr38901_loss_db(np.array([d2]), 3500, hb, hm, np.array(["urban"]), np.array([False]))[0] == pytest.approx(141.66, abs=0.01)
+    # RMa LOS at d2D = 10 m (LOS probability 1): free space + building-height terms, h = 5 m
+    d3 = math.hypot(10, hb - hm)
+    pl1 = (20 * math.log10(40 * math.pi * d3 * 3.5 / 3) + min(0.03 * 5 ** 1.72, 10) * math.log10(d3)
+           - min(0.044 * 5 ** 1.72, 14.77) + 0.002 * math.log10(5) * d3)
+    assert rf.tr38901_loss_db(np.array([0.01]), 3500, hb, hm, np.array(["open"]), np.array([True]), min_d_m=10)[0] == pytest.approx(pl1, abs=0.01)
+    assert np.ptp(rf.tr38901_loss_db(np.array([0.0, 0.2]), 3500, hb, hm, np.array(["open"] * 2), np.array([True] * 2))) == 0
+    # loss grows with distance and frequency, blocked terrain = NLOS >= the LOS-weighted value
+    d = np.linspace(0.05, 15, 400)
+    for env in ("open", "urban"):
+        e = np.full(len(d), env)
+        clear = rf.tr38901_loss_db(d, 3500, hb, hm, e, np.ones(len(d), bool))
+        blocked = rf.tr38901_loss_db(d, 3500, hb, hm, e, np.zeros(len(d), bool))
+        assert np.all(np.diff(clear) > -0.5) and np.all(blocked >= clear - 1e-9)
+        assert np.all(rf.tr38901_loss_db(d, 3500, hb, hm, e, np.ones(len(d), bool))
+                      > rf.tr38901_loss_db(d, 700, hb, hm, e, np.ones(len(d), bool)))
+
+
+def test_profiles_and_carrier_aggregation(dem):
+    profiles = {"lte800": {**LTE800, "resource_blocks": 50, "model": "hata"},
+                "lte1800": {**LTE800, "freq_mhz": 1800, "bandwidth_mhz": 20, "resource_blocks": 100},
+                "lte_ca": {"label": "4.5G", "carriers": ["lte800", "lte1800"], "note": "n"}}
+    ca = rf.resolve_profile(profiles, "lte_ca")
+    assert ca["freq_mhz"] == 800 and [c["key"] for c in ca["carriers"]] == ["lte800", "lte1800"] and ca["note"] == "n"
+    assert rf.resolve_profile(profiles, "nope") is None
+    assert rf.resource_elements(profiles["lte800"]) == 600 and rf.resource_elements(LTE800) == 600
+    fine = _fine()
+    c800 = rf.coverage(fine, dem, *SITE, profiles["lte800"], RF, PLACES)
+    cca = rf.coverage(fine, dem, *SITE, ca, RF, PLACES)
+    c1800 = rf.coverage(fine, dem, *SITE, profiles["lte1800"], RF, PLACES)
+    assert (cca["tier"] == c800["tier"]).all()                   # coverage = the 800 MHz anchor
+    both = c800["tier"].isin(rf.USABLE).to_numpy() & c1800["tier"].isin(rf.USABLE).to_numpy()
+    assert (cca["ca"].to_numpy() == both).all() and 0 < both.sum() < cca["tier"].isin(rf.USABLE).sum()
+    s = rf.summarise(cca)
+    assert s["ca"]["hexes"] == both.sum() and s["ca"]["people"] <= s["usable"]["people"]
+    assert "ca" not in rf.summarise(c800)
+    a = rf.assumptions(ca, RF)
+    assert [x["freq_mhz"] for x in a["carriers"]] == [800, 1800] and a["model"] == "hata"
+
+
+def test_api_5g_profiles(dem, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.backend import main
+    from gapmap import webdata
+
+    data = webdata.MapData(fine=_fine(), coarse={})
+    monkeypatch.setattr(main, "get_data", lambda: data)
+    monkeypatch.setattr(main, "_rf", lambda: (dem, rf.backhaul_candidates(None, None)))
+    c = TestClient(main.app)
+    n78 = c.get(f"/api/simulate?lat={SITE[0]}&lon={SITE[1]}&profile=nr3500").json()
+    n28 = c.get(f"/api/simulate?lat={SITE[0]}&lon={SITE[1]}&profile=nr700").json()
+    assert n78["assumptions"]["model"] == "tr38901" and n78["assumptions"]["resource_blocks"] == 273
+    assert {"lte800", "lte1800", "lte_ca", "nr700", "nr3500"} <= set(n78["profiles"])
+    assert n78["new"]["summary"]["usable"]["hexes"] < n28["new"]["summary"]["usable"]["hexes"]   # 3.5 GHz reaches less
+    ca = c.get(f"/api/simulate?lat={SITE[0]}&lon={SITE[1]}&profile=lte_ca").json()
+    assert "ca" in ca["new"]["summary"] and ca["assumptions"]["note"]

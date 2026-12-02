@@ -172,14 +172,25 @@ siting:
 # Copernicus DEM; no speeds, no costs. All values below are assumptions, shown in the panel.
 rf:
   profiles:
-    lte800:  {label: "4G macro, 800 MHz",  freq_mhz: 800,  bandwidth_mhz: 10, eirp_dbm: 61, mast_m: 30}
-    lte1800: {label: "4G macro, 1800 MHz", freq_mhz: 1800, bandwidth_mhz: 20, eirp_dbm: 61, mast_m: 30}
+    lte800:  {label: "4G macro, 800 MHz",  freq_mhz: 800,  bandwidth_mhz: 10, resource_blocks: 50,  eirp_dbm: 61, mast_m: 30, model: hata}
+    lte1800: {label: "4G macro, 1800 MHz", freq_mhz: 1800, bandwidth_mhz: 20, resource_blocks: 100, eirp_dbm: 61, mast_m: 30, model: hata}
+    lte_ca:  {label: "4.5G (LTE-A), 800 + 1800 MHz", carriers: [lte800, lte1800],
+              note: "4.5G = LTE-Advanced carrier aggregation. Its coverage is that of the 800 MHz carrier; where the 1800 MHz carrier arrives too, aggregation adds capacity (not computed here)."}
+    nr700:   {label: "5G, 700 MHz (n28)",  freq_mhz: 700,  bandwidth_mhz: 10, resource_blocks: 52,  eirp_dbm: 61, mast_m: 30, model: hata,
+              note: "5G at 700 MHz reaches about as far as 4G at 800 MHz: the same radio model and power, a slightly lower frequency."}
+    nr3500:  {label: "5G, 3.5 GHz (n78)",  freq_mhz: 3500, bandwidth_mhz: 100, resource_blocks: 273, eirp_dbm: 74, mast_m: 30, model: tr38901,
+              note: "5G at 3.5 GHz: much shorter reach than the low bands; its strength is capacity. Path loss from 3GPP TR 38.901 (Hata only covers up to 2 GHz)."}
   # EIRP 61 dBm = 46 dBm (40 W) transmitter + 17 dBi antenna − 2 dB cable; one antenna in all
   # directions (no sectors). RSRP = EIRP per resource element (EIRP − 10·log10(12 × resource blocks)).
+  # Resource blocks: LTE 10 / 20 MHz = 50 / 100 (TS 36.101); NR n28 10 MHz at 15 kHz = 52, n78 100 MHz at
+  # 30 kHz = 273 (TS 38.101-1). Bandwidths per carrier are assumptions, not the Turkish operators' holdings.
+  # n78 EIRP 74 dBm = ASSUMPTION for a massive-MIMO radio: 53 dBm (200 W) + 24 dBi beam gain − 3 dB,
+  # applied as if the beam pointed at every hex (no beam sweeping) – optimistic, illustrative only.
+  # Turkey's 5G auction (16 Oct 2025): 700 MHz and 3.5 GHz; service start 1 Apr 2026. No open 5G site data.
   rx_height_m: 1.5          # phone outdoors
   margin_db: 8              # shadowing / body-loss margin
   radius_km: 15
-  tiers_dbm: {good: -95, fair: -105, weak: -115}   # rule-of-thumb LTE RSRP bands, not speeds
+  tiers_dbm: {good: -95, fair: -105, weak: -115}   # rule-of-thumb LTE RSRP / NR SS-RSRP bands, not speeds
   backhaul:
     max_km: 25              # microwave link to an existing site / mast within this distance
     freq_ghz: 7

@@ -1,4 +1,4 @@
-"""Illustrative mobile coverage scenario: one new or upgraded 4G site and the hexes around it.
+"""Illustrative mobile coverage scenario: one new or upgraded 4G / 4.5G / 5G site and the hexes around it.
 
 What it computes (per inhabited res-8 hex within `rf.radius_km`): outdoor signal strength (RSRP, dBm)
 from a single site, and the people / gap-weighted people in rule-of-thumb signal bands. It does
@@ -14,8 +14,19 @@ Model (standard, simple planning-tool level):
   P.526 approximation J(v) = 6.9 + 20 log10(sqrt((v-0.1)^2 + 1) + v - 0.1) for v > -0.78) from
   the Copernicus DEM (GLO-90 tiles in data/raw/dem). Hata already contains average terrain
   effects, so this double-counts a little in hilly land (conservative).
-- RSRP = EIRP - 10 log10(12 x resource blocks) - path loss - diffraction - margin. One antenna
-  for all directions (no sectors, no antenna pattern), no interference, no buildings.
+- 5G at 3.5 GHz (n78): Hata is only defined up to 2 GHz, so the 3GPP TR 38.901 (V17.0.0, Table
+  7.4.1-1) models are used: RMa for "open" hexes, UMa for town / city hexes. LOS and NLOS are
+  weighted in dB by TR 38.901's LOS probability (Table 7.4.2-1; it stands for buildings and trees)
+  when the terrain path is clear (expected power was dominated by the rare strong LOS path: at
+  1 km in a town 1.8% LOS lowered the loss by ~8 dB); when the DEM blocks the path the NLOS formula applies (plus
+  the knife edge, as with Hata). Defaults: building height 5 m, street width 20 m (RMa). Beyond the
+  validity ranges (UMa and RMa NLOS 5 km, RMa LOS 10 km) the formulas are extrapolated.
+- 4.5G (LTE-Advanced) = carrier aggregation of 800 + 1800 MHz: coverage is that of the 800 MHz
+  carrier; hexes where the 1800 MHz carrier is usable too are counted ("aggregation possible").
+  Aggregation adds capacity, which is not computed.
+- RSRP (LTE) / SS-RSRP (5G NR) = EIRP - 10 log10(12 x resource blocks) - path loss - diffraction -
+  margin. One antenna for all directions (no sectors, no antenna pattern, no beam sweeping), no
+  interference, no buildings.
 
 Backhaul check and the upgrade-vs-new rule follow the second prototype (github.com/brkevrn/
 GapMap-Turkiye, `placement_ai.evaluate_backhaul_los` / `derive_ground_truth_action`) with the
@@ -115,6 +126,43 @@ def hata_loss_db(d_km, f_mhz: float, hb_m, hm_m: float, env) -> np.ndarray:
     return np.select([env == "open", env == "suburban"], [open_, suburban], default=urban)
 
 
+def tr38901_loss_db(d_km, f_mhz: float, hb_m, hm_m: float, env, terrain_clear, h_bld: float = 5.0,
+                    street_w: float = 20.0, min_d_m: float = 200.0) -> np.ndarray:
+    """3GPP TR 38.901 path loss (dB): RMa for 'open', UMa for 'suburban' / 'urban' hexes.
+
+    LOS and NLOS are weighted in dB by the LOS probability where the terrain path is clear
+    (terrain_clear), else the NLOS value. fc in GHz, distances in metres (TR 38.901 note 6).
+    Distances below min_d_m count as min_d_m, as in hata_loss_db (0.2 km): the site's own hex gets
+    a value for the hex, not for the foot of the mast (TR 38.901 itself starts at 10 m)."""
+    d2 = np.maximum(np.asarray(d_km, dtype=float) * 1000, max(min_d_m, 10.0))
+    hb = np.clip(np.asarray(hb_m, dtype=float), 10.0, 150.0)
+    fc, hm = f_mhz / 1000.0, float(hm_m)
+    d3 = np.sqrt(d2 ** 2 + (hb - hm) ** 2)
+    lg = np.log10
+    # RMa (Table 7.4.1-1; breakpoint note 5: d_BP = 2 pi h_BS h_UT f_c / c, f_c in Hz)
+    def rma_pl1(d):
+        return (20 * lg(40 * math.pi * d * fc / 3) + min(0.03 * h_bld ** 1.72, 10) * lg(d)
+                - min(0.044 * h_bld ** 1.72, 14.77) + 0.002 * lg(h_bld) * d)
+    dbp = 2 * math.pi * hb * hm * fc * 1e9 / 3.0e8
+    rma_los = np.where(d2 <= dbp, rma_pl1(d3), rma_pl1(np.sqrt(dbp ** 2 + (hb - hm) ** 2)) + 40 * lg(d3 / dbp))
+    rma_nlos_p = (161.04 - 7.1 * lg(street_w) + 7.5 * lg(h_bld) - (24.37 - 3.7 * (h_bld / hb) ** 2) * lg(hb)
+                  + (43.42 - 3.1 * lg(hb)) * (lg(d3) - 3) + 20 * lg(fc) - (3.2 * lg(11.75 * hm) ** 2 - 4.97))
+    rma_nlos = np.maximum(rma_los, rma_nlos_p)
+    rma_plos = np.where(d2 <= 10, 1.0, np.exp(-(d2 - 10) / 1000))
+    # UMa (note 1: d'_BP = 4 h'_BS h'_UT f_c / c with h_E = 1 m, which holds for h_UT <= 13 m)
+    dbp_u = 4 * (hb - 1.0) * (hm - 1.0) * fc * 1e9 / 3.0e8
+    uma_los = np.where(d2 <= dbp_u, 28.0 + 22 * lg(d3) + 20 * lg(fc),
+                       28.0 + 40 * lg(d3) + 20 * lg(fc) - 9 * lg(dbp_u ** 2 + (hb - hm) ** 2))
+    uma_nlos = np.maximum(uma_los, 13.54 + 39.08 * lg(d3) + 20 * lg(fc) - 0.6 * (hm - 1.5))
+    uma_plos = np.where(d2 <= 18, 1.0, 18 / d2 + np.exp(-d2 / 63) * (1 - 18 / d2))   # C'(h_UT) = 0 for h_UT <= 13 m
+
+    def mix(los, nlos, plos):
+        weighted = plos * los + (1 - plos) * nlos       # in dB: a rare strong LOS path must not dominate
+        return np.where(np.asarray(terrain_clear, bool), weighted, nlos)
+    env = np.asarray(env)
+    return np.where(env == "open", mix(rma_los, rma_nlos, rma_plos), mix(uma_los, uma_nlos, uma_plos))
+
+
 def knife_edge_db(nu) -> np.ndarray:
     """ITU-R P.526 single knife-edge loss J(v) (0 for v <= -0.78)."""
     v = np.asarray(nu, dtype=float)
@@ -168,7 +216,39 @@ def environment(population, hex_res: int, places: dict, reference_res: int = 7) 
     return np.select([p >= places["city"] * scale, p >= places["town"] * scale], ["urban", "suburban"], "open")
 
 
+def resolve_profile(profiles: dict, key: str) -> dict | None:
+    """A profile from config rf.profiles; a carrier-aggregation profile ('carriers': [keys]) gets
+    its carriers expanded and takes frequency, power and mast from the first (anchor) carrier."""
+    p = profiles.get(key)
+    if p is None:
+        return None
+    if "carriers" not in p:
+        return {"key": key, **p}
+    carriers = [{"key": k, **profiles[k]} for k in p["carriers"]]
+    a = carriers[0]
+    return {**{k: a[k] for k in ("freq_mhz", "bandwidth_mhz", "resource_blocks", "eirp_dbm", "mast_m", "model")},
+            **p, "key": key, "carriers": carriers}
+
+
+def resource_elements(profile: dict) -> int:
+    """Subcarriers that share the power: 12 per resource block (LTE: 5 blocks per MHz)."""
+    return 12 * int(profile.get("resource_blocks") or 5 * profile["bandwidth_mhz"])
+
+
 # ---------- one site -----------------------------------------------------------------------------
+def _signal(paths: dict, out: pd.DataFrame, profile: dict, rf: dict, mast: float, env) -> tuple[np.ndarray, np.ndarray]:
+    """RSRP (dBm) and the diffraction loss for one carrier over prepared terrain paths."""
+    hb = mast + paths["ground_tx"] - paths["mean_ground"]
+    if profile.get("model", "hata") == "tr38901":
+        loss = tr38901_loss_db(paths["dist_km"], profile["freq_mhz"], hb, rf["rx_height_m"], env,
+                               paths["obstruction_m"] <= 0)
+    else:
+        loss = hata_loss_db(paths["dist_km"], profile["freq_mhz"], hb, rf["rx_height_m"], env)
+    diff = knife_edge_db(paths["nu"])
+    rs_eirp = profile["eirp_dbm"] - 10 * math.log10(resource_elements(profile))
+    return rs_eirp - loss - diff - rf["margin_db"], diff
+
+
 def coverage(fine: pd.DataFrame, dem: Dem, lat: float, lon: float, profile: dict, rf: dict,
              places: dict, hex_res: int = 8, mast_m: float | None = None) -> pd.DataFrame:
     """Signal at every inhabited hex within rf['radius_km'] of a site (one row per hex)."""
@@ -182,13 +262,16 @@ def coverage(fine: pd.DataFrame, dem: Dem, lat: float, lon: float, profile: dict
     if out.empty:
         return out.assign(dist_km=[], rsrp_dbm=[], tier=[], los_clear=[], obstruction_m=[], diffraction_db=[])
     mast = float(mast_m if mast_m is not None else profile["mast_m"])
-    p = terrain_paths(dem, lat, lon, mast, out["lat"], out["lon"], rf["rx_height_m"], profile["freq_mhz"])
-    hb = mast + p["ground_tx"] - p["mean_ground"]
     env = environment(out["population"], hex_res, places)
-    loss = hata_loss_db(p["dist_km"], profile["freq_mhz"], hb, rf["rx_height_m"], env)
-    diff = knife_edge_db(p["nu"])
-    rs_eirp = profile["eirp_dbm"] - 10 * math.log10(12 * 5 * profile["bandwidth_mhz"])
-    rsrp = rs_eirp - loss - diff - rf["margin_db"]
+    carriers = profile.get("carriers") or [profile]
+    p = terrain_paths(dem, lat, lon, mast, out["lat"], out["lon"], rf["rx_height_m"], carriers[0]["freq_mhz"])
+    rsrp, diff = _signal(p, out, carriers[0], rf, mast, env)
+    if len(carriers) > 1:                       # aggregation: every carrier usable at the hex
+        both = np.isin(tier_of(rsrp, rf["tiers_dbm"]), USABLE)
+        for c in carriers[1:]:
+            pc = terrain_paths(dem, lat, lon, mast, out["lat"], out["lon"], rf["rx_height_m"], c["freq_mhz"])
+            both &= np.isin(tier_of(_signal(pc, out, c, rf, mast, env)[0], rf["tiers_dbm"]), USABLE)
+        out["ca"] = both
     out["dist_km"] = p["dist_km"]
     out["rsrp_dbm"] = rsrp
     out["tier"] = tier_of(rsrp, rf["tiers_dbm"])
@@ -211,6 +294,11 @@ def summarise(cov: pd.DataFrame) -> dict:
     rows["usable"] = {"hexes": int(len(u)), "people": float(u["population"].sum()), "gap_people": float(u["risk"].sum()),
                       "high_gap_hexes": int((u["category"] == "high").sum()),
                       "underserved_hexes": int((u["category"] == "underserved").sum())}
+    if "ca" in cov:
+        c = cov[cov["ca"]]
+        rows["ca"] = {"hexes": int(len(c)), "people": float(c["population"].sum()), "gap_people": float(c["risk"].sum()),
+                      "high_gap_hexes": int((c["category"] == "high").sum()),
+                      "underserved_hexes": int((c["category"] == "underserved").sum())}
     return rows
 
 
@@ -323,8 +411,12 @@ def summary_json(s: dict) -> dict:
 
 
 def assumptions(profile: dict, rf: dict) -> dict:
+    carriers = [{"label": c["label"], "freq_mhz": c["freq_mhz"], "bandwidth_mhz": c["bandwidth_mhz"],
+                 "eirp_dbm": c["eirp_dbm"], "model": c.get("model", "hata")} for c in profile.get("carriers", [])]
     return {"label": profile["label"], "freq_mhz": profile["freq_mhz"], "bandwidth_mhz": profile["bandwidth_mhz"],
-            "eirp_dbm": profile["eirp_dbm"], "mast_m": profile["mast_m"], "rx_height_m": rf["rx_height_m"],
+            "resource_blocks": profile.get("resource_blocks"), "eirp_dbm": profile["eirp_dbm"],
+            "model": profile.get("model", "hata"), "carriers": carriers, "note": profile.get("note"),
+            "mast_m": profile["mast_m"], "rx_height_m": rf["rx_height_m"],
             "margin_db": rf["margin_db"], "radius_km": rf["radius_km"], "tiers_dbm": rf["tiers_dbm"],
             "backhaul": rf["backhaul"], "upgrade": rf["upgrade"]}
 
