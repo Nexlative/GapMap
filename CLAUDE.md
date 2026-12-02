@@ -417,11 +417,24 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     university projects; commercial needs a paid EOX licence; 2016–17 layers are CC BY 4.0).
     Required credit: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains
     modified Copernicus Sentinel data 2025)". 10 m pixels: villages and fields, not houses (the
-    panel's Google satellite link gives detail). Esri World Imagery was dropped: its keyless legacy
-    `server.arcgisonline.com` endpoint has unclear current terms (Esri moved users to the keyed
-    service in 2022 – blog not readable here), and the current service needs an ArcGIS Location
-    Platform account + API key; the Location Platform agreement allows basemap output only for
-    visualisation in the customer's app, with attribution, caching only per HTTP cache headers.
+    panel's Google satellite link gives detail). The keyless legacy Esri endpoint
+    (`server.arcgisonline.com`) is not used: its current terms are unclear.
+    **Superseded (user, 2 Dec 2026, "Google Earth gibi", branch `feature/satellite-esri`):** with
+    `ESRI_API_KEY` in `.env` (free ArcGIS Location Platform account, API key with only the
+    Location services → Basemaps privilege) the satellite background is **Esri World Imagery**
+    (`ibasemaps-api.arcgis.com/.../World_Imagery/MapServer/tile/{z}/{y}/{x}?token=`, URL and credit
+    taken from Esri's `arcgis/imagery` style v2; 256 px; tiles exist to z 18 in villages checked
+    (Siverek, Hakkari, Ordu; z 19 → 404), so the map's maxZoom is now 18). Without a key it falls
+    back to EOX. `src/gapmap/imagery.py` + `/api/imagery`; the browser fetches the tiles directly.
+    Location Platform Agreement E204 (rev. 21 Nov 2025, art. 3.1 d, read 2 Dec 2026): output only
+    for visualisation inside our app, one request serves one user (→ no API proxy / server cache),
+    caching only per HTTP cache headers (tiles send max-age 86400), Esri + licensor attribution
+    ("Powered by Esri · Source: Esri, Vantor, GeoEye, …"); 3.1 c allows non-revenue apps. Free tier
+    2 M basemap tiles a month. The key is visible in the browser (normal for Esri client keys); on
+    2 Dec 2026 tiles loaded without a Referer too, i.e. no referrer restriction was active – set
+    one in the ArcGIS dashboard. Keys expire after at most 1 year (renew before the demo if needed).
+    3D view + satellite gives the "Google Earth" look (hexes are draped raster tiles). Google
+    Photorealistic 3D Tiles (1,000 free a month, billing account) were not taken.
     Night lights = `/api/tiles/nightlights/{z}/{x}/{y}.png` rendered
     from `viirs_tur_<year>.tif` by `src/gapmap/tiles.py` (nearest pixel, log ramp 0.3–300 nW,
     lru-cached, 15–270 ms per tile, source maxzoom 9). Both rasters go below `aeroway-runway`

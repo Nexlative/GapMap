@@ -332,7 +332,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
       Street View / Mapillary / satellite links in the hex panel; `?layers=cells,services,relief` in the URL
 - [x] Offline search (provinces, districts, villages, schools / hospitals by name, `lat, lon`, H3 ids),
       district and province views with outlines, district names in the panel and the zone report,
-      satellite (Sentinel-2 cloudless 2025, EOX) and VIIRS night-light backgrounds with a hex-opacity slider, 4G sites (MLS +
+      satellite (Esri World Imagery with `ESRI_API_KEY` in `.env`, else Sentinel-2 cloudless 2025, EOX) and
+      VIIRS night-light backgrounds with a hex-opacity slider, 4G sites (MLS +
       OpenCelliD, approximate area) and OSM masts / exchanges, "the speed model agrees" note on
       high-gap hexes; map settings kept in the browser; `?bg=satellite|night`, `?layers=lte,telecom`
 - [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
@@ -360,8 +361,11 @@ Building footprints © Overture Maps Foundation. Built-up height / volume © Eur
 (GHSL). Night lights: Earth Observation Group, Payne Institute, Colorado School of Mines (VNL V2).
 Relative Wealth Index © Meta Data for Good (Chi et al., 2022).
 Terrain relief: Mapzen Terrain Tiles on AWS (SRTM and GMTED2010 courtesy of the U.S. Geological Survey).
-Satellite background: EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified
-Copernicus Sentinel data 2025), CC BY-NC-SA 4.0.
+Satellite background: Esri World Imagery (Powered by Esri; Source: Esri, Vantor, GeoEye, Earthstar
+Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community), used through an
+ArcGIS Location Platform API key under Esri's terms – tiles are loaded by the browser, not stored. Without
+a key: EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus
+Sentinel data 2025), CC BY-NC-SA 4.0.
 
 ## License
 Code: [MIT](LICENSE). The code licence does not change the licences of the datasets above –
