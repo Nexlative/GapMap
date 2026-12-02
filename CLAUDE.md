@@ -431,8 +431,13 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     caching only per HTTP cache headers (tiles send max-age 86400), Esri + licensor attribution
     ("Powered by Esri · Source: Esri, Vantor, GeoEye, …"); 3.1 c allows non-revenue apps. Free tier
     2 M basemap tiles a month. The key is visible in the browser (normal for Esri client keys); on
-    2 Dec 2026 tiles loaded without a Referer too, i.e. no referrer restriction was active – set
-    one in the ArcGIS dashboard. Keys expire after at most 1 year (renew before the demo if needed).
+    2 Dec 2026 tiles loaded without a Referer too. The user then set referrer URLs
+    (127.0.0.1:8000, localhost:8000); a re-test on fresh tiles still got tiles for any Referer, none,
+    and even the real key with its last 6 characters changed (only a garbage token gave 498 "Token
+    Invalid"; CloudFront also serves cached tiles without checking the token) → the restriction is
+    not visible from outside. Fine for the local app; revisit before any public deployment.
+    (Esri's tip about adding the Referer by hand is for the Native SDKs; browsers send it.)
+    Keys expire after at most 1 year (renew before the demo if needed).
     3D view + satellite gives the "Google Earth" look (hexes are draped raster tiles). Google
     Photorealistic 3D Tiles (1,000 free a month, billing account) were not taken.
     **Outline style on satellite (user, 2 Dec 2026, branch `feature/satellite-hex-outline`):** with
@@ -481,6 +486,13 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   - a map click opens the zone whose outline is under the pointer, else the res-8 hex at
     `e.lngLat` (terrain-aware).
   Not in 3D: point layers (cells, 4G, masts, services), hover tooltips, the coarse res-5–7 views.
+  **Relief always on in 3D (user feedback 2 Dec 2026: "hiç 3d gibi değil" – terrain alone only
+  tilted a flat white map; branch `feature/3d-auto-relief`):** the hillshade under the hexes is
+  shown in 3D whatever the Layers switch says (exaggeration 0.5 in 3D, 0.35 in 2D; the switch is
+  shown checked + disabled "always on in 3D", the saved 2D setting is untouched), and on the map
+  background a shadow-only hillshade (`shade3d`, shadow rgba(35,35,30,0.4), highlight / accent
+  transparent, exaggeration 0.4) lies over the hex tiles so the hexes read as draped. Not on
+  satellite (imagery has its own shadows; the relief sits under it) or night lights.
   Burak's app has no real 3D (its "terrain" mode is a 2D hillshade, no `setTerrain`); only the
   raster-tile idea came from there. Checked with headless Edge (Rize zone #17, Hatay with hidden
   categories, toggle on / off).

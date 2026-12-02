@@ -416,7 +416,7 @@ function layersHtml() {
     + (bgNote ? `<p class="note" style="margin:-2px 0 8px">${bgNote}</p>` : "")
     + `<div class="opacity-row"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
     + `<label class="layer-row"><input type="checkbox" id="view3d" ${state.view3d ? "checked" : ""}/><span class="mk-relief"></span><span>3D terrain view</span></label>`
-    + (state.view3d ? `<p class="note" style="margin:-2px 0 8px">Tilt and turn: right-drag or Ctrl + drag, or the compass button. Elevation: open terrain tiles (SRTM, about 30–90 m), heights ×${TERRAIN_EXAGGERATION}. In 3D the hexes are images draped on the terrain: point layers, hover info and the summary cells of the zoomed-out map are 2D only. Click a hex for its details.</p>` : "")
+    + (state.view3d ? `<p class="note" style="margin:-2px 0 8px">Tilt and turn: right-drag or Ctrl + drag, or the compass button. Elevation: open terrain tiles (SRTM, about 30–90 m), heights ×${TERRAIN_EXAGGERATION}; the relief shading is always on in 3D. In 3D the hexes are images draped on the terrain: point layers, hover info and the summary cells of the zoomed-out map are 2D only. Click a hex for its details.</p>` : "")
     + row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
     + row("cells", `<span class="mk-cell"></span>`, "Mobile cells (OpenCelliD)", L.cells ? n("cells", "in Türkiye") : "")
     + row("lte", `<span class="mk-lte"></span>`, "4G sites, approximate area (MLS + OpenCelliD)", L.lte ? n("lte", "sites") : "")
@@ -424,7 +424,9 @@ function layersHtml() {
     + row("telecom", `<span class="mk-svc">M</span>`, "Masts and telephone exchanges (OSM)", telHint)
     + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies (OSM)", svcHint)
     + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
-    + row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)")
+    + (state.view3d
+      ? `<label class="layer-row"><input type="checkbox" checked disabled/><span class="mk-relief"></span><span>Terrain relief (hillshade)</span><span class="muted">always on in 3D</span></label>`
+      : row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)"))
     + `<p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
     + (lte ? ` 4G sites group the cells of one base station (eNodeB) from Mozilla Location Service (2014–24) and OpenCelliD; the circle shows how far its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
     + ` OSM masts, exchanges and services are only partly mapped (about a third of schools). None of these layers is a coverage map.</p>`;
@@ -853,6 +855,13 @@ map.on("style.load", () => {
     tiles: [state.hexTileUrl] });
   map.addLayer({ id: "hex3d", type: "raster", source: "hex3d", layout: { visibility: "none" },
     paint: { "raster-fade-duration": 0, "raster-opacity": state.hexOpacity } }, state.labelLayerId);
+  // 3D: terrain alone only tilts a flat-looking map (user feedback, Dec 2026), so the relief is
+  // always on in 3D, and on the map background a shadow-only hillshade lies over the hexes too:
+  // slopes facing away from the light darken the hex colours a little, so the hexes read as draped.
+  map.addLayer({ id: "shade3d", type: "hillshade", source: "dem", layout: { visibility: "none" },
+    paint: { "hillshade-exaggeration": 0.4, "hillshade-shadow-color": "rgba(35, 35, 30, 0.4)",
+             "hillshade-highlight-color": "rgba(255, 255, 255, 0)", "hillshade-accent-color": "rgba(0, 0, 0, 0)" } },
+    state.labelLayerId);
   const none = { type: "FeatureCollection", features: [] };
   for (const id of ["mask3d", "zones3d", "sel3d", "zonelbl3d", "pin3d"]) map.addSource(id, { type: "geojson", data: none });
   map.addLayer({ id: "mask3d", type: "fill", source: "mask3d", paint: { "fill-color": "#fafaf8", "fill-opacity": ["get", "a"] } }, state.labelLayerId);
@@ -883,6 +892,7 @@ function set3d(fly) {
   if (!map.getSource("dem3d")) return;
   const on = state.view3d;
   map.setTerrain(on ? { source: "dem3d", exaggeration: TERRAIN_EXAGGERATION } : null);
+  setRelief();
   map.setLayoutProperty("hex3d", "visibility", on ? "visible" : "none");
   if (on && state.res !== 8) { state.res = 8; refreshLegend(); }     // 3D always shows res-8 categories
   if (fly) map.easeTo(on ? { pitch: 60, zoom: Math.max(map.getZoom(), 9.5), duration: 1200 } : { pitch: 0, bearing: 0, duration: 800 });
@@ -926,8 +936,15 @@ map.on("click", e => {
   if (z) selectZone(z.properties.rank);
   else selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8));
 });
+// relief: the switch in 2D, always in 3D (stronger there); the shadow layer over the hexes only in
+// 3D on the map background (satellite imagery has its own shadows, night lights are dark already)
 function setRelief() {
-  if (map.getLayer("relief")) map.setLayoutProperty("relief", "visibility", state.layers.relief ? "visible" : "none");
+  if (!map.getLayer("relief")) return;
+  const on3d = state.view3d;
+  map.setLayoutProperty("relief", "visibility", state.layers.relief || on3d ? "visible" : "none");
+  map.setPaintProperty("relief", "hillshade-exaggeration", on3d ? 0.5 : 0.35);
+  if (map.getLayer("shade3d"))
+    map.setLayoutProperty("shade3d", "visibility", on3d && state.background === "map" ? "visible" : "none");
 }
 // On satellite / night lights the basemap's white roads would dominate (and on the dark night
 // raster they look like lit streets), so roads, bridges and buildings are hidden there.
@@ -937,6 +954,7 @@ function setBackground() {
   for (const l of map.getStyle()?.layers || []) {
     if (l.type !== "symbol" && ROAD_LAYER.test(l.id)) map.setLayoutProperty(l.id, "visibility", state.background === "map" ? "visible" : "none");
   }
+  setRelief();                     // the 3D shadow layer depends on the background
 }
 
 const resForZoom = z => z < 6 ? 5 : z < 7.5 ? 6 : z < 9 ? 7 : 8;
