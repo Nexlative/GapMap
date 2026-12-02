@@ -295,15 +295,22 @@ function aroundHtml(a) {
   }
   return h + `<p class="note">OpenStreetMap (ODbL) and Copernicus DEM. Schools and health centres are only partly mapped in OSM (about a third of schools in Türkiye), so “none mapped” does not mean there is none.</p>`;
 }
-// Street-level imagery around the hex centre (opens the nearest panorama / photos, if there are any)
-function lookAround(lat, lon) {
+// Street-level imagery at the point the user clicked (or the search result / map point that opened
+// the hex); the hex centre only when there is no such point (e.g. a ?hex= link). User feedback
+// (Dec 2026): from the hex centre – often a field – Street View found no imagery; a click on a
+// road or in the village is what people mean.
+function lookAround(d) {
+  const at = state.lookAt?.h3 === d.h3 ? state.lookAt : null;
+  const lat = at ? at.lat : d.lat, lon = at ? at.lon : d.lon;
   const ll = `${lat.toFixed(5)},${lon.toFixed(5)}`, a = (href, t) => `<a href="${href}" target="_blank" rel="noopener">${t} ↗</a>`;
+  const mark = at?.how === "searched for" ? "; the pin on the map" : state.view3d ? "" : "; the small dot on the map";
+  const where = at ? `at the point you ${at.how} (${lat.toFixed(4)}, ${lon.toFixed(4)}${mark})` : "at the hex centre";
   return `<h2>Look around</h2><div class="look">
       ${a(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll}`, "Google Street View")}
-      ${a(`https://www.mapillary.com/app/?lat=${lat.toFixed(5)}&lng=${lon.toFixed(5)}&z=15`, "Mapillary")}
-      ${a(`https://www.google.com/maps/@?api=1&map_action=map&center=${ll}&zoom=15&basemap=satellite`, "Satellite")}
-      ${a(`https://www.openstreetmap.org/#map=15/${lat.toFixed(5)}/${lon.toFixed(5)}`, "OpenStreetMap")}</div>
-    <p class="note">External sites, at the hex centre. Many villages have no street-level imagery; Street View then opens the nearest panorama it finds or none.</p>`;
+      ${a(`https://www.mapillary.com/app/?lat=${lat.toFixed(5)}&lng=${lon.toFixed(5)}&z=17`, "Mapillary")}
+      ${a(`https://www.google.com/maps/@?api=1&map_action=map&center=${ll}&zoom=17&basemap=satellite`, "Satellite")}
+      ${a(`https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=17/${lat.toFixed(5)}/${lon.toFixed(5)}`, "OpenStreetMap")}</div>
+    <p class="note">External sites, ${where}. Street View opens the panorama nearest to this point, if there is one: many villages have none, and a click on a road or in the village centre gives the best chance. Click elsewhere in the hex to move the point.</p>`;
 }
 const swStyle = k => CAT[k].outline ? `background:#fff;box-shadow:inset 0 0 0 1.5px ${CAT[k].hex}` : `background:${CAT[k].hex}`;
 const catSwatch = k => `<span class="sw" style="${swStyle(k)}"></span>`;
@@ -531,7 +538,11 @@ function speedScale(kbps) {   // log scale 1 – 1000 Mb/s, 10 Mb/s threshold at
     <div class="scale-labels"><span>1 Mb/s</span><span>10 Mb/s target</span><span>100</span><span>1000 Mb/s</span></div>`;
 }
 
-async function selectHex(h3id, fly = false, emptyClears = false) {
+// at = [lon, lat] of the click (or point / search result) that opened the hex: used by "Look
+// around"; without it a re-open of the same hex keeps its earlier point
+async function selectHex(h3id, fly = false, emptyClears = false, at = null, how = "clicked") {
+  if (at) state.lookAt = { h3: h3id, lon: at[0], lat: at[1], how };
+  else if (state.lookAt?.h3 !== h3id) state.lookAt = null;
   const el = document.getElementById("tab-selection");
   const open = () => { setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false; };
   if (!emptyClears) { open(); el.innerHTML = `<div class="empty">Loading…</div>`; }
@@ -609,7 +620,7 @@ async function selectHex(h3id, fly = false, emptyClears = false) {
   html += `<div>${d.zone_rank ? `<button class="btn" id="go-zone">Show expansion zone #${d.zone_rank}</button>
       <a class="btn" href="${API}/report/zone/${d.zone_rank}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Zone report</a> ` : ""}<button class="btn" id="zoom-hex">Zoom to hex</button></div>
     ${simSection(d)}
-    ${lookAround(d.lat, d.lon)}
+    ${lookAround(d)}
     <p class="note">H3 ${esc(d.h3)} · ${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</p>`;
   el.innerHTML = html;
   el.querySelector("#zoom-hex").onclick = () => map.flyTo({ center: [d.lon, d.lat], zoom: 13 });
@@ -728,7 +739,7 @@ function simHtml(sim) {
 // scenario stays; it has its own "Clear scenario" button.
 function clearSelection() {
   if (!state.selected && !state.pin) return;
-  state.selected = null; state.pin = null;
+  state.selected = null; state.pin = null; state.lookAt = null;
   document.querySelectorAll(".zone-item.on").forEach(x => x.classList.remove("on"));
   if (!state.sim) {               // with a scenario the panel holds its controls: keep it
     document.getElementById("tab-selection").innerHTML = `<div class="empty">Click a hex, a zone or a search result to see its details.</div>`;
@@ -836,7 +847,7 @@ function pick(h) {
   map.flyTo({ center: [h.lon, h.lat], zoom: h.type === "city" ? 11 : 12.5 });
   const cell = h.type === "hex" && h3.getResolution(h.key) !== 8 ? h3.latLngToCell(h.lat, h.lon, 8)
     : h.type === "hex" ? h.key : h3.latLngToCell(h.lat, h.lon, 8);
-  selectHex(cell);
+  selectHex(cell, false, false, [h.lon, h.lat], "searched for");
 }
 qEl.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 150); });
 qEl.addEventListener("keydown", e => {
@@ -866,6 +877,11 @@ map.on("style.load", () => {
   state.basemapIds = new Set(map.getStyle().layers.map(l => l.id));      // before our own layers
   const symbols = map.getStyle().layers.filter(l => l.type === "symbol");
   state.labelLayerId = (symbols[0] || {}).id;
+  // place-name labels proper: the first symbol layer after the last road / building / boundary
+  // layer. The selection outline goes there (above the streets, below the names); under
+  // labelLayerId the streets were drawn over it and cut it into dashes at city zoom.
+  const all = map.getStyle().layers, lastLine = all.findLastIndex(l => l.type !== "symbol");
+  state.nameLayerId = (all.slice(lastLine + 1).find(l => l.type === "symbol") || symbols[0] || {}).id;
   // basemap labels sit above the data: darker text and a stronger white halo keep them readable
   // over dark hexes at every zoom (Positron's default labels are light grey with a thin halo)
   for (const l of symbols) {
@@ -937,9 +953,9 @@ map.on("style.load", () => {
   map.addLayer({ id: "zones3d", type: "line", source: "zones3d", layout: { "line-join": "round" },
     paint: { "line-color": "#191919", "line-opacity": 0.86, "line-width": 1.6 } }, state.labelLayerId);
   map.addLayer({ id: "sel3d-halo", type: "line", source: "sel3d", layout: { "line-join": "round" },
-    paint: { "line-color": "#ffffff", "line-width": ["get", "halo"] } }, state.labelLayerId);
+    paint: { "line-color": "#ffffff", "line-width": ["get", "halo"] } }, state.nameLayerId);
   map.addLayer({ id: "sel3d", type: "line", source: "sel3d", layout: { "line-join": "round" },
-    paint: { "line-color": "#191919", "line-width": ["get", "w"] } }, state.labelLayerId);
+    paint: { "line-color": "#191919", "line-width": ["get", "w"] } }, state.nameLayerId);
   map.addLayer({ id: "zonelbl3d", type: "symbol", source: "zonelbl3d", minzoom: LABEL_ZOOM,
     layout: { "text-field": ["to-string", ["get", "rank"]], "text-font": ["Montserrat SemiBold", "Open Sans Bold"],
               "text-size": 12, "text-allow-overlap": true },
@@ -1007,7 +1023,7 @@ map.on("click", e => {
   const p = e.point, box = [[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]];
   const z = state.layers.zones ? map.queryRenderedFeatures(box, { layers: ["zones3d"] })[0] : null;
   if (z) selectZone(z.properties.rank);
-  else selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8), false, true);    // uninhabited -> clear
+  else selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8), false, true, [e.lngLat.lng, e.lngLat.lat]);   // uninhabited -> clear
 });
 // relief: the switch in 2D, always in 3D (stronger there); the shadow layer over the hexes only in
 // 3D on the map background (satellite imagery has its own shadows, night lights are dark already)
@@ -1122,7 +1138,7 @@ function buildHexLayer() {
     lineWidthUnits: "pixels",
     getLineWidth: ol ? w : d => (fine && d.category === "sparse" ? 1.2 : 0.6), lineWidthMinPixels: 0.6,
     updateTriggers: { getFillColor: ol, getLineColor: ol, getLineWidth: [ol, w] },
-    onClick: ({ object }) => { if (object) fine ? selectHex(object.h3) : selectCoarse(object, res); },
+    onClick: ({ object, coordinate }) => { if (object) fine ? selectHex(object.h3, false, false, coordinate) : selectCoarse(object, res); },
   });
 }
 
@@ -1176,6 +1192,13 @@ function selectionShape() {
   return { feature, centre, size, mode, type: s.type };
 }
 
+// the point "Look around" uses, as a small dot inside the selected hex (not for search results:
+// their pin is already there)
+const lookDot = () => {
+  const s = state.selected, at = state.lookAt;
+  return s?.type === "hex" && at?.h3 === s.h3 && at.how !== "searched for" ? [at.lon, at.lat] : null;
+};
+
 function overlayLayers() {
   // `under` layers go below the basemap labels (interleaved), so place names stay on top
   const under = [], top = [];
@@ -1197,7 +1220,7 @@ function overlayLayers() {
       fontSettings: { sdf: true }, characterSet: "0123456789" }));
   }
   // point layers: a click on a point opens the res-8 hex under it (when single hexes are shown)
-  const toHex = ({ object }) => { if (object && state.res === 8) selectHex(h3.latLngToCell(object.lat, object.lon, 8)); };
+  const toHex = ({ object }) => { if (object && state.res === 8) selectHex(h3.latLngToCell(object.lat, object.lon, 8), false, false, [object.lon, object.lat], "picked on the map"); };
   const z = map.getZoom();
   if (state.layers.cells && state.points.cells) {
     const r = z < 7 ? 1.1 : z < 9 ? 2 : 3.5;
@@ -1243,6 +1266,10 @@ function overlayLayers() {
       widthUnits: "pixels", getWidth: halo, jointRounded: true, updateTriggers: { getWidth: halo } }));
     under.push(new deck.PathLayer({ id: "sel", data: d, getPath: x => x.path, getColor: [...INK, 255],
       widthUnits: "pixels", getWidth: ink, jointRounded: true, updateTriggers: { getWidth: ink } }));
+    const look = lookDot();
+    if (look) top.push(new deck.ScatterplotLayer({ id: "look-at", data: [look], getPosition: d => d, pickable: false,
+      radiusUnits: "pixels", getRadius: 3.5, getFillColor: [...INK, 255], stroked: true, lineWidthUnits: "pixels",
+      getLineWidth: 1.5, getLineColor: [...WHITE, 255] }));
   } else if (sel) {              // too small to outline: a ring marker at its centre
     top.push(new deck.ScatterplotLayer({ id: "sel-mark", data: [sel], getPosition: d => d.centre, filled: false,
       stroked: true, radiusUnits: "pixels", getRadius: 7, lineWidthUnits: "pixels", getLineWidth: 2.5,
@@ -1281,7 +1308,7 @@ function simLayer() {
     getHexagon: d => d.h3, getFillColor: d => d.tier === "none" ? [250, 250, 248, 60] : rgbA(d.tier, 215),
     stroked: true, lineWidthUnits: "pixels", getLineWidth: d => d.tier === "none" ? 1.1 : 0.6, lineWidthMinPixels: 0.6,
     getLineColor: d => d.tier === "none" ? rgbA("none", 255) : [255, 255, 255, 200],
-    updateTriggers: { getFillColor: state.sim.show.i }, onClick: ({ object }) => object && selectHex(object.h3),
+    updateTriggers: { getFillColor: state.sim.show.i }, onClick: ({ object, coordinate }) => object && selectHex(object.h3, false, false, coordinate),
   });
 }
 function redraw() {
@@ -1290,9 +1317,11 @@ function redraw() {
   const beforeId = state.labelLayerId;
   const below = l => (beforeId ? l.clone({ beforeId }) : l);
   const { under, top } = overlayLayers();
+  // the selection outline sits above the streets (still below the place names)
+  const named = l => (/^sel(-halo)?$/.test(l.id) && state.nameLayerId ? l.clone({ beforeId: state.nameLayerId }) : below(l));
   // a coverage scenario replaces the gap hexes (its orange ramp must not sit next to the red)
   const base = state.sim ? simLayer() : hexLayer;
-  overlay.setProps({ layers: [base && below(base), ...under.map(below), ...top].filter(Boolean) });
+  overlay.setProps({ layers: [base && below(base), ...under.map(named), ...top].filter(Boolean) });
 }
 
 async function loadHexes() {
