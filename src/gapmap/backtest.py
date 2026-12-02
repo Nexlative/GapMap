@@ -34,6 +34,7 @@ class Split:
     train: pd.DataFrame      # rows with >= min_tests_train tests in train_year, label_kbps / label_tests
     test: pd.DataFrame       # blind spots of train_year with >= min_tests tests in the next year: later_kbps
     level: float             # national median log1p speed of train_year (calibration reference)
+    sparse: pd.DataFrame | None = None   # rows with 1..min_tests-1 tests in train_year (method tests)
 
 
 def make_split(static: pd.DataFrame, inter: Path, res: int, train_year: int, later: pd.DataFrame,
@@ -55,8 +56,9 @@ def make_split(static: pd.DataFrame, inter: Path, res: int, train_year: int, lat
     is_test = ((t["fixed_tests"] < m) & (t["population"] >= 1) & (t["later_tests"].fillna(0) >= m)).to_numpy()
     train = t[(t["fixed_tests"] >= mc["min_tests_train"]).to_numpy()].reset_index(drop=True)
     level = national_level(annual["download_kbps"], annual["tests"], m)
+    sparse = t[((t["fixed_tests"] > 0) & (t["fixed_tests"] < mc["min_tests_train"])).to_numpy()]
     return Split(name or f"{train_year}->{train_year + 1}", train_year, train,
-                 t[is_test].reset_index(drop=True), level)
+                 t[is_test].reset_index(drop=True), level, sparse.reset_index(drop=True))
 
 
 def predict(split: Split, feats: list[str], params: dict, thr: float) -> dict:

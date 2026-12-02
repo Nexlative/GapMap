@@ -64,7 +64,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | OpenCelliD | `python scripts/download_opencellid.py` (token in `.env`) | `opencellid_tur.parquet` |
 | Population | `python scripts/build_population.py` | `population_r{res}.parquet` |
 | Features | `python scripts/build_features.py` (~3 min; needs the quarterly 2023/2024 files for sparse priors) | `data/processed/features_r{res}.parquet` |
-| Regression | `python scripts/train_model.py` (~1 min, incl. 2024 → 2025 calibration backtest) | `predictions.parquet`, `cv_report.csv`, `models/` (+ `regression_calibration.json`) |
+| Regression | `python scripts/train_model.py` (~3 min: LightGBM + XGBoost + CatBoost stack, incl. 2024 → 2025 calibration backtest) | `predictions.parquet`, `cv_report.csv`, `models/` (+ `regression_calibration.json`, `regression_stack.json`) |
 | Classifier | `python scripts/train_classifier.py` (after train_model; ~1 min incl. the 2024 → 2025 calibration backtest) | updates `predictions.parquet` (+ `models/classifier_calibration.json`) |
 | SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
 | OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
@@ -85,6 +85,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | OSM power / rail / motorway / telecom / public (layer) | `python scripts/build_osm_infra.py` (~3 min, cached) | `osm_infra_*.parquet`, `osm_infra_r{res}.parquet` |
 | Districts (ADM2) | `python scripts/build_districts.py` (~10 s) | `districts_r{res}.parquet` (h3, district_key, district, district_province) |
 | District check vs TÜİK / SEGE-2022 | `python scripts/validate_districts.py` | `validation_districts{,_corr,_tiers}.csv` |
+| Method tests (IPW, EB, XGBoost / CatBoost / stack, kriging) | `python scripts/backtest_methods.py [--only NAME ...]` (~15 min) | `backtest_methods{,_ci,_labelling}.csv` |
+| Labelling rules vs bands (report only) | `python scripts/compare_labelling.py` (~1 min) | `labelling_2026{,_matched,_country}.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -156,13 +158,13 @@ Model comparison (spatial CV):
 | | Res 7 | Res 8 | Res 8 + OSM | + terrain (rejected) | + own/prior tests | **+ sparse prior, neighbours, calibration (current)** |
 |---|---|---|---|---|---|---|
 | Training hexes (≥ 5 tests) | 12,952 | 28,254 | 28,254 | 28,254 | 28,254 | 28,254 |
-| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | 0.319 / 0.422 | 0.331 / 0.428 | 0.635 / 0.647 (inflated) | **0.603 / 0.608** (inflated, see below) |
-| Regression R², lowest-density 25% | −0.004 | 0.074 | 0.108 | 0.126 | 0.491 | **0.478** |
+| Regression R² (log speed) spatial / random | 0.307 / 0.374 | 0.292 / 0.412 | 0.319 / 0.422 | 0.331 / 0.428 | 0.635 / 0.647 (inflated) | 0.603 / 0.608 (inflated, see below); **stack 0.619 / 0.622** |
+| Regression R², lowest-density 25% | −0.004 | 0.074 | 0.108 | 0.126 | 0.491 | 0.478; **stack 0.502** |
 | Classifier ROC-AUC | 0.743 | 0.781 | 0.798 | 0.803 | 0.902 | **0.896** |
 | Classifier PR-AUC (baseline = share slow) | 0.169 (0.077) | 0.153 (0.057) | 0.159 (0.057) | 0.165 | 0.385 (0.061) | **0.376** (0.061) |
 | Classifier rural ROC-AUC | 0.592 | 0.603 | 0.638 | 0.642 | 0.824 | **0.824** |
 | **Forward test 2026** ROC-AUC / PR-AUC | – | 0.679 / 0.198 | 0.693 / 0.209 | 0.686 / 0.204 | 0.760 / 0.277 | **0.776 / 0.290** |
-| **Forward test 2026 R²** (log speed, 95% bootstrap CI) | – | – | 0.156 [0.133, 0.180] | – | 0.175 [0.146, 0.204] | **0.283 [0.260, 0.306]** (raw 0.226) |
+| **Forward test 2026 R²** (log speed, 95% bootstrap CI) | – | – | 0.156 [0.133, 0.180] | – | 0.175 [0.146, 0.204] | 0.283 [0.260, 0.306] (raw 0.226); **stack 0.291 [0.268, 0.313]** (raw 0.241) |
 
 **Measurement signals (Dec 2026, branch `feature/few-test-signal`, user decision: adopt
 own + prior, not neighbours).** `src/gapmap/signals.py`, experiment `compare_signals.py` →
@@ -509,7 +511,77 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   over to the blind spots measured a year later – the forward ROC leans negative for almost all.
   Rule (user, 2 Dec 2026): no clear forward gain → not in the model. Re-check buildings+GHSL+VIIRS
   with 2026 Q4. `validate_forward.py` was not re-run: the production model is unchanged
-  (backtest_features' forward split reproduces it: R² 0.283, ROC 0.776).
+  (backtest_features' forward split reproduced the LightGBM-only model: R² 0.283, ROC 0.776).
+- **Labelling by predicted speed vs bands (Dec 2026, branch `feature/method-tests`,
+  `scripts/compare_labelling.py`, report only – status logic NOT changed, user decides).** Burak's
+  rule = unmeasured hex is "underserved" iff predicted speed < 10 Mb/s. Forward 2026 test set (5,666
+  blind spots, 577 slow = 10.2%), precision / recall [95% CI]:
+  | rule | flagged | precision | recall | nationwide (unmeasured, ranked) |
+  |---|---|---|---|---|
+  | bands: high | 375 | 0.371 [0.318, 0.422] | 0.241 | 20,388 hexes / 0.92 M |
+  | bands: high+medium | 920 | 0.272 | 0.433 | 61,162 / 2.99 M |
+  | classifier P ≥ F1 cut 0.203 | 1,565 | 0.231 | 0.627 | 98,972 / 5.29 M |
+  | calibrated P ≥ 0.5 | 45 | 0.489 | 0.038 | 1,464 / 0.07 M |
+  | **speed raw < 10 (Burak)** | 228 | 0.360 [0.294, 0.428] | **0.142** [0.114, 0.170] | 9,032 / 0.43 M |
+  | speed calibrated < 10 | 24 | 0.542 | 0.023 | 1,017 / 0.05 M |
+  | speed P10 (quantile 0.1) < 10 | 1,905 | 0.210 | 0.693 | 143,000 / 7.45 M (70%) |
+  Same number of flags from the top of the gap score: raw-speed rule precision −0.066
+  [−0.121, −0.011] (its 228 hexes are worse than the top 228 by gap score; overlap 61%); P10 rule
+  equal (+0.001, P10 ranks as well as the gap score, ROC 0.776). Ranking ROC: gap score 0.776,
+  −calibrated speed 0.758, −P10 0.776. Reading: a speed threshold is a volume choice on a
+  weaker or equal ranking – the regression regresses to the mean (finds 14% of slow hexes),
+  P10 flags 70% of blind spots. Count without labels: sum of p_slow_cal = 592 expected slow hexes
+  vs 577 real (people 111 k vs 90 k, +23%); nationwide that would be ~32 k hexes / 1.90 M people
+  in unmeasured hexes – an extrapolation (calibration learned on blind spots that got measured).
+- **Method tests (Dec 2026, branch `feature/method-tests`, `src/gapmap/methods.py` ported from
+  Burak's calibration.py / kriging.py / ensemble.py, `scripts/backtest_methods.py`).** User asked
+  (2 Dec 2026): "if Burak's R² is better, continue with it". Burak's README R²(log) 0.407 is res-9
+  spatial block CV on measured hexes – NOT comparable with ours (different resolution, features,
+  test hexes; our spatial CV 0.603 is inflated by priors). So his methods were run in our harness
+  on the same blind spots. Diff vs current, 95% CI (backtest R² raw / forward R² calibrated / ROC):
+  | variant | backtest R² | forward R² | forward ROC |
+  |---|---|---|---|
+  | IPW (his: IPW only) | −0.007 [−0.015, 0.001] | **−0.008 [−0.014, −0.001]** | 0.000 |
+  | IPW × log1p(tests) | −0.009 | −0.007 | 0.000 |
+  | EB min 3 (own_* masked on the 3–4 test rows, κ 1.5–1.7) | −0.004 | −0.002 | −0.002 |
+  | EB min 3 + IPW (his setting) | **−0.017** | −0.003 | −0.002 |
+  | XGBoost (his params) | +0.016 [0.009, 0.023] | +0.002 [−0.003, 0.008] | +0.004 |
+  | CatBoost (his params) | +0.013 [0.006, 0.022] | +0.007 [0.001, 0.014] | −0.003 |
+  | **stack LGB+XGB+Cat (simplex on spatial OOF)** | **+0.017 [0.010, 0.024]** | **+0.008 [0.002, 0.014]** | **+0.003 [0.001, 0.006]** |
+  | kriging of OOF residuals | **−0.024** | **−0.017** | – |
+  | kriging of fit residuals (his) | −0.004 | −0.006 | – |
+  Stack weights: regression cat 0.56–0.67, xgb 0.29–0.38, lgb 0.04–0.06; classifier lgb 0.86–0.87.
+  Kriging hurts: the nb2/nb5 features already carry the neighbours. Higher R² does NOT help the
+  speed-threshold label: forward raw prediction < 10 Mb/s catches 14.2% of slow hexes (current),
+  11.1% (stack), 9.7% (CatBoost) – better models flag fewer, more certain hexes. Only the stack
+  passes the adoption rule (forward R² 0.283 → 0.291).
+  **Adopted (user, 2 Dec 2026): the speed regression is the stack** (`config model.regression_stack`,
+  `xgboost_params`, `catboost_params`; `methods.SpeedStack` in `train_model.py`, also for the
+  calibration backtest). The classifier (gap score, bands, SHAP reasons) stays LightGBM and is
+  unchanged. Production run: weights lgb 0.042 / xgb 0.291 / cat 0.668; spatial CV 0.619 / random
+  0.622 / rural 0.502 (inflated as before); calibration a 0.227, b 0.942; **forward 2026 R² 0.291
+  [0.268, 0.313]** (raw 0.241); with own/prior tests 0.319, without 0.143 [0.097, 0.185]; median
+  abs. error 16.1 Mb/s. Models: `models/lgbm_fixed.txt` (LightGBM member), `xgb_fixed.json`,
+  `cat_fixed.cbm`, `regression_stack.json`. train_model.py now takes ~3 min (was ~1). NOTE:
+  `backtest_features.py` still scores the LightGBM-only regression (fast feature screening);
+  compare feature variants within that script. Statuses, bands, zones unchanged.
+- **Combined labelling (band + speed), user idea 2 Dec 2026 – measured, NOT applied** (status
+  logic unchanged until the user decides; `compare_labelling.py` with the stack). User's view was
+  that Burak's R² looks better because res 9 has more hexes – it is not: his 0.407 is spatial CV
+  at res 9 (finer hexes are noisier: res 7 → 8 lowered our R² 0.307 → 0.292), ours 0.619; the
+  numbers are not comparable. Forward 2026 (577 of 5,666 slow):
+  | rule | flagged | precision [95% CI] | recall | nationwide (ranked unmeasured) |
+  |---|---|---|---|---|
+  | high band | 375 | 0.371 [0.318, 0.422] | 0.241 | 20,388 / 0.92 M |
+  | speed (stack, raw) < 10 | 152 | 0.421 [0.342, 0.497] | 0.111 | 6,077 / 0.26 M |
+  | **high AND speed < 10** | 128 | **0.438 [0.351, 0.524]** | 0.097 | 5,227 / 0.23 M |
+  | high+medium AND speed < 10 | 138 | 0.428 | 0.102 | 6,011 / 0.26 M |
+  | high OR speed < 10 | 399 | 0.368 | 0.255 | 21,238 / 0.95 M |
+  | high+medium OR speed < 10 | 934 | 0.273 | 0.442 | 61,228 / 2.99 M |
+  Inside the high band: both agree 43.8% (56 / 128) slow vs band only 33.6% (83 / 247), z ≈ 1.9
+  (p ≈ 0.05). Same volume from the top of the gap score: 128 hexes 42.2% → AND rule +0.016
+  [−0.062, 0.092], i.e. "both agree" ≈ "the very top of the gap score". OR adds 24 hexes, nothing
+  in precision. Speed rule with the stack: precision 0.360 → 0.421 but recall 0.142 → 0.111.
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):
