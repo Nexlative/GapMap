@@ -33,7 +33,8 @@ from gapmap.model import spatial_groups, training_label
 OWN = ["own_log_kbps", "own_tests", "own_log_upload", "own_latency_ms"]
 XGB = dict(n_estimators=420, learning_rate=0.03, max_depth=6, min_child_weight=35.0, subsample=0.8,
            colsample_bytree=0.8, reg_alpha=1.0, reg_lambda=6.0, tree_method="hist")
-CAT = dict(iterations=750, learning_rate=0.04, depth=7, l2_leaf_reg=8.0, verbose=0, thread_count=-1)
+CAT = dict(iterations=750, learning_rate=0.04, depth=7, l2_leaf_reg=8.0, verbose=0, thread_count=-1,
+           allow_writing_files=False)
 VARIANTS = ["current", "ipw", "ipw × tests", "eb min 3", "eb min 3 + ipw", "xgboost", "catboost",
             "stack lgb+xgb+cat", "kriging (oof residuals)", "kriging (fit residuals)"]
 
