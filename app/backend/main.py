@@ -59,11 +59,8 @@ def _night_lights():
 
 @lru_cache(maxsize=1)
 def _pdf_available() -> bool:
-    try:
-        import weasyprint  # noqa: F401
-        return True
-    except Exception:          # OSError when Pango is missing on Windows
-        return False
+    from gapmap.report import pdf_available
+    return pdf_available()
 
 
 def _parse_bbox(bbox: str | None):
@@ -117,7 +114,8 @@ def summary():
     """Country totals, provinces (with bbox) and the zone list for the overview panel."""
     from gapmap.tiles import find_viirs
     viirs = find_viirs(cfg["paths"]["interim"])
-    return {**webdata.summary(get_data()), "night_year": int(viirs.stem.split("_")[-1]) if viirs else None}
+    return {**webdata.summary(get_data()), "night_year": int(viirs.stem.split("_")[-1]) if viirs else None,
+            "pdf_available": _pdf_available()}
 
 
 @app.get("/api/hex/{h3_id}")
@@ -226,7 +224,7 @@ def _report_context(rank: int) -> dict:
 @app.get("/report/zone/{rank:int}", response_class=HTMLResponse)   # :int so "1.pdf" goes to the PDF route
 def zone_report_html(rank: int):
     """'Why this zone?' report as an A4 page; the browser's Print → Save as PDF makes the PDF."""
-    return HTMLResponse(render_html(_report_context(rank)))
+    return HTMLResponse(render_html({**_report_context(rank), "pdf_available": _pdf_available()}))
 
 
 @app.get("/report/zone/{rank:int}.pdf")

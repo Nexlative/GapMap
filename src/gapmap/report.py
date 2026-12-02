@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -39,7 +40,33 @@ def render_html(context: dict, template: str = "zone_report.html") -> str:
     return environment().get_template(template).render(**context)
 
 
+# Windows: WeasyPrint loads Pango from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-pango). Its DLL folder
+# is passed with WEASYPRINT_DLL_DIRECTORIES instead of changing PATH; an existing value wins.
+PANGO_DIRS = [r"C:\msys64\ucrt64\bin", r"C:\msys64\mingw64\bin"]
+
+
+def use_msys2_pango() -> str | None:
+    """Point WeasyPrint at the MSYS2 Pango DLLs on Windows; returns the folder used (or None)."""
+    if os.name != "nt" or os.environ.get("WEASYPRINT_DLL_DIRECTORIES"):
+        return os.environ.get("WEASYPRINT_DLL_DIRECTORIES")
+    for d in PANGO_DIRS:
+        if (Path(d) / "libpango-1.0-0.dll").exists():
+            os.environ["WEASYPRINT_DLL_DIRECTORIES"] = d
+            return d
+    return None
+
+
+def pdf_available() -> bool:
+    use_msys2_pango()
+    try:
+        import weasyprint  # noqa: F401
+        return True
+    except Exception:          # OSError when Pango is missing
+        return False
+
+
 def render_pdf(context: dict, out_path: str | Path | None = None) -> bytes:
+    use_msys2_pango()
     from weasyprint import HTML  # imported lazily: needs system libraries (pango)
 
     pdf = HTML(string=render_html(context), base_url=str(TEMPLATES)).write_pdf()

@@ -14,7 +14,8 @@
   header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid var(--ink); padding-bottom: 3mm; }
   header .kicker { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
   h1 { font-size: 19pt; margin: 1mm 0 0; letter-spacing: -.01em; }
-  header .meta { text-align: right; font-size: 8.5pt; color: var(--ink-2); }
+  header > div:first-child { flex: 1 1 auto; min-width: 0; }   /* WeasyPrint shrank it and wrapped the h1 */
+  header .meta { text-align: right; font-size: 8.5pt; color: var(--ink-2); flex: none; white-space: nowrap; margin-left: 4mm; }
   header .districts { font-size: 9pt; margin-top: .6mm; }
   header .districts .muted { color: var(--ink-2); font-size: 8pt; }
   h2 { font-size: 9pt; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 6mm 0 2.5mm; break-after: avoid; }
@@ -38,6 +39,7 @@
   tr { break-inside: avoid; }
   .bar { height: 2mm; background: var(--plane); border-radius: 0 1mm 1mm 0; margin-top: .8mm; }
   .bar i { display: block; height: 100%; background: #257de0; border-radius: 0 1mm 1mm 0; }
+  table.reasons td { padding: .7mm 1.5mm; } table.reasons .bar { height: 1.6mm; margin-top: .4mm; }   /* page 1 is full (6 reasons + land-use warning) */
   .note { font-size: 8pt; color: var(--ink-2); margin: 1.5mm 0 0; }
   .box { background: var(--plane); border-radius: 2.5mm; padding: 3mm 4mm; margin-top: 3mm; font-size: 8.8pt; }
   .warn { border-left: 3px solid #d99a00; background: #fff6df; padding: 2mm 3mm; font-size: 8.8pt; margin-top: 3mm; }
@@ -55,7 +57,8 @@
 </style></head>
 <body>
 <div class="toolbar no-print">
-  <button onclick="window.print()">Save as PDF / Print</button>
+  {% if pdf_available %}<a href="/report/zone/{{ z.rank }}.pdf" download="gapmap_zone_{{ z.rank }}.pdf">Download PDF</a>{% endif %}
+  <button onclick="window.print()">{{ "Print" if pdf_available else "Save as PDF / Print" }}</button>
   <a href="/?zone={{ z.rank }}#9.3/{{ '%.4f'|format(z.lat) }}/{{ '%.4f'|format(z.lon) }}">Open on the map</a>
 </div>
 <div class="sheet">
@@ -104,7 +107,7 @@
 
   <h2>Why the model sees a gap here</h2>
   {% if z.reasons %}
-  <table>
+  <table class="reasons">
     <tr><th>Factor that raises the gap score</th><th class="n">Among top-3 reasons in</th></tr>
     {% for r in z.reasons %}<tr><td>{{ r.label }}<div class="bar"><i style="width:{{ 100 * r.share }}%"></i></div></td>
       <td class="n">{{ r.hexes|num }} of {{ z.explained|num }} hexes ({{ r.share|pct }})</td></tr>{% endfor %}

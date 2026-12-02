@@ -577,6 +577,7 @@ function selectZone(rank, fly = false) {
       <div><b>${num(p.underserved_hexes_in_zone)}</b>measured slow hexes</div></div>
     ${p.special_landuse_hexes_in_zone ? `<div class="warn">${p.special_landuse_hexes_in_zone} ${p.special_landuse_hexes_in_zone === 1 ? "hex in this zone is" : "hexes in this zone are"} at least half industrial / airport / military land; their people are discounted.</div>` : ""}
     <a class="btn" href="${API}/report/zone/${p.rank}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open “Why this zone?” report</a>
+    ${state.summary?.pdf_available ? `<a class="btn" href="${API}/report/zone/${p.rank}.pdf" download="gapmap_zone_${p.rank}.pdf" style="text-decoration:none;color:inherit">PDF</a>` : ""}
     <button class="btn" id="zfly">Fly to zone</button>
     <p class="note">Zones are chosen by greedy maximal coverage (≥ 63% of the optimum). Treat them as regional priorities: single-hex rankings move between model versions, provinces stay stable.</p>`;
   document.getElementById("zfly").onclick = () => map.flyTo({ center: [p.lon, p.lat], zoom: 9.3 });
