@@ -488,6 +488,17 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     `selmark3d` circle layers in 3D). Before, a zoomed-out zone dimmed the whole map around a few
     pixels and a selected hex became a black-and-white blob. Checked with a DevTools script
     (empty click, hex click, Escape, zone at z 4.5 / 6.3, hex at z 8, 3D hex at z 7.5).
+  - **"Look around" at the clicked point (user feedback 2 Dec 2026, branch
+    `feature/streetview-click-point`):** Street View / Mapillary / satellite / OSM links use the
+    point that opened the hex (`selectHex(h3, fly, emptyClears, [lon, lat], how)` → `state.lookAt`:
+    the map click in 2D / 3D, the point of a cell / service / mast, the search result); the hex
+    centre only without one (`?hex=` links, zone buttons). Re-opening the same hex keeps the point;
+    another hex or `clearSelection()` drops it. In 2D a small ink dot marks the point (not for
+    search results – the pin is there). Links zoom 17 (was 15); OSM link has a marker. From the hex
+    centre – often a field – Street View found nothing. Also: the selection outline (`sel`,
+    `sel-halo`, `sel3d*`) now sits before `state.nameLayerId` (first symbol layer after the last
+    road / building / boundary layer) instead of `labelLayerId` (`waterway_label`, below all roads):
+    at city zoom the streets were drawn over it and cut it into dashes. Hex fills stay below roads.
   - Layers: "4G sites" = `lte_sites.parquet` (40,724 shown; 2,259 with cell spread > 10 km left
     out, `LTE_MAX_SPREAD_KM`; 64% last seen before 2021), drawn as rings of radius max(spread,
     300 m) from zoom 9 plus a dot, with operator toggles. Filled circles stacked to solid black in
