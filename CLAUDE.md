@@ -395,6 +395,42 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   (`/api/summary` → `cells`, shown in the layer note); positions follow highways and ferry routes
   (drive / ride measurements). So the cell-distance model features are partly a data-coverage
   proxy in the east – worth remembering when reading "nearest cell 94 km" reasons.
+- **Search, districts, backgrounds (Dec 2026, branch `feature/app-search-layers`):**
+  - Search: `src/gapmap/search.py` + `/api/search?q=`, offline – no geocoding service is called
+    (Burak's version falls back to Nominatim; not taken, to keep queries local and avoid its usage
+    policy). Index: 81 provinces, 973 districts, OSM city / town / village / hamlet, named
+    universities / hospitals / schools, plus "lat, lon" and H3 ids. Matching folds Turkish letters.
+    Ranking: exact > prefix > word prefix > substring, then type, then people. About 20 ms per query.
+  - Districts: `districts_r8.parquet` is joined into the fine table (`district`, `district_key`).
+    The panel header shows "District · Province"; the district link opens a district view
+    (`/api/district/{key}`, same numbers as the province view). Province and district views draw
+    the outline of their res-8 hexes (`webdata.area_outline`, h3.cells_to_geo, < 0.1 s even for
+    Konya) with the zone-style spotlight. Province names are matched normalised ("Hakkâri" in
+    BTK / summary = "Hakkari" in ADM1).
+  - Zone report header: "Districts: A (74%), B (23%), C (2%)" (people share, top 3 + "and N more").
+    All 50 reports still print as exactly 2 A4 pages (headless Edge, Dec 2026).
+  - Backgrounds (Layers → Map / Satellite / Night lights) + hex-opacity slider (deck `opacity`).
+    Satellite = Esri World Imagery tiles (attribution shown; check Esri's terms before any public
+    or commercial deployment). Night lights = `/api/tiles/nightlights/{z}/{x}/{y}.png` rendered
+    from `viirs_tur_<year>.tif` by `src/gapmap/tiles.py` (nearest pixel, log ramp 0.3–300 nW,
+    lru-cached, 15–270 ms per tile, source maxzoom 9). Both rasters go below `aeroway-runway`
+    (above land and water fills). In both modes the basemap's road / bridge / building layers are
+    hidden: white roads dominated the imagery, and on the dark night raster they looked like lit
+    streets.
+  - Layers: "4G sites" = `lte_sites.parquet` (40,724 shown; 2,259 with cell spread > 10 km left
+    out, `LTE_MAX_SPREAD_KM`; 64% last seen before 2021), drawn as rings of radius max(spread,
+    300 m) from zoom 9 plus a dot, with operator toggles. Filled circles stacked to solid black in
+    cities, so the rings have no fill. "Masts and telephone exchanges" = OSM comm_mast + telecom
+    (8,460), white discs M / E from zoom 8.
+  - "The speed model agrees" note in the panel for high-band hexes whose raw stack prediction is
+    below 10 Mb/s (5,227 hexes, user decision 2 Dec 2026: panel marker only, status logic and bands
+    unchanged). The numbers come from `labelling_2026.csv` (ranked hexes: both agree 43.8% slow
+    of 128 vs high band 37.1%).
+  - Map settings (layers, background, hex opacity, hidden categories / services / operators) are
+    kept in localStorage (`gapmap.settings.v1`); `?layers=` and `?bg=` override them.
+  - Not done here: 3D terrain retry with raster-tile hexes (user wanted one more try), WeasyPrint.
+  - Headless check: `cdp_shots.py`-style DevTools script (websocket-client is installed) can type
+    into the search box; plain `--screenshot` cannot.
 
 **Roadmap (user, 2 Dec 2026; one branch per item, the user opens and merges the PRs):**
 1. Model improvement – done (`feature/model-backtest`, nothing adopted, see section 7).

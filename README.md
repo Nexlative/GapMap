@@ -327,6 +327,11 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
       pharmacies mapped in OpenStreetMap, peaks, rivers, lakes, road bridges, terrain (Copernicus DEM)
 - [x] Map layers: OpenCelliD mobile cells, OSM schools / health / pharmacies, terrain relief (hillshade),
       Street View / Mapillary / satellite links in the hex panel; `?layers=cells,services,relief` in the URL
+- [x] Offline search (provinces, districts, villages, schools / hospitals by name, `lat, lon`, H3 ids),
+      district and province views with outlines, district names in the panel and the zone report,
+      satellite (Esri) and VIIRS night-light backgrounds with a hex-opacity slider, 4G sites (MLS +
+      OpenCelliD, approximate area) and OSM masts / exchanges, "the speed model agrees" note on
+      high-gap hexes; map settings kept in the browser; `?bg=satellite|night`, `?layers=lte,telecom`
 - [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
       `/report/zone/<rank>.pdf` renders directly once WeasyPrint + Pango are installed)
 - [ ] Final report and demo

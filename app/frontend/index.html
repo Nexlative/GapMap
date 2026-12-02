@@ -35,8 +35,15 @@
                 width: 32px; height: 32px; cursor: pointer; font-size: 16px; color: var(--ink-2); flex: none; }
     .icon-btn:hover { background: var(--plane); }
     #expand { position: absolute; top: 12px; left: 12px; z-index: 10; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
-    .search { padding: 0 18px 10px; }
+    .search { padding: 0 18px 10px; position: relative; }
     .search input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--plane); }
+    #results { position: absolute; left: 18px; right: 18px; top: 40px; background: var(--surface); border: 1px solid var(--line);
+               border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.12); z-index: 20; max-height: 360px; overflow-y: auto; }
+    #results .res { padding: 7px 10px; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; }
+    #results .res:hover, #results .res.on { background: var(--plane); }
+    #results .res .s { grid-column: 1; font-size: 12px; color: var(--ink-2); }
+    #results .res .p { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 12px; color: var(--ink-2); }
+    #results .none { padding: 8px 10px; color: var(--ink-2); font-size: 13px; }
     .tabs { display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--line); }
     .tabs button { border: 0; background: none; padding: 9px 10px; font: inherit; font-weight: 600; color: var(--ink-2);
                    border-bottom: 2px solid transparent; cursor: pointer; }
@@ -130,6 +137,15 @@
     .svc-key .svc-tog { cursor: pointer; user-select: none; }
     .svc-key .svc-tog.off { opacity: .35; }
     .look { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
+    .mk-lte { width: 14px; height: 14px; border-radius: 50%; background: rgba(25,25,25,.10); border: 1px solid rgba(25,25,25,.55); flex: none; position: relative; }
+    .mk-lte::after { content: ""; position: absolute; left: 4.5px; top: 4.5px; width: 3px; height: 3px; border-radius: 50%; background: var(--ink); }
+    .bg-row { display: flex; gap: 6px; margin: 2px 0 8px; }
+    .bg-row label { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 5px 0; font-size: 13px; cursor: pointer; }
+    .bg-row input { display: none; }
+    .bg-row label.on { border-color: var(--ink); font-weight: 600; background: var(--plane); }
+    .opacity-row { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 6px; }
+    .opacity-row input { flex: 1; }
+    .agree { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--surface); border-left: 3px solid var(--c-high); font-size: 13px; }
 
     /* map overlays */
     #status { position: absolute; bottom: 30px; left: calc(var(--side) + (100% - var(--side)) / 2); transform: translateX(-50%);
@@ -156,8 +172,9 @@
     <button class="icon-btn" id="collapse" title="Hide panel" aria-label="Hide panel">‹</button>
   </header>
   <div class="search">
-    <input id="prov" list="provlist" placeholder="Go to a province…" autocomplete="off" aria-label="Go to a province" />
-    <datalist id="provlist"></datalist>
+    <input id="q" type="search" placeholder="Search a province, district, village, school… or lat, lon" autocomplete="off"
+           aria-label="Search places" aria-controls="results" />
+    <div id="results" role="listbox" hidden></div>
   </div>
   <nav class="tabs" role="tablist">
     <button data-tab="overview" class="on" role="tab">Overview</button>
@@ -241,12 +258,35 @@ const badge = cat => `<span class="badge">${catSwatch(cat)}${esc(CAT[cat].label)
 
 // ---------- state ---------------------------------------------------------------------------
 const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null,
-                layers: { zones: true, cells: false, services: false, relief: false }, points: { cells: null, services: null }, svcHidden: new Set() };
-// optional ?layers=cells,services,relief (and "-zones" to hide the zones), e.g. for a demo link
-for (const k of (new URLSearchParams(location.search).get("layers") || "").split(",").filter(Boolean)) {
+                layers: { zones: true, cells: false, services: false, telecom: false, lte: false, relief: false },
+                points: { cells: null, services: null, telecom: null, lte: null }, svcHidden: new Set(), opHidden: new Set(),
+                background: "map", hexOpacity: 1, pin: null };
+// The map settings (layers, background, hex opacity, hidden categories) are kept in this browser
+// (localStorage) between visits; a ?layers= link overrides them.
+const STORE_KEY = "gapmap.settings.v1";
+try {
+  const s = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+  if (s) {
+    for (const k in s.layers || {}) if (k in state.layers) state.layers[k] = !!s.layers[k];
+    if (["map", "satellite", "night"].includes(s.background)) state.background = s.background;
+    if (s.hexOpacity >= 0.1 && s.hexOpacity <= 1) state.hexOpacity = s.hexOpacity;
+    state.hidden = new Set(s.hidden || []); state.svcHidden = new Set(s.svcHidden || []); state.opHidden = new Set(s.opHidden || []);
+  }
+} catch (e) { /* private mode or broken entry: defaults */ }
+function saveSettings() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ layers: state.layers, background: state.background, hexOpacity: state.hexOpacity,
+      hidden: [...state.hidden], svcHidden: [...state.svcHidden], opHidden: [...state.opHidden] }));
+  } catch (e) { /* ignore */ }
+}
+// optional ?layers=cells,services,telecom,lte,relief (and "-zones" to hide the zones) and
+// ?bg=satellite|night, e.g. for a demo link or a headless screenshot
+const QS = new URLSearchParams(location.search);
+for (const k of (QS.get("layers") || "").split(",").filter(Boolean)) {
   const off = k.startsWith("-"), key = k.replace(/^-/, "");
   if (key in state.layers) state.layers[key] = !off;
 }
+if (["map", "satellite", "night"].includes(QS.get("bg"))) state.background = QS.get("bg");
 const statusEl = document.getElementById("status");
 const showStatus = msg => { statusEl.textContent = msg || ""; statusEl.hidden = !msg; };
 
@@ -317,6 +357,7 @@ function bindLegend() {
   document.querySelectorAll("#legend .row.toggle").forEach(r => r.onclick = () => {
     const k = r.dataset.cat;
     state.hidden.has(k) ? state.hidden.delete(k) : state.hidden.add(k);
+    saveSettings();
     document.getElementById("legend").innerHTML = legendHtml(); bindLegend(); buildHexLayer(); redraw();
   });
 }
@@ -330,17 +371,36 @@ const SVC = { school: { letter: "S", label: "School" }, hospital: { letter: "H",
               clinic: { letter: "C", label: "Health centre / clinic" }, pharmacy: { letter: "P", label: "Pharmacy" } };
 const RADIO = { GSM: "2G (GSM)", UMTS: "3G (UMTS)", LTE: "4G (LTE)", NR: "5G (NR)" };
 const SERVICE_ZOOM = 10;     // services are fetched for the view only from this zoom (~50 k points in Türkiye)
+const TELECOM_ZOOM = 8;      // masts / exchanges (8 k points, loaded once) are drawn from this zoom
+const TEL = { comm_mast: { letter: "M", label: "Communication mast" }, telecom: { letter: "E", label: "Telephone exchange" } };
+const OPERATORS = ["Turkcell", "Vodafone", "Türk Telekom"];
+const BACKGROUNDS = { map: "Map", satellite: "Satellite", night: "Night lights" };
 function layersHtml() {
   const L = state.layers, row = (key, marker, label, hint = "") =>
     `<label class="layer-row"><input type="checkbox" data-layer="${key}" ${L[key] ? "checked" : ""}/>${marker}<span>${label}</span>${hint ? `<span class="muted">${hint}</span>` : ""}</label>`;
   const n = (k, w) => state.points[k] ? `${num(state.points[k].length)} ${w}` : "";
-  const svcHint = L.services && map.getZoom() < SERVICE_ZOOM ? "zoom in to see" : L.services ? n("services", "in view") : "";
-  return row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
+  const z = map.getZoom();
+  const svcHint = L.services && z < SERVICE_ZOOM ? "zoom in to see" : L.services ? n("services", "in view") : "";
+  const telHint = L.telecom && z < TELECOM_ZOOM ? "zoom in to see" : L.telecom ? n("telecom", "in Türkiye") : "";
+  const lte = state.summary?.lte;
+  const bgNote = { satellite: "Imagery © Esri, Maxar, Earthstar Geographics and the GIS user community (date varies by place). Lower the hex opacity to see it.",
+    night: `VIIRS night lights ${state.summary?.night_year ?? ""} (Earth Observation Group, Payne Institute, Colorado School of Mines; annual average, masked), drawn only for Türkiye's surroundings. Lower the hex opacity to see them. Brighter = more light at night; a dark village is not necessarily offline.`,
+    map: "" }[state.background];
+  return `<div class="bg-row" role="radiogroup" aria-label="Background">${Object.entries(BACKGROUNDS).map(([k, t]) =>
+      `<label class="${state.background === k ? "on" : ""}"><input type="radio" name="bg" value="${k}" ${state.background === k ? "checked" : ""}/>${t}</label>`).join("")}</div>`
+    + (bgNote ? `<p class="note" style="margin:-2px 0 8px">${bgNote}</p>` : "")
+    + `<div class="opacity-row"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
+    + row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
     + row("cells", `<span class="mk-cell"></span>`, "Mobile cells (OpenCelliD)", L.cells ? n("cells", "in Türkiye") : "")
+    + row("lte", `<span class="mk-lte"></span>`, "4G sites, approximate area (MLS + OpenCelliD)", L.lte ? n("lte", "sites") : "")
+    + (L.lte ? `<div class="svc-key">${OPERATORS.map(o => `<span class="svc-tog op-tog${state.opHidden.has(o) ? " off" : ""}" data-op="${esc(o)}" title="Click to show / hide">${esc(o)}</span>`).join("")}</div>` : "")
+    + row("telecom", `<span class="mk-svc">M</span>`, "Masts and telephone exchanges (OSM)", telHint)
     + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies (OSM)", svcHint)
     + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
     + row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)")
-    + `<p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network. OSM services are only partly mapped (about a third of schools). Neither layer is a coverage map.</p>`;
+    + `<p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
+    + (lte ? ` 4G sites group the cells of one base station (eNodeB) from Mozilla Location Service (2014–24) and OpenCelliD; the circle shows how far its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
+    + ` OSM masts, exchanges and services are only partly mapped (about a third of schools). None of these layers is a coverage map.</p>`;
 }
 function cellsGap() {
   const c = state.summary?.cells;
@@ -349,16 +409,30 @@ function cellsGap() {
 function bindLayers() {
   document.querySelectorAll("#layers input[data-layer]").forEach(i => i.onchange = () => {
     state.layers[i.dataset.layer] = i.checked;
+    saveSettings();
     if (i.dataset.layer === "relief") setRelief();
     else if (i.dataset.layer === "zones") redraw();
     else loadPoints();
     refreshLayers();
   });
-  document.querySelectorAll("#layers .svc-tog").forEach(t => t.onclick = () => {
+  document.querySelectorAll("#layers .svc-tog[data-svc]").forEach(t => t.onclick = () => {
     const k = t.dataset.svc;
     state.svcHidden.has(k) ? state.svcHidden.delete(k) : state.svcHidden.add(k);
-    refreshLayers(); redraw();
+    saveSettings(); refreshLayers(); redraw();
   });
+  document.querySelectorAll("#layers .op-tog").forEach(t => t.onclick = () => {
+    const k = t.dataset.op;
+    state.opHidden.has(k) ? state.opHidden.delete(k) : state.opHidden.add(k);
+    saveSettings(); refreshLayers(); redraw();
+  });
+  document.querySelectorAll('#layers input[name="bg"]').forEach(i => i.onchange = () => {
+    state.background = i.value; saveSettings(); setBackground(); refreshLayers();
+  });
+  const op = document.getElementById("hex-opacity");
+  if (op) op.oninput = () => {
+    state.hexOpacity = +op.value / 100; document.getElementById("hex-opacity-v").textContent = op.value + "%";
+    saveSettings(); buildHexLayer(); redraw();
+  };
 }
 function refreshLayers() {
   const el = document.getElementById("layers");
@@ -395,7 +469,9 @@ async function selectHex(h3id, fly = false) {
   state.selected = { type: "hex", h3: d.h3, res: 8 }; redraw();
   if (fly) map.flyTo({ center: [d.lon, d.lat], zoom: Math.max(map.getZoom(), 11) });
   const measured = d.status === "served" || d.status === "underserved";
-  let html = `<div class="sel-head"><span class="where">${esc(d.province || "Unknown province")}</span>${badge(d.category)}</div>`;
+  const where = d.district ? `<a class="link where" id="go-district" title="District overview">${esc(d.district)}</a><span class="muted">· ${esc(d.province || "")}</span>`
+    : `<span class="where">${esc(d.province || "Unknown province")}</span>`;
+  let html = `<div class="sel-head">${where}${badge(d.category)}</div>`;
   if (d.around && d.around.place) html += `<div class="near">Near ${esc(d.around.place.name)}${d.around.place.type ? ` (${esc(d.around.place.type)})` : ""} · ${kmTxt(d.around.place.km)}</div>`;
   if (measured) {
     html += `<div class="hero"><div class="big">${mbps(d.fixed_download_kbps)} <small>Mb/s measured</small></div>
@@ -410,6 +486,10 @@ async function selectHex(h3id, fly = false) {
       <div class="sub">Higher than ${pct(d.risk_pct)} of unmeasured hexes · ${esc(CAT[d.category].long)}</div>`;
     if (d.p_slow_cal != null) html += `<div class="sub" style="margin-top:8px"><b>≈ ${pct(d.p_slow_cal)} chance</b> that this hex measures below 10 Mb/s once it gets enough tests.</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of hexes in this band really were below 10 Mb/s.</div>`;
+    if (d.speed_agrees) {
+      const a = d.agree_check;
+      html += `<div class="agree"><b>The speed model agrees:</b> it also predicts below 10 Mb/s here.${a ? ` In the ${a.year} check, ${pct(a.both)} of high-gap hexes where both models agreed were really slow (${a.n_both} hexes), against ${pct(a.band)} of all high-gap hexes.` : ""}</div>`;
+    }
     const few = d.fixed_tests > 0
       ? `Only ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} here in 2025 (mean ${mbps(d.fixed_download_kbps)} Mb/s) – too few to count as measured; the model uses them as one input.`
       : `No speed test here in 2025${d.prior ? "" : " (nor in earlier years)"}, so the model estimates the gap score.`;
@@ -458,6 +538,7 @@ async function selectHex(h3id, fly = false) {
     <p class="note">H3 ${esc(d.h3)} · ${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</p>`;
   el.innerHTML = html;
   el.querySelector("#zoom-hex").onclick = () => map.flyTo({ center: [d.lon, d.lat], zoom: 13 });
+  if (d.district && d.district_key) el.querySelector("#go-district").onclick = () => goToDistrict(d.district_key);
   if (d.zone_rank) el.querySelector("#go-zone").onclick = () => selectZone(d.zone_rank, true);
 }
 
@@ -497,21 +578,79 @@ function selectZone(rank, fly = false) {
   document.querySelectorAll(".zone-item").forEach(x => x.classList.toggle("on", +x.dataset.rank === rank));
 }
 
-function goToProvince(name) {
-  const p = state.summary?.provinces.find(x => x.name.toLocaleLowerCase("tr") === String(name).trim().toLocaleLowerCase("tr"));
-  if (!p) return;
+// province or district overview (same numbers; a district shows its province as a link)
+function showArea(p, kind) {
   const [x0, y0, x1, y1] = p.bbox;
-  map.fitBounds([[x0, y0], [x1, y1]], { padding: 40, maxZoom: 9 });
+  map.fitBounds([[x0, y0], [x1, y1]], { padding: 40, maxZoom: kind === "District" ? 11 : 9 });
   setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false;
-  state.selected = null; redraw();
-  document.getElementById("tab-selection").innerHTML = `<div class="sel-head"><span class="where">${esc(p.name)}</span><span class="badge">Province</span></div>
+  state.selected = p.outline ? { type: "area", feature: { type: "Feature", geometry: p.outline, properties: {} } } : null;
+  redraw();
+  const third = kind === "Province" ? `<div><b>${p.zones}</b>expansion zones</div>` : `<div><b>${num(p.underserved_hexes)}</b>measured slow hexes</div>`;
+  document.getElementById("tab-selection").innerHTML = `<div class="sel-head"><span class="where">${esc(p.name)}</span><span class="badge">${kind}</span>
+      ${kind === "District" ? `<a class="link" id="go-prov">${esc(p.province)}</a>` : ""}</div>
     <div class="hero"><div class="big">${pct(p.risk_share, 1)} <small>gap-weighted share</small></div>
       <div class="sub">${num(p.people)} people in inhabited hexes</div></div>
-    <div class="facts"><div><b>${big(p.unmeasured_people)}</b>people unmeasured</div><div><b>${big(p.high_risk_people)}</b>in high-gap hexes</div>
-      <div><b>${p.zones}</b>expansion zones</div></div>
-    <p class="note">${num(p.underserved_hexes)} hexes were measured below 10 Mb/s in 2025. Zoom in and click hexes for details.</p>`;
+    <div class="facts"><div><b>${big(p.unmeasured_people)}</b>people unmeasured</div><div><b>${big(p.high_risk_people)}</b>in high-gap hexes</div>${third}</div>
+    <p class="note">${kind === "Province" ? `${num(p.underserved_hexes)} ${p.underserved_hexes === 1 ? "hex was" : "hexes were"} measured below 10 Mb/s in 2025. ` : ""}The outline follows the res-8 hexes of the ${kind === "Province" ? "province" : "district"} (boundaries: geoBoundaries ${kind === "Province" ? "ADM1" : "ADM2"}, from OpenStreetMap). Zoom in and click hexes for details.</p>`;
+  const gp = document.getElementById("go-prov");
+  if (gp) gp.onclick = () => goToProvince(p.province);
 }
-document.getElementById("prov").addEventListener("change", e => { goToProvince(e.target.value); e.target.value = ""; });
+async function goToProvince(name) {
+  const p = state.summary?.provinces.find(x => x.name.toLocaleLowerCase("tr") === String(name).trim().toLocaleLowerCase("tr"));
+  if (!p) return;
+  const r = await fetch(`${API}/api/province/${encodeURIComponent(p.name)}`);
+  showArea(r.ok ? await r.json() : p, "Province");
+}
+async function goToDistrict(key) {
+  const r = await fetch(`${API}/api/district/${key}`);
+  if (r.ok) showArea(await r.json(), "District");
+}
+
+// ---------- search (offline: /api/search, src/gapmap/search.py) ------------------------------
+const qEl = document.getElementById("q"), resEl = document.getElementById("results");
+let searchTimer = null, searchCtrl = null, hits = [], hitOn = -1;
+// people shown next to these results (provinces / districts: total; places: their own hex)
+const PLACE_TYPES = new Set(["province", "district", "city", "town", "village", "hamlet"]);
+function renderHits(q) {
+  resEl.hidden = !q;
+  if (!q) return;
+  resEl.innerHTML = hits.length ? hits.map((h, i) => `<div class="res${i === hitOn ? " on" : ""}" role="option" data-i="${i}">
+      <span>${esc(h.name)}</span><span class="s">${esc(h.sub)}</span>${h.people != null && PLACE_TYPES.has(h.type) ? `<span class="p">${big(h.people)} people</span>` : ""}</div>`).join("")
+    : `<div class="none">No match. Try another spelling, a district name, or "lat, lon".</div>`;
+  resEl.querySelectorAll(".res").forEach(x => x.onmousedown = e => { e.preventDefault(); pick(hits[+x.dataset.i]); });
+}
+async function runSearch() {
+  const q = qEl.value.trim();
+  if (q.length < 2) { hits = []; renderHits(""); return; }
+  if (searchCtrl) searchCtrl.abort();
+  searchCtrl = new AbortController();
+  try {
+    const r = await fetch(`${API}/api/search?q=${encodeURIComponent(q)}`, { signal: searchCtrl.signal });
+    hits = (await r.json()).items || []; hitOn = hits.length ? 0 : -1; renderHits(q);
+  } catch (e) { if (e.name !== "AbortError") { hits = []; renderHits(q); } }
+}
+function pick(h) {
+  if (!h) return;
+  resEl.hidden = true; qEl.value = h.name; qEl.blur();
+  if (h.type === "province") return goToProvince(h.key);
+  if (h.type === "district") return goToDistrict(h.key);
+  // a place, a service, coordinates or an H3 id: pin it and open the res-8 hex under it
+  state.pin = { lon: h.lon, lat: h.lat, name: h.name };
+  map.flyTo({ center: [h.lon, h.lat], zoom: h.type === "city" ? 11 : 12.5 });
+  const cell = h.type === "hex" && h3.getResolution(h.key) !== 8 ? h3.latLngToCell(h.lat, h.lon, 8)
+    : h.type === "hex" ? h.key : h3.latLngToCell(h.lat, h.lon, 8);
+  selectHex(cell);
+}
+qEl.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 150); });
+qEl.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!hits.length) return;
+    e.preventDefault(); hitOn = (hitOn + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; renderHits(qEl.value.trim());
+  } else if (e.key === "Enter") { e.preventDefault(); pick(hits[Math.max(hitOn, 0)]); }
+  else if (e.key === "Escape") { resEl.hidden = true; }
+});
+qEl.addEventListener("blur", () => setTimeout(() => { resEl.hidden = true; }, 100));
+qEl.addEventListener("focus", () => { if (qEl.value.trim().length >= 2 && hits.length) renderHits(qEl.value.trim()); });
 
 // ---------- map -----------------------------------------------------------------------------
 const map = new maplibregl.Map({
@@ -544,11 +683,34 @@ map.on("style.load", () => {
   const below = map.getLayer("waterway") ? "waterway" : state.labelLayerId;
   map.addLayer({ id: "relief", type: "hillshade", source: "dem", layout: { visibility: "none" },
     paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": "#6f6f6b", "hillshade-highlight-color": "#ffffff" } }, below);
+  // Backgrounds: rasters over the basemap's land and water fills, below roads, hexes and labels.
+  // Satellite = Esri World Imagery; night lights = VIIRS tiles rendered by the API from the local
+  // raster (src/gapmap/tiles.py), only inside Türkiye's bounding box.
+  const bgBelow = map.getLayer("aeroway-runway") ? "aeroway-runway" : state.labelLayerId;
+  map.addSource("satellite", { type: "raster", tileSize: 256, maxzoom: 18,
+    tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+    attribution: "Imagery © Esri, Maxar, Earthstar Geographics, GIS User Community" });
+  map.addLayer({ id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } }, bgBelow);
+  map.addSource("night", { type: "raster", tileSize: 256, maxzoom: 9, bounds: [25.49, 35.70, 45.0, 42.21],
+    tiles: [`${API}/api/tiles/nightlights/{z}/{x}/{y}.png`],
+    attribution: "Night lights: VIIRS VNL, Earth Observation Group, Payne Institute for Public Policy" });
+  map.addLayer({ id: "night", type: "raster", source: "night", layout: { visibility: "none" },
+    paint: { "raster-resampling": "nearest" } }, bgBelow);
   setRelief();
+  setBackground();
   redraw();
 });
 function setRelief() {
   if (map.getLayer("relief")) map.setLayoutProperty("relief", "visibility", state.layers.relief ? "visible" : "none");
+}
+// On satellite / night lights the basemap's white roads would dominate (and on the dark night
+// raster they look like lit streets), so roads, bridges and buildings are hidden there.
+const ROAD_LAYER = /^(tunnel|road|bridge|building|aeroway)/;
+function setBackground() {
+  for (const id of ["satellite", "night"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", state.background === id ? "visible" : "none");
+  for (const l of map.getStyle()?.layers || []) {
+    if (l.type !== "symbol" && ROAD_LAYER.test(l.id)) map.setLayoutProperty(l.id, "visibility", state.background === "map" ? "visible" : "none");
+  }
 }
 
 const resForZoom = z => z < 6 ? 5 : z < 7.5 ? 6 : z < 9 ? 7 : 8;
@@ -568,6 +730,9 @@ function tooltip({ object, layer }) {
   if (layer.id === "zones") return { html: `<b>Expansion zone #${object.properties.rank}</b><br>${esc(object.properties.province)}`, style };
   if (layer.id === "cells") return { html: `<b>${esc(object.operator)}</b> · ${esc(RADIO[object.radio] || object.radio)} cell<br><span style="color:#5f5f5f">Estimated position (OpenCelliD, ${num(object.samples)} samples)</span>`, style };
   if (layer.id === "services") return { html: `<b>${esc(SVC[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
+  if (layer.id === "telecom") return { html: `<b>${esc(TEL[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
+  if (layer.id.startsWith("lte")) return { html: `<b>${esc(object.operator)}</b> · 4G site (${num(object.n_cells)} cell${object.n_cells === 1 ? "" : "s"})<br><span style="color:#5f5f5f">Approximate: cells spread ${object.spread_km < 1 ? Math.round(object.spread_km * 1000) + " m" : object.spread_km.toFixed(1) + " km"} · last seen ${object.year}</span>`, style };
+  if (layer.id === "pin") return { html: `<b>${esc(object.name)}</b>`, style };
   return null;
 }
 
@@ -579,7 +744,7 @@ function buildHexLayer() {
   const res = state.res, fine = res === 8;
   const data = fine && state.hidden.size ? state.items.filter(d => !state.hidden.has(d.category)) : state.items;
   hexLayer = new deck.H3HexagonLayer({
-    id: `hex-${res}`, data, pickable: true, extruded: false, highPrecision: fine, autoHighlight: true,
+    id: `hex-${res}`, data, pickable: true, extruded: false, highPrecision: fine, autoHighlight: true, opacity: state.hexOpacity,
     highlightColor: [255, 255, 255, 90],
     getHexagon: d => d.h3, getFillColor: fine ? fineColor : coarseColor,
     stroked: fine, getLineColor: fine ? fineLine : [255, 255, 255, 200], lineWidthUnits: "pixels",
@@ -607,6 +772,14 @@ function overlayLayers() {
     if (f) under.push(new deck.GeoJsonLayer({ id: "sel-zone-mask", data: [zoneMask(f)], filled: true, stroked: false,
       getFillColor: [250, 250, 248, 150], pickable: false }));
   }
+  if (s?.type === "area") {      // province / district: dim the rest, outline the area
+    under.push(new deck.GeoJsonLayer({ id: "sel-area-mask", data: [zoneMask(s.feature)], filled: true, stroked: false,
+      getFillColor: [250, 250, 248, 120], pickable: false }));
+    under.push(new deck.GeoJsonLayer({ id: "sel-area-halo", data: [s.feature], filled: false, stroked: true,
+      getLineColor: [...WHITE, 255], lineWidthUnits: "pixels", getLineWidth: 6, lineJointRounded: true }));
+    under.push(new deck.GeoJsonLayer({ id: "sel-area", data: [s.feature], filled: false, stroked: true,
+      getLineColor: [...INK, 255], lineWidthUnits: "pixels", getLineWidth: 2, lineJointRounded: true }));
+  }
   if (state.zones && state.layers.zones) {
     under.push(new deck.GeoJsonLayer({ id: "zones-halo", data: state.zones, filled: false, stroked: true, pickable: false,
       getLineColor: [...WHITE, 220], lineWidthUnits: "pixels", getLineWidth: near ? 4.5 : 3, updateTriggers: { getLineWidth: near } }));
@@ -627,6 +800,25 @@ function overlayLayers() {
       getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: r, getFillColor: [...INK, z < 7 ? 110 : 230],
       stroked: z >= 7, lineWidthUnits: "pixels", getLineWidth: 1.2, getLineColor: [...WHITE, 230],
       updateTriggers: { getRadius: r, getFillColor: z < 7 } }));
+  }
+  if (state.layers.lte && state.points.lte) {
+    const lte = state.opHidden.size ? state.points.lte.filter(d => !state.opHidden.has(d.operator)) : state.points.lte;
+    // approximate area: a ring as wide as the spread of the site's cell estimates (>= 300 m);
+    // no fill - hundreds of overlapping city sites stacked a fill up to solid black
+    if (z >= 9) under.push(new deck.ScatterplotLayer({ id: "lte-area", data: lte, pickable: false, filled: false,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "meters", getRadius: d => Math.max(300, 1000 * d.spread_km),
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: 0.8, getLineColor: [...INK, 80] }));
+    under.push(new deck.ScatterplotLayer({ id: "lte-site", data: lte, pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: z < 8 ? 0.9 : 2, getFillColor: [...INK, 210],
+      updateTriggers: { getRadius: z < 8 } }));
+  }
+  if (state.layers.telecom && state.points.telecom && z >= TELECOM_ZOOM) {
+    under.push(new deck.ScatterplotLayer({ id: "telecom", data: state.points.telecom, pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: 6.5, getFillColor: [...WHITE, 245],
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...INK, 255] }));
+    under.push(new deck.TextLayer({ id: "telecom-letter", data: state.points.telecom, pickable: false,
+      getPosition: d => [d.lon, d.lat], getText: d => TEL[d.cat]?.letter || "?", getSize: 8.5, fontWeight: 700,
+      getColor: [...INK, 255], fontSettings: { sdf: true }, characterSet: "ME?" }));
   }
   if (state.layers.services && state.points.services && z >= SERVICE_ZOOM) {
     const svc = state.svcHidden.size ? state.points.services.filter(d => !state.svcHidden.has(d.cat)) : state.points.services;
@@ -651,6 +843,11 @@ function overlayLayers() {
       lineWidthUnits: "pixels", getLineWidth: 7, lineJointRounded: true }));
     under.push(new deck.GeoJsonLayer({ id: "sel-zone", data: f, filled: false, stroked: true, getLineColor: [...INK, 255],
       lineWidthUnits: "pixels", getLineWidth: 2.5, lineJointRounded: true }));
+  }
+  if (state.pin) {   // search result
+    top.push(new deck.ScatterplotLayer({ id: "pin", data: [state.pin], pickable: true, getPosition: d => [d.lon, d.lat],
+      radiusUnits: "pixels", getRadius: 6, getFillColor: [...INK, 255], stroked: true, lineWidthUnits: "pixels",
+      getLineWidth: 3, getLineColor: [...WHITE, 255] }));
   }
   return { under, top };
 }
@@ -694,7 +891,7 @@ async function loadHexes() {
 const pointCtrl = {};
 async function loadPoints() {
   const jobs = [];
-  if (state.layers.cells && !state.points.cells) jobs.push(["cells", ""]);
+  for (const k of ["cells", "lte", "telecom"]) if (state.layers[k] && !state.points[k]) jobs.push([k, ""]);
   if (state.layers.services && map.getZoom() >= SERVICE_ZOOM) {
     const b = map.getBounds();
     jobs.push(["services", `&bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(",")}`]);
@@ -707,7 +904,7 @@ async function loadPoints() {
       if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
       state.points[layer] = (await r.json()).items;
     } catch (e) {
-      if (e.name !== "AbortError") showStatus(`${layer === "cells" ? "Mobile cells" : "Services"}: ${e.message}`);
+      if (e.name !== "AbortError") showStatus(`${{ cells: "Mobile cells", lte: "4G sites", telecom: "Masts", services: "Services" }[layer]}: ${e.message}`);
       continue;
     }
   }
@@ -720,7 +917,6 @@ async function loadMeta() {
     const [s, z] = await Promise.all([fetch(`${API}/api/summary`).then(r => r.json()),
                                       fetch(`${API}/api/sites`).then(r => r.ok ? r.json() : null)]);
     state.summary = s; state.zones = z;
-    document.getElementById("provlist").innerHTML = s.provinces.map(p => `<option value="${esc(p.name)}"></option>`).join("");
     renderOverview(); renderZones(); redraw();
     // shareable selection: ?hex=<h3 id> or ?zone=<rank> (the map view itself is in the #hash)
     const qs = new URLSearchParams(location.search);
@@ -733,12 +929,14 @@ async function loadMeta() {
 
 let timer = null;
 map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(() => { loadHexes(); if (state.layers.services) loadPoints(); }, 200); });
-map.on("zoomend", () => redraw());
-document.addEventListener("keydown", e => { if (e.key === "Escape" && state.selected) { state.selected = null; redraw(); } });
+map.on("zoomend", () => { redraw(); if (state.layers.telecom || state.layers.services) refreshLayers(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && document.activeElement !== qEl && (state.selected || state.pin)) { state.selected = null; state.pin = null; redraw(); }
+});
 // start right away: waiting for the map "load" event would also wait for every basemap tile
 loadHexes();
 loadMeta();
-if (state.layers.cells || state.layers.services) loadPoints();
+if (["cells", "services", "telecom", "lte"].some(k => state.layers[k])) loadPoints();
 </script>
 </body>
 </html>

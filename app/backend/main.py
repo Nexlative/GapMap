@@ -9,7 +9,11 @@ Endpoints
   GET /api/hex/{h3}                       click panel: status, speeds, risk, reasons, zone
   GET /api/summary                        country totals, provinces, zone list
   GET /api/sites                          expansion zones as GeoJSON outlines
-  GET /api/points?layer=cells|services    map points: OpenCelliD cells / OSM services (optional bbox)
+  GET /api/points?layer=cells|services|telecom|lte   map points (optional bbox)
+  GET /api/search?q=...                   places, districts, provinces, coordinates, H3 ids (offline)
+  GET /api/district/{key}                 district summary + outline (key e.g. sanliurfa/siverek)
+  GET /api/province/{name}                province summary + outline
+  GET /api/tiles/nightlights/{z}/{x}/{y}.png   VIIRS night-light tiles (local raster)
   GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
   GET /report/zone/{rank}.pdf             same as a PDF file (needs WeasyPrint + Pango)
 """
@@ -21,6 +25,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
+from gapmap import search as place_search
 from gapmap import webdata, zone_report
 from gapmap.config import REPO_ROOT, load_config
 from gapmap.report import render_html
@@ -28,7 +33,7 @@ from gapmap.report import render_html
 cfg = load_config()
 FRONTEND = REPO_ROOT / "app" / "frontend"
 MAX_FEATURES = 60_000          # per request; the frontend asks the user to zoom in beyond this
-MAX_POINTS = 25_000            # per point-layer request (all 20 k OpenCelliD cells fit)
+MAX_POINTS = 50_000            # per point-layer request (all 20 k OpenCelliD cells and 41 k LTE sites fit)
 FINE_FIELDS = ["h3", "category", "population"]       # details come from /api/hex/{h3} on click
 COARSE_FIELDS = ["h3", "people", "risk_share", "underserved_hexes", "unmeasured_people", "high_risk_people"]
 
@@ -42,6 +47,13 @@ def get_data() -> webdata.MapData:
     if not pred.exists():
         raise HTTPException(503, f"No predictions yet: {pred.relative_to(REPO_ROOT)} is missing – run the pipeline")
     return webdata.load(cfg)
+
+
+@lru_cache(maxsize=1)
+def _night_lights():
+    from gapmap.tiles import NightLights, find_viirs
+    path = find_viirs(cfg["paths"]["interim"])
+    return NightLights.from_tif(path) if path else None
 
 
 @lru_cache(maxsize=1)
@@ -102,7 +114,9 @@ def hexes(res: int = Query(6), bbox: str | None = None):
 @app.get("/api/summary")
 def summary():
     """Country totals, provinces (with bbox) and the zone list for the overview panel."""
-    return webdata.summary(get_data())
+    from gapmap.tiles import find_viirs
+    viirs = find_viirs(cfg["paths"]["interim"])
+    return {**webdata.summary(get_data()), "night_year": int(viirs.stem.split("_")[-1]) if viirs else None}
 
 
 @app.get("/api/hex/{h3_id}")
@@ -115,7 +129,8 @@ def hex_detail(h3_id: str):
 
 @app.get("/api/points")
 def points(layer: str, bbox: str | None = None):
-    """Point layer of the map: 'cells' (OpenCelliD, estimated positions) or 'services' (OSM)."""
+    """Point layer of the map: 'cells' (OpenCelliD, estimated positions), 'services' (OSM schools /
+    health), 'telecom' (OSM masts / exchanges) or 'lte' (LTE sites from MLS + OpenCelliD)."""
     if layer not in webdata.POINT_LAYERS:
         raise HTTPException(400, f"layer must be one of {list(webdata.POINT_LAYERS)}")
     box = _parse_bbox(bbox)
@@ -128,6 +143,49 @@ def points(layer: str, bbox: str | None = None):
     if truncated:
         df = df.head(MAX_POINTS)
     return {"layer": layer, "count": len(df), "truncated": truncated, "items": webdata.records(df, list(df.columns), 5)}
+
+
+@app.get("/api/search")
+def search(q: str = Query("", max_length=120), limit: int = Query(8, ge=1, le=20)):
+    """Offline place search (src/gapmap/search.py); no geocoding service is called."""
+    data = get_data()
+    if data.search_index is None:
+        return {"items": []}
+    return {"items": place_search.search(data.search_index, q, limit, data.resolution)}
+
+
+@app.get("/api/district/{key:path}")
+def district(key: str):
+    """District summary + outline (key = district_key, e.g. sanliurfa/siverek)."""
+    data = get_data()
+    for d in data.districts or []:
+        if d["key"] == key:
+            return {**d, "outline": webdata.area_outline(data, "district", key)}
+    raise HTTPException(404, f"Unknown district '{key}'")
+
+
+@app.get("/api/province/{name}")
+def province(name: str):
+    """Province summary (as in /api/summary) + outline."""
+    data = get_data()
+    for p in webdata.summary(data)["provinces"]:
+        if p["name"] == name:
+            return {**p, "outline": webdata.area_outline(data, "province", name)}
+    raise HTTPException(404, f"Unknown province '{name}'")
+
+
+@app.get("/api/tiles/nightlights/{z}/{x}/{y}.png")
+def night_light_tile(z: int, x: int, y: int):
+    """VIIRS VNL night lights as map tiles (transparent outside the raster window: 204)."""
+    nl = _night_lights()
+    if nl is None:
+        raise HTTPException(503, "No VIIRS raster - run scripts/build_viirs.py")
+    if not (0 <= z <= 14 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(400, "tile out of range")
+    png = nl.png(z, x, y)
+    if png is None:
+        return Response(status_code=204)
+    return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/api/sites")
