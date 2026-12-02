@@ -59,3 +59,34 @@ def test_speed_stack_weights_and_prediction():
     assert np.corrcoef(s.predict(X), y)[0, 1] > 0.95 and np.corrcoef(s.oof_prediction(), y)[0, 1] > 0.9
     only = SpeedStack(lgb_p, {}, {}, families=["lgb"]).fit(X, y, folds=list(KFold(3).split(X)))
     assert only.weights == {"lgb": 1.0}
+
+
+def test_recency_panel_scales_older_year_and_keeps_recent_values():
+    from gapmap.methods import recency_panel
+
+    hexes = [f"h{i}" for i in range(30)]
+    recent = pd.DataFrame({"h3": hexes, "download_kbps": 20_000.0, "tests": 10})
+    older = pd.DataFrame({"h3": hexes + ["new"], "download_kbps": 10_000.0, "tests": [10] * 30 + [4]})
+    sparse_recent = pd.DataFrame({"h3": ["new"], "download_kbps": [30_000.0], "tests": [2]})
+    pan = recency_panel([(recent, 1.0), (sparse_recent, 0.9), (older, 0.45)],
+                        pd.concat([recent, sparse_recent]), min_tests=5)
+    assert pan.attrs["drift_factors"] == [1.0, 1.0, 2.0]          # older year x2 to the recent level
+    row = pan.set_index("h3").loc["new"]
+    # 2 recent tests at 30 Mb/s (weight 0.9) + 4 older at 10 -> 20 Mb/s (weight 0.45)
+    assert row["tests"] == 6 and np.isclose(row["tests_eff"], 2 * 0.9 + 4 * 0.45)
+    assert np.isclose(row["download_kbps"], (1.8 * 30_000 + 1.8 * 20_000) / 3.6)
+    assert np.allclose(pan.set_index("h3").loc[hexes, "download_kbps"], 20_000)   # recent >= 5 tests kept
+
+
+def test_conformal_margin_reaches_coverage():
+    from gapmap.methods import conformal_margin
+
+    rng = np.random.default_rng(5)
+    y = rng.normal(size=5000)
+    lo, hi = np.full(5000, -0.5), np.full(5000, 0.5) + 0.3          # too narrow, shifted up
+    m = conformal_margin(y, lo, hi, 0.8)
+    yn = rng.normal(size=5000)
+    assert abs(np.mean((yn >= lo - m) & (yn <= hi + m)) - 0.8) < 0.02
+    m_lo, m_hi = conformal_margin(y, lo, hi, 0.8, asymmetric=True)
+    assert m_lo > m_hi                                               # misses mostly below
+    assert abs(np.mean(yn < lo - m_lo) - 0.1) < 0.02 and abs(np.mean(yn > hi + m_hi) - 0.1) < 0.02

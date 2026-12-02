@@ -85,7 +85,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | OSM power / rail / motorway / telecom / public (layer) | `python scripts/build_osm_infra.py` (~3 min, cached) | `osm_infra_*.parquet`, `osm_infra_r{res}.parquet` |
 | Districts (ADM2) | `python scripts/build_districts.py` (~10 s) | `districts_r{res}.parquet` (h3, district_key, district, district_province) |
 | District check vs TÜİK / SEGE-2022 | `python scripts/validate_districts.py` | `validation_districts{,_corr,_tiers}.csv` |
-| Method tests (IPW, EB, XGBoost / CatBoost / stack, kriging) | `python scripts/backtest_methods.py [--only NAME ...]` (~15 min) | `backtest_methods{,_ci,_labelling}.csv` |
+| Method tests (IPW, EB, XGBoost / CatBoost / stack, kriging, 8-quarter panel) | `python scripts/backtest_methods.py [--only NAME ...]` (~15 min; `--only` overwrites the CSVs with fewer rows) | `backtest_methods{,_ci,_labelling}.csv` |
+| P10–P90 interval test (CQR, report only) | `python scripts/backtest_intervals.py` (~2 min) | `backtest_intervals{,_groups}.csv` |
 | Labelling rules vs bands (report only) | `python scripts/compare_labelling.py` (~1 min) | `labelling_2026{,_matched,_country}.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
@@ -582,6 +583,30 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   (p ≈ 0.05). Same volume from the top of the gap score: 128 hexes 42.2% → AND rule +0.016
   [−0.062, 0.092], i.e. "both agree" ≈ "the very top of the gap score". OR adds 24 hexes, nothing
   in precision. Speed rule with the stack: precision 0.360 → 0.421 but recall 0.142 → 0.111.
+- **8-quarter panel – NOT adopted (Dec 2026, branch `feature/panel-cqr`, `backtest_methods.py
+  --only "panel 8q"`, `methods.recency_panel`).** Burak's panel: training year + the year before,
+  recency weights 1.0 / 0.90 / 0.80 / 0.72 (Q4 → Q1) and 0.45 … 0.27 for the older year, older
+  quarters scaled to the recent level (median ratio on hexes with ≥ 5 tests in both: 2024 quarters
+  ×1.73 / 1.59 / 1.41 / 1.31 to 2025; 2023 Q2–Q4 ×1.46 / 1.36 / 1.23 to 2024 – 7 quarters, 2023 Q1
+  missing), hexes with ≥ 5 recent tests keep the recent value. Effect: +6,738 (backtest) / +7,896
+  (forward) training rows with < 5 tests in the year but ≥ 5 pooled; own_* / prior_* masked for
+  them (they are in the label), weight log1p(Σ tests · recency). Diff vs current [95% CI]: backtest
+  R² +0.022 [0.014, 0.030], ROC +0.010 [0.002, 0.018]; **forward R² (cal) −0.004 [−0.011, 0.002],
+  ROC +0.002 [−0.007, 0.010]** (raw R² 0.226 → 0.232, calibration line moved). 32–35% of the test
+  hexes are among the new training rows, but they are not where the gain is (backtest raw R²
+  0.325 → 0.326 there; 0.119 → 0.151 on the other test hexes; forward 0.292 → 0.283 / 0.185 → 0.199).
+  Same pattern as feature test 2: backtest gain that does not carry over to 2026.
+- **P10–P90 intervals (CQR) – measured, NOT in production (Dec 2026, `scripts/backtest_intervals.py`,
+  `methods.conformal_margin`).** LightGBM quantile 0.1 / 0.9, production features, 80% target.
+  Forward 2026 (5,666 blind spots): raw quantiles cover 65.0%; Burak's CQR (margin from spatial OOF
+  of the training hexes, 0.116 log) 71.6% – training hexes are not exchangeable with blind spots;
+  margin from the 2024 → 2025 blind spots: symmetric (0.279) 78.7%, asymmetric (lower 0.040, upper
+  0.519 – blind spots get faster) 77.1%, best interval score 3.18; point ± backtest residual
+  quantiles 76.1%. Intervals are wide: median P90 / P10 ≈ 8× (e.g. 8–64 Mb/s), P90 never < 10 Mb/s.
+  Coverage of hexes that turned out slow only 43–64% (they fall below P10). Coverage similar with
+  and without own / prior tests (symmetric 78.2 / 80.6%). Reading: an interval with honest 80%
+  coverage needs the blind-spot margin, and then it is too wide to add information beyond the gap
+  score and the calibrated chance.
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):

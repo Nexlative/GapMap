@@ -101,8 +101,12 @@ panel still shows measured speeds only.
 The speed regression is a **stack of LightGBM, XGBoost and CatBoost** (weights 0.04 / 0.29 / 0.67,
 learned on spatial out-of-fold predictions; `src/gapmap/methods.py`), adopted after the method
 tests of Dec 2026 (`scripts/backtest_methods.py`: backtest R² +0.017 [0.010, 0.024], 2026 +0.008
-[0.002, 0.014]). Inverse-propensity weighting, Empirical-Bayes rows with 3–4 tests and residual
-kriging were tested too and did not help. The "below 10 Mb/s" classifier behind the gap score
+[0.002, 0.014]). Inverse-propensity weighting, Empirical-Bayes rows with 3–4 tests, residual
+kriging and an 8-quarter training panel (two years pooled with recency weights) were tested too
+and did not help on 2026. P10–P90 speed intervals (conformalised quantile regression,
+`scripts/backtest_intervals.py`) reach about 79% of their 80% target on the 2026 blind spots only
+when their margin is learned on earlier blind spots, and they are then about 8× wide (P90 / P10),
+so they are not shown. The "below 10 Mb/s" classifier behind the gap score
 stays LightGBM (TreeSHAP reasons). Labelling unmeasured hexagons by "predicted speed < 10 Mb/s"
 was compared with the gap bands (`scripts/compare_labelling.py`): it finds only 11% of the
 hexagons that turned out slow in 2026, so the bands stay.

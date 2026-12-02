@@ -11,11 +11,17 @@ adapted to this pipeline so they can be tested on the backtest / forward splits
   (kriging.py there).
 - simplex_weights: non-negative weights summing to 1 for stacking OOF predictions
   (ensemble.fit_simplex_meta_weights there).
+- recency_panel: recency-weighted pooling of 8 quarters with the older year scaled to the newer
+  year's speed level (ookla.combine_periods_recency + QUARTER_WEIGHTS there).
+- conformal_margin: split-conformal margin of a P10–P90 quantile interval (CQR, Romano,
+  Patterson & Candès 2019; calibration.conformal_quantile_margin there), plus an asymmetric
+  variant (separate lower / upper margins).
 """
 from __future__ import annotations
 
 import lightgbm as lgb
 import numpy as np
+import pandas as pd
 from scipy.optimize import curve_fit, minimize
 from scipy.spatial import cKDTree
 
@@ -197,3 +203,68 @@ class SpeedStack:
 
     def predict(self, X) -> np.ndarray:
         return sum(self.weights[f] * self.models[f].predict(X) for f in self.families)
+
+
+# the prototype's quarter weights: newest quarter 1.0, the older year about half
+RECENCY_WEIGHTS = {(0, 4): 1.00, (0, 3): 0.90, (0, 2): 0.80, (0, 1): 0.72,
+                   (1, 4): 0.45, (1, 3): 0.38, (1, 2): 0.32, (1, 1): 0.27}
+
+
+def recency_panel(quarters: list[tuple[pd.DataFrame, float]], recent: pd.DataFrame, min_tests: int = 5,
+                  drift_max_weight: float = 0.65, min_overlap: int = 20) -> pd.DataFrame:
+    """Pool quarterly per-hex tables (h3, download_kbps, tests) with weight tests · recency.
+
+    Quarters with recency <= drift_max_weight (the older year) are scaled to the recent year's
+    level: factor = median(recent / quarter) over hexes with >= min_tests tests in both, clipped
+    to [0.5, 3]. Returns h3, download_kbps, tests (raw count over all quarters), tests_eff
+    (sum of tests · recency), tests_recent, drift (applied factor, 1 for recent quarters);
+    attrs["drift_factors"] = the factor of each quarter.
+    Hexes with >= min_tests recent tests keep the recent value exactly.
+    """
+    ref = recent.loc[recent["tests"] >= min_tests, ["h3", "download_kbps"]].rename(columns={"download_kbps": "ref"})
+    parts, factors = [], []
+    for q, rw in quarters:
+        q = q.loc[q["tests"] > 0, ["h3", "download_kbps", "tests"]]
+        factor = 1.0
+        if rw <= drift_max_weight:
+            ov = q[q["tests"] >= min_tests].merge(ref, on="h3")
+            ov = ov[(ov["download_kbps"] > 0) & (ov["ref"] > 0)]
+            if len(ov) >= min_overlap:
+                factor = float(np.clip(np.median(ov["ref"] / ov["download_kbps"]), 0.5, 3.0))
+        factors.append(factor)
+        w = q["tests"].to_numpy(float) * rw
+        parts.append(pd.DataFrame({"h3": q["h3"].to_numpy(), "w": w,
+                                   "wd": w * q["download_kbps"].to_numpy(float) * factor,
+                                   "tests": q["tests"].to_numpy(float), "drift_w": w * factor}))
+    agg = pd.concat(parts, ignore_index=True).groupby("h3", as_index=False).sum()
+    out = pd.DataFrame({"h3": agg["h3"], "download_kbps": agg["wd"] / agg["w"], "tests": agg["tests"],
+                        "tests_eff": agg["w"], "drift": agg["drift_w"] / agg["w"]})
+    rec = recent[["h3", "download_kbps", "tests"]].rename(columns={"download_kbps": "rec_kbps", "tests": "tests_recent"})
+    out = out.merge(rec, on="h3", how="left")
+    out["tests_recent"] = out["tests_recent"].fillna(0)
+    keep = out["tests_recent"] >= min_tests
+    out.loc[keep, "download_kbps"] = out.loc[keep, "rec_kbps"]
+    out = out.drop(columns="rec_kbps")
+    out.attrs["drift_factors"] = factors
+    return out
+
+
+def conformal_margin(y, q_lo, q_hi, coverage: float = 0.8, asymmetric: bool = False):
+    """Split-conformal (CQR) margin for the interval [q_lo, q_hi] at the given coverage.
+
+    Symmetric: one margin m, the finite-sample ceil(coverage (n + 1)) / n quantile of
+    max(q_lo − y, y − q_hi); the interval [q_lo − m, q_hi + m]. Asymmetric: (m_lo, m_hi), each
+    the same quantile at 1 − (1 − coverage) / 2 of q_lo − y and y − q_hi separately (each side
+    misses at most half of the allowed share)."""
+    y, lo, hi = (np.asarray(a, float) for a in (y, q_lo, q_hi))
+    ok = np.isfinite(y) & np.isfinite(lo) & np.isfinite(hi)
+    y, lo, hi = y[ok], lo[ok], hi[ok]
+    n = len(y)
+
+    def q(scores, level):
+        return float(np.quantile(scores, min(1.0, np.ceil(level * (n + 1)) / n), method="higher"))
+
+    if not asymmetric:
+        return q(np.maximum(lo - y, y - hi), coverage)
+    side = 1 - (1 - coverage) / 2
+    return q(lo - y, side), q(y - hi, side)
