@@ -43,7 +43,22 @@ then run `python scripts/build_population.py`. Licence CC BY 4.0.
 AWS open data, no account needed: `aws s3 ls --no-sign-request s3://copernicus-dem-30m/`
 Tiles covering lat 35–43 N, lon 25–45 E. Save to `raw/dem/`.
 
-## 7. Validation (official statistics)
+## 7. Extra layers (not model features until tested, see CLAUDE.md)
+- Overture Maps buildings: read remotely from `s3://overturemaps-us-west-2/release/<release>/theme=buildings/`
+  by `scripts/build_buildings.py` (DuckDB; release in `config.yaml` → `layers.overture_release`).
+  CDLA-Permissive-2.0, OSM-derived parts ODbL.
+- Meta Relative Wealth Index (HDX, Turkey CSV, CC BY-NC 4.0) → `raw/rwi/`, and EU JRC GHSL R2023A
+  built-up height (2018) and volume (2020) 100 m tiles (CC BY 4.0) → `raw/ghsl/`:
+  `scripts/download_ghsl_rwi.py`.
+- VIIRS night lights, EOG annual VNL V2 (CC BY 4.0): free account at
+  <https://eogdata.mines.edu/products/register/> (browser downloads only; scripted access is paid),
+  then <https://eogdata.mines.edu/products/vnl/> → Annual VNL V2 → newest year →
+  `VNL_npp_<year>_global_vcmslcfg_v2_*.average_masked.dat.tif.gz` (~340 MB) → `raw/viirs/`, keep it
+  gzipped. `scripts/build_viirs.py` cuts the Turkey window once.
+- Mozilla Location Service final cell export (2014–2024, CC0) → `raw/mls/`
+  (archive.org `MLS_Full_Cell_Export_Final`, 1.57 GB).
+
+## 8. Validation (official statistics)
 - BTK province bulletin (fixed / fibre / mobile broadband per province, 2020–2025)
 - BTK quarterly market reports
 - TÜİK household ICT usage survey (Internet use by region)

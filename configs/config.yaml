@@ -48,6 +48,11 @@ labels:
 features:
   site_count_radius_km: 5
 
+layers:                     # extra data layers (scripts/build_buildings.py, build_ghsl_rwi.py)
+  overture_release: "2026-11-18.0"
+  ghsl_tiles: [[4, 21], [4, 22], [4, 23], [5, 21], [5, 22], [5, 23]]   # Mollweide 1000 km tiles (row, col)
+  rwi_idw: {k: 4, max_km: 6.0, fallback_km: 30.0}                    # Meta RWI 2.4 km tiles -> hex
+
 context:
   reference_resolution: 7   # place thresholds below are people per hex at THIS resolution
   places:                   # distance-to-place features: name -> minimum people in a res-7 hex
