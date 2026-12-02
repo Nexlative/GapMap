@@ -387,10 +387,9 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   Clicking a point opens the res-8 hex under it. `?layers=cells,services,relief` (`-zones` hides
   zones) for demo links / headless screenshots. The hex panel has "Look around" links (Google Street
   View `map_action=pano`, Mapillary, Google satellite, OSM) at the hex centre.
-  **3D terrain rejected (user decision):** with `map.setTerrain` the deck.gl hexes stay a flat sheet at
-  sea level (labels sit on the terrain → misaligned); `_TerrainExtension` changed nothing. Native
-  MapLibre fill layers do drape correctly (tested), but that would need a second drawing path for
-  hexes / zones / selection.
+  First 3D attempt failed: with `map.setTerrain` the deck.gl hexes stay a flat sheet at sea level
+  (labels sit on the terrain → misaligned); `_TerrainExtension` changed nothing. Native MapLibre
+  layers drape correctly → the second drawing path below ("3D terrain view").
   **OpenCelliD is very uneven:** 2.4% of its cells lie east of 36° E where 28% of people live
   (`/api/summary` → `cells`, shown in the layer note); positions follow highways and ferry routes
   (drive / ride measurements). So the cell-distance model features are partly a data-coverage
@@ -438,7 +437,24 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     of 128 vs high band 37.1%).
   - Map settings (layers, background, hex opacity, hidden categories / services / operators) are
     kept in localStorage (`gapmap.settings.v1`); `?layers=` and `?bg=` override them.
-  - Not done here: 3D terrain retry with raster-tile hexes (user wanted one more try), WeasyPrint.
+  - Not done here: WeasyPrint.
+- **3D terrain view (Dec 2026, branch `feature/terrain-3d`):** Layers → "3D terrain view" (or
+  `?view=3d`, not kept in localStorage). MapLibre `setTerrain` on its own raster-dem source
+  (`dem3d`, same AWS terrarium tiles as the hillshade, exaggeration 1.5), pitch 60, zoom ≥ 9.5.
+  deck.gl layers do not drape, so in 3D the deck overlay is emptied and:
+  - hexes = raster tiles `/api/tiles/hexes/{z}/{x}/{y}.png?hide=<categories>` from
+    `src/gapmap/hextiles.py` (512 px tiles shown at 256; same colours / alphas as the 2D map;
+    polygons when a hex is ≥ 3 tile px wide (z ≥ 8), else one dot per hex in draw order sparse <
+    served < low < medium < high < underserved; white edges from z ≥ 10). Boundaries of the 369 k
+    inhabited hexes are prepared on the first tile (~1.7 s), then 1–120 ms per tile, lru-cached;
+  - zones, zone numbers, selected hex / zone / area outline, spotlight mask and search pin are
+    native MapLibre layers (`sync3d()`), which drape;
+  - a map click opens the zone whose outline is under the pointer, else the res-8 hex at
+    `e.lngLat` (terrain-aware).
+  Not in 3D: point layers (cells, 4G, masts, services), hover tooltips, the coarse res-5–7 views.
+  Burak's app has no real 3D (its "terrain" mode is a 2D hillshade, no `setTerrain`); only the
+  raster-tile idea came from there. Checked with headless Edge (Rize zone #17, Hatay with hidden
+  categories, toggle on / off).
   - Headless check: `cdp_shots.py`-style DevTools script (websocket-client is installed) can type
     into the search box; plain `--screenshot` cannot.
 

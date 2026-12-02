@@ -260,7 +260,7 @@ const badge = cat => `<span class="badge">${catSwatch(cat)}${esc(CAT[cat].label)
 const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null,
                 layers: { zones: true, cells: false, services: false, telecom: false, lte: false, relief: false },
                 points: { cells: null, services: null, telecom: null, lte: null }, svcHidden: new Set(), opHidden: new Set(),
-                background: "map", hexOpacity: 1, pin: null };
+                background: "map", hexOpacity: 1, pin: null, view3d: false, hexTileUrl: null };
 // The map settings (layers, background, hex opacity, hidden categories) are kept in this browser
 // (localStorage) between visits; a ?layers= link overrides them.
 const STORE_KEY = "gapmap.settings.v1";
@@ -287,6 +287,7 @@ for (const k of (QS.get("layers") || "").split(",").filter(Boolean)) {
   if (key in state.layers) state.layers[key] = !off;
 }
 if (["map", "satellite", "night"].includes(QS.get("bg"))) state.background = QS.get("bg");
+state.view3d = QS.get("view") === "3d";     // ?view=3d opens the 3D terrain view (not kept between visits)
 const statusEl = document.getElementById("status");
 const showStatus = msg => { statusEl.textContent = msg || ""; statusEl.hidden = !msg; };
 
@@ -390,6 +391,8 @@ function layersHtml() {
       `<label class="${state.background === k ? "on" : ""}"><input type="radio" name="bg" value="${k}" ${state.background === k ? "checked" : ""}/>${t}</label>`).join("")}</div>`
     + (bgNote ? `<p class="note" style="margin:-2px 0 8px">${bgNote}</p>` : "")
     + `<div class="opacity-row"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
+    + `<label class="layer-row"><input type="checkbox" id="view3d" ${state.view3d ? "checked" : ""}/><span class="mk-relief"></span><span>3D terrain view</span></label>`
+    + (state.view3d ? `<p class="note" style="margin:-2px 0 8px">Tilt and turn: right-drag or Ctrl + drag, or the compass button. Elevation: open terrain tiles (SRTM, about 30–90 m), heights ×${TERRAIN_EXAGGERATION}. In 3D the hexes are images draped on the terrain: point layers, hover info and the summary cells of the zoomed-out map are 2D only. Click a hex for its details.</p>` : "")
     + row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
     + row("cells", `<span class="mk-cell"></span>`, "Mobile cells (OpenCelliD)", L.cells ? n("cells", "in Türkiye") : "")
     + row("lte", `<span class="mk-lte"></span>`, "4G sites, approximate area (MLS + OpenCelliD)", L.lte ? n("lte", "sites") : "")
@@ -428,6 +431,8 @@ function bindLayers() {
   document.querySelectorAll('#layers input[name="bg"]').forEach(i => i.onchange = () => {
     state.background = i.value; saveSettings(); setBackground(); refreshLayers();
   });
+  const v3 = document.getElementById("view3d");
+  if (v3) v3.onchange = () => { state.view3d = v3.checked; set3d(true); refreshLayers(); };
   const op = document.getElementById("hex-opacity");
   if (op) op.oninput = () => {
     state.hexOpacity = +op.value / 100; document.getElementById("hex-opacity-v").textContent = op.value + "%";
@@ -661,7 +666,7 @@ const map = new maplibregl.Map({
 });
 const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getTooltip: tooltip });
 map.addControl(overlay);
-map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
 map.on("style.load", () => {
   const symbols = map.getStyle().layers.filter(l => l.type === "symbol");
   state.labelLayerId = (symbols[0] || {}).id;
@@ -675,8 +680,7 @@ map.on("style.load", () => {
     } catch (e) { /* layer without text */ }
   }
   // Terrain relief: hillshade from the open AWS Terrain Tiles (USGS SRTM / GMTED2010 for Türkiye),
-  // below water, roads and the hexes. 3D terrain was tried and left out (Dec 2026): deck.gl hexes
-  // stay flat at sea level under MapLibre terrain instead of draping over it.
+  // below water, roads and the hexes. (3D terrain: see "3D terrain view" below.)
   map.addSource("dem", { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 12,
     tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
     attribution: "Terrain: Mapzen Terrain Tiles · SRTM, GMTED2010 courtesy of the U.S. Geological Survey" });
@@ -699,9 +703,89 @@ map.on("style.load", () => {
     attribution: "Night lights: VIIRS VNL, Earth Observation Group, Payne Institute for Public Policy" });
   map.addLayer({ id: "night", type: "raster", source: "night", layout: { visibility: "none" },
     paint: { "raster-resampling": "nearest" } }, bgBelow);
+  // 3D terrain view: MapLibre terrain from the same open DEM tiles (own source, as MapLibre advises
+  // for terrain + hillshade). deck.gl layers do not follow the terrain (they stay a flat sheet at sea
+  // level), so in 3D the hexes come as raster tiles from the API (src/gapmap/hextiles.py), which
+  // drape, and zones / selection / pin are native MapLibre layers, which drape too.
+  map.addSource("dem3d", { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 12,
+    tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+    attribution: "Terrain: Mapzen Terrain Tiles · SRTM, GMTED2010 courtesy of the U.S. Geological Survey" });
+  state.hexTileUrl = hexTileUrl();
+  map.addSource("hex3d", { type: "raster", tileSize: 256, minzoom: 5, maxzoom: 14, bounds: [25.49, 35.70, 45.0, 42.21],
+    tiles: [state.hexTileUrl] });
+  map.addLayer({ id: "hex3d", type: "raster", source: "hex3d", layout: { visibility: "none" },
+    paint: { "raster-fade-duration": 0, "raster-opacity": state.hexOpacity } }, state.labelLayerId);
+  const none = { type: "FeatureCollection", features: [] };
+  for (const id of ["mask3d", "zones3d", "sel3d", "zonelbl3d", "pin3d"]) map.addSource(id, { type: "geojson", data: none });
+  map.addLayer({ id: "mask3d", type: "fill", source: "mask3d", paint: { "fill-color": "#fafaf8", "fill-opacity": ["get", "a"] } }, state.labelLayerId);
+  map.addLayer({ id: "zones3d-halo", type: "line", source: "zones3d", layout: { "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-opacity": 0.86, "line-width": 4.5 } }, state.labelLayerId);
+  map.addLayer({ id: "zones3d", type: "line", source: "zones3d", layout: { "line-join": "round" },
+    paint: { "line-color": "#191919", "line-opacity": 0.86, "line-width": 1.6 } }, state.labelLayerId);
+  map.addLayer({ id: "sel3d-halo", type: "line", source: "sel3d", layout: { "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-width": ["get", "halo"] } }, state.labelLayerId);
+  map.addLayer({ id: "sel3d", type: "line", source: "sel3d", layout: { "line-join": "round" },
+    paint: { "line-color": "#191919", "line-width": ["get", "w"] } }, state.labelLayerId);
+  map.addLayer({ id: "zonelbl3d", type: "symbol", source: "zonelbl3d", minzoom: LABEL_ZOOM,
+    layout: { "text-field": ["to-string", ["get", "rank"]], "text-font": ["Montserrat SemiBold", "Open Sans Bold"],
+              "text-size": 12, "text-allow-overlap": true },
+    paint: { "text-color": "#191919", "text-halo-color": "#ffffff", "text-halo-width": 2 } });
+  map.addLayer({ id: "pin3d", type: "circle", source: "pin3d",
+    paint: { "circle-radius": 6, "circle-color": "#191919", "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" } });
   setRelief();
   setBackground();
+  set3d(state.view3d && map.getPitch() === 0);
+});
+
+// ---------- 3D terrain view -----------------------------------------------------------------
+const TERRAIN_EXAGGERATION = 1.5;
+const hexTileUrl = () => `${API}/api/tiles/hexes/{z}/{x}/{y}.png?hide=${[...state.hidden].sort().join(",")}`;
+function set3d(fly) {
+  if (!map.getSource("dem3d")) return;
+  const on = state.view3d;
+  map.setTerrain(on ? { source: "dem3d", exaggeration: TERRAIN_EXAGGERATION } : null);
+  map.setLayoutProperty("hex3d", "visibility", on ? "visible" : "none");
+  if (on && state.res !== 8) { state.res = 8; refreshLegend(); }     // 3D always shows res-8 categories
+  if (fly) map.easeTo(on ? { pitch: 60, zoom: Math.max(map.getZoom(), 9.5), duration: 1200 } : { pitch: 0, bearing: 0, duration: 800 });
+  if (!on) loadHexes();
   redraw();
+}
+// zones, selection, spotlight mask and search pin as native layers (empty in 2D)
+function sync3d() {
+  if (!map.getSource("sel3d")) return;
+  const on = state.view3d, s = state.selected, sel = [], mask = [];
+  const fc = f => ({ type: "FeatureCollection", features: on ? f : [] });
+  const withProps = (f, props) => ({ type: "Feature", geometry: f.geometry, properties: props });
+  if (on && s?.type === "hex") {
+    const ring = h3.cellToBoundary(s.h3, true);
+    sel.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [[...ring, ring[0]]] }, properties: { w: 3, halo: 7 } });
+  } else if (on && s?.type === "zone" && state.zones) {
+    const f = state.zones.features.find(x => x.properties.rank === s.rank);
+    if (f) { mask.push(withProps(zoneMask(f), { a: 150 / 255 })); sel.push(withProps(f, { w: 2.5, halo: 7 })); }
+  } else if (on && s?.type === "area") {
+    mask.push(withProps(zoneMask(s.feature), { a: 120 / 255 })); sel.push(withProps(s.feature, { w: 2, halo: 6 }));
+  }
+  const zones = state.layers.zones && state.zones ? state.zones.features : [];
+  map.getSource("sel3d").setData(fc(sel));
+  map.getSource("mask3d").setData(fc(mask));
+  map.getSource("zones3d").setData(fc(zones));
+  map.getSource("zonelbl3d").setData(fc(zones.map(f => ({ type: "Feature", properties: { rank: f.properties.rank },
+    geometry: { type: "Point", coordinates: [f.properties.lon, f.properties.lat] } }))));
+  map.getSource("pin3d").setData(fc(state.pin ? [{ type: "Feature", properties: {},
+    geometry: { type: "Point", coordinates: [state.pin.lon, state.pin.lat] } }] : []));
+  if (!on) return;
+  map.setPaintProperty("hex3d", "raster-opacity", state.hexOpacity);
+  const url = hexTileUrl();
+  if (url !== state.hexTileUrl) { map.getSource("hex3d").setTiles([url]); state.hexTileUrl = url; }
+}
+// in 3D a click opens the zone whose outline is under the pointer, else the res-8 hex there
+// (e.lngLat already follows the terrain)
+map.on("click", e => {
+  if (!state.view3d) return;
+  const p = e.point, box = [[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]];
+  const z = state.layers.zones ? map.queryRenderedFeatures(box, { layers: ["zones3d"] })[0] : null;
+  if (z) selectZone(z.properties.rank);
+  else selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8));
 });
 function setRelief() {
   if (map.getLayer("relief")) map.setLayoutProperty("relief", "visibility", state.layers.relief ? "visible" : "none");
@@ -856,6 +940,8 @@ function overlayLayers() {
 }
 
 function redraw() {
+  sync3d();
+  if (state.view3d) { overlay.setProps({ layers: [] }); return; }
   const beforeId = state.labelLayerId;
   const below = l => (beforeId ? l.clone({ beforeId }) : l);
   const { under, top } = overlayLayers();
@@ -863,6 +949,7 @@ function redraw() {
 }
 
 async function loadHexes() {
+  if (state.view3d) return;              // 3D draws the hexes as raster tiles
   const res = resForZoom(map.getZoom());
   const changed = res !== state.res;
   state.res = res;
