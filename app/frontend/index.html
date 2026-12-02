@@ -17,7 +17,7 @@
       --surface: #ffffff; --plane: #f6f6f4; --ink: #191919; --ink-2: #5f5f5f; --line: #e7e7e5;
       --c-served: #c8c8c4; --c-under: #dc3c3d; --c-low: #6aabf1; --c-medium: #257de0; --c-high: #0f4a96;
       --c-uninh: #ececea; --accent: #1b64be; --warn-bg: #fff6df; --warn-line: #d99a00;
-      --radius: 10px; --side: 360px; --gap: 12px;
+      --radius: 10px; --side: 360px; --gap: 12px; --insp: 380px;
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane); }
@@ -110,11 +110,6 @@
     .bar-row .num { text-align: right; font-variant-numeric: tabular-nums; }
 
     /* selection */
-    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; border-radius: 999px;
-             font-size: 12.5px; font-weight: 600; border: 1px solid var(--line); }
-    .badge .sw { width: 10px; height: 10px; border-radius: 50%; }
-    .sel-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .sel-head .where { font-weight: 650; font-size: 16px; }
     .hero { margin-top: 12px; padding: 12px 14px; border-radius: var(--radius); background: var(--plane); }
     .hero .big { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
     .hero .big small { font-size: 15px; font-weight: 600; color: var(--ink-2); }
@@ -126,16 +121,12 @@
     .scale-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-2); }
     .callout { margin-top: 10px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; }
     .warn { background: var(--warn-bg); border-left: 3px solid var(--warn-line); padding: 8px 10px; margin-top: 10px; font-size: 13px; border-radius: 4px; }
-    .facts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
-    .facts div { font-size: 12px; color: var(--ink-2); }
-    .facts b { display: block; font-size: 16px; color: var(--ink); font-weight: 650; }
     .reason { margin-bottom: 9px; }
     .reason .t { font-size: 13px; }
     .reason .bar-track { margin-top: 4px; height: 7px; }
     .arow { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--line); }
     .arow .val { text-align: right; font-weight: 600; }
     .arow .sub2 { grid-column: 1 / -1; color: var(--ink-2); font-size: 12px; }
-    .near { margin: -4px 0 10px; color: var(--ink-2); font-size: 13px; }
     .ctx { display: grid; grid-template-columns: 1fr 64px; gap: 2px 10px; align-items: center; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--line); }
     .ctx:last-child { border-bottom: 0; }
     .ctx .val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -163,7 +154,6 @@
     .svc-key span { display: inline-flex; gap: 5px; align-items: center; }
     .svc-key .svc-tog { cursor: pointer; user-select: none; }
     .svc-key .svc-tog.off { opacity: .35; }
-    .look { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
     .mk-lte { width: 14px; height: 14px; border-radius: 50%; background: rgba(25,25,25,.10); border: 1px solid rgba(25,25,25,.55); flex: none; position: relative; }
     .mk-lte::after { content: ""; position: absolute; left: 4.5px; top: 4.5px; width: 3px; height: 3px; border-radius: 50%; background: var(--ink); }
     .elev-key { display: block; height: 8px; border-radius: 2px; border: 1px solid var(--line); margin-top: 2px; }
@@ -211,6 +201,33 @@
     #mapkey b { color: var(--ink); }
     #mapkey p { margin: 4px 0 0; }
     body.collapsed #mapkey { left: var(--gap); }
+    /* inspector card: what was clicked (hex, zone, province / district, summary cell), on the right
+       like Burak's "zone banner"; its foot holds the two actions (stats PDF, Street View) */
+    #insp { position: absolute; top: var(--gap); right: var(--gap); width: var(--insp); max-height: calc(100% - 2 * var(--gap) - 96px);
+            background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgba(20, 20, 20, .18);
+            display: flex; flex-direction: column; z-index: 10; overflow: hidden; }
+    #insp > header { background: var(--ink); color: #fff; padding: 11px 14px 12px; position: relative; }
+    #insp .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-right: 36px; }
+    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font: 600 11.5px/1.5 system-ui, sans-serif;
+            color: #fff; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.28); }
+    .chip .sw { width: 9px; height: 9px; border-radius: 50%; }
+    button.chip { cursor: pointer; } button.chip:hover { background: rgba(255,255,255,.2); }
+    #insp > header .ttl { font-size: 17px; font-weight: 650; letter-spacing: -.01em; margin-top: 7px; line-height: 1.25; }
+    #insp > header .ttl small { font-size: 12.5px; font-weight: 500; color: #c9c9c5; }
+    #insp > header .sub { font-size: 12px; color: #c9c9c5; margin-top: 3px; line-height: 1.45; }
+    #insp > header .sub a, #insp > header .sub .link { color: #9cc7ff; }
+    #insp > header .sub .mono { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+    #insp-close { position: absolute; top: 10px; right: 10px; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.25); color: #fff; }
+    #insp .pane { padding-top: 12px; }
+    #insp .tiles .v small { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+    #insp .actions { display: flex; flex-wrap: wrap; gap: 8px; } #insp .actions .btn { margin-top: 12px; }
+    #insp > footer { flex: none; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); }
+    #insp > footer .btn { margin: 0; flex: 1 1 0; text-align: center; text-decoration: none; color: var(--ink); }
+    #insp > footer .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); flex-grow: 1.4; }
+    #insp > footer .btn.primary:hover { background: #333; }
+    body.insp-open #quickbar, body.insp-open #status { left: calc((100% + var(--side) - var(--insp)) / 2); }
+    body.insp-open.collapsed #quickbar, body.insp-open.collapsed #status { left: calc((100% - var(--insp) - var(--gap)) / 2); }
+    @media (max-width: 1420px) { body.insp-open #quickbar .res, body.insp-open #quickbar .res + .sep { display: none; } }
     .deck-tooltip { font: 12.5px/1.4 system-ui, sans-serif !important; }
 
     @media (max-width: 720px) {
@@ -222,6 +239,8 @@
       #quickbar { left: 50%; top: 8px; max-width: calc(100% - 16px); overflow-x: auto; }
       #quickbar .res { display: none; }
       #mapkey { display: none; }
+      #insp { top: auto; bottom: 0; left: 0; right: 0; width: 100%; height: 52%; max-height: 52%; border-radius: 14px 14px 0 0; z-index: 11; }
+      body.insp-open #quickbar, body.insp-open #status { left: 50%; }
     }
   </style>
 </head>
@@ -241,17 +260,25 @@
   </div>
   <nav class="tabs" role="tablist">
     <button data-tab="overview" class="on" role="tab">Overview</button>
-    <button data-tab="selection" role="tab" disabled>Selection</button>
     <button data-tab="zones" role="tab">Zones</button>
   </nav>
   <div class="pane" id="tab-overview"><div class="empty">Loading…</div></div>
-  <div class="pane" id="tab-selection" hidden></div>
   <div class="pane" id="tab-zones" hidden></div>
 </aside>
 <button class="icon-btn" id="expand" title="Show panel" aria-label="Show panel" hidden>›</button>
 <div id="map"></div>
 <div id="quickbar" role="toolbar" aria-label="Map view"></div>
 <div id="mapkey" hidden></div>
+<aside id="insp" hidden aria-label="Details of the selection">
+  <header>
+    <div class="chips" id="insp-chips"></div>
+    <div class="ttl" id="insp-title"></div>
+    <div class="sub" id="insp-sub"></div>
+    <button class="icon-btn" id="insp-close" title="Close (Esc)" aria-label="Close">×</button>
+  </header>
+  <div class="pane" id="insp-body"></div>
+  <footer id="insp-foot"></footer>
+</aside>
 <div id="status" hidden></div>
 
 <script>
@@ -345,26 +372,20 @@ function aroundHtml(a) {
   }
   return h + `<p class="note">OpenStreetMap (ODbL) and Copernicus DEM. Schools and health centres are only partly mapped in OSM (about a third of schools in Türkiye), so “none mapped” does not mean there is none.</p>`;
 }
-// Street-level imagery at the point the user clicked (or the search result / map point that opened
-// the hex); the hex centre only when there is no such point (e.g. a ?hex= link). User feedback
-// (Dec 2026): from the hex centre – often a field – Street View found no imagery; a click on a
-// road or in the village is what people mean.
-function lookAround(d) {
+// Street View (user feedback, Dec 2026: four look-around links at the end of a long panel were too
+// much scrolling): ONE button in the inspector's foot. It opens Google's panorama nearest to the
+// point that opened the selection – the map click, the search result or the picked point (an area:
+// the centre of its most populous hex, src/gapmap/stats_report.py look_point). From a hex centre,
+// often a field, Street View found nothing.
+function lookPoint(d) {
   const at = state.lookAt?.h3 === d.h3 ? state.lookAt : null;
-  const lat = at ? at.lat : d.lat, lon = at ? at.lon : d.lon;
-  const ll = `${lat.toFixed(5)},${lon.toFixed(5)}`, a = (href, t) => `<a href="${href}" target="_blank" rel="noopener">${t} ↗</a>`;
-  const mark = at?.how === "searched for" ? "; the pin on the map" : state.view3d ? "" : "; the small dot on the map";
-  const where = at ? `at the point you ${at.how} (${lat.toFixed(4)}, ${lon.toFixed(4)}${mark})` : "at the hex centre";
-  return `<h2>Look around</h2><div class="look">
-      ${a(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll}`, "Google Street View")}
-      ${a(`https://www.mapillary.com/app/?lat=${lat.toFixed(5)}&lng=${lon.toFixed(5)}&z=17`, "Mapillary")}
-      ${a(`https://www.google.com/maps/@?api=1&map_action=map&center=${ll}&zoom=17&basemap=satellite`, "Satellite")}
-      ${a(`https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=17/${lat.toFixed(5)}/${lon.toFixed(5)}`, "OpenStreetMap")}</div>
-    <p class="note">External sites, ${where}. Street View opens the panorama nearest to this point, if there is one: many villages have none, and a click on a road or in the village centre gives the best chance. Click elsewhere in the hex to move the point.</p>`;
+  return at ? { lat: at.lat, lon: at.lon, how: at.how } : { lat: d.lat, lon: d.lon, how: null };
+}
+function openStreetView(p) {
+  window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`, "_blank", "noopener");
 }
 const swStyle = k => CAT[k].outline ? `background:#fff;box-shadow:inset 0 0 0 1.5px ${CAT[k].hex}` : `background:${CAT[k].hex}`;
 const catSwatch = k => `<span class="sw" style="${swStyle(k)}"></span>`;
-const badge = cat => `<span class="badge">${catSwatch(cat)}${esc(CAT[cat].label)}</span>`;
 
 // ---------- state ---------------------------------------------------------------------------
 const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null,
@@ -408,7 +429,7 @@ const showStatus = msg => { statusEl.textContent = msg || ""; statusEl.hidden = 
 // ---------- tabs & panel --------------------------------------------------------------------
 function setTab(name) {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
-  ["overview", "selection", "zones"].forEach(t => document.getElementById("tab-" + t).hidden = t !== name);
+  ["overview", "zones"].forEach(t => document.getElementById("tab-" + t).hidden = t !== name);
 }
 document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => !b.disabled && setTab(b.dataset.tab)));
 function setCollapsed(c) {
@@ -647,6 +668,36 @@ function renderZones() {
   el.querySelectorAll(".zone-item").forEach(x => x.onclick = () => selectZone(+x.dataset.rank, true));
 }
 
+// ---------- inspector card -------------------------------------------------------------------
+// What was clicked opens in a card on the right of the map (user feedback, Dec 2026, Burak's "zone
+// banner"): chips, title and location in the header; key numbers and details in the body; at the
+// foot one stats PDF (or the A4 report when WeasyPrint is missing) and one Street View button.
+const insp = document.getElementById("insp");
+const tile = (v, l, tip = "") => `<div class="tile"${tip ? ` title="${esc(tip)}"` : ""}><div class="v">${v}</div><div class="l">${l}</div></div>`;
+const chipCat = cat => `<span class="chip"><span class="sw" style="${swStyle(cat)}"></span>${esc(CAT[cat].label)}</span>`;
+function openInspector({ key, chips = "", title, sub = "", body, report = null, look = null, primary = null }) {
+  const b = document.getElementById("insp-body"), same = insp.dataset.key === key && !insp.hidden;
+  const scroll = same ? b.scrollTop : 0;                 // re-render of the same selection keeps its place
+  insp.dataset.key = key;
+  document.getElementById("insp-chips").innerHTML = chips;
+  document.getElementById("insp-title").innerHTML = title;
+  document.getElementById("insp-sub").innerHTML = sub;
+  b.innerHTML = body; b.scrollTop = scroll;
+  const pdf = state.summary?.pdf_available;
+  const f = document.getElementById("insp-foot");
+  f.innerHTML = (primary || (report ? (pdf
+      ? `<a class="btn primary" href="${API}${report}.pdf" download title="One-page A4 summary as a PDF">Stats PDF</a>`
+      : `<a class="btn primary" href="${API}${report}" target="_blank" rel="noopener" title="A4 summary; use the browser's Save as PDF">Stats report</a>`) : ""))
+    + (look ? `<button class="btn" id="insp-sv" title="Google Street View: the panorama nearest to ${look.how ? `the point you ${esc(look.how)}` : look.name ? `${esc(look.name)} (the most populous hexagon)` : "the hexagon centre"}, if there is one">Street View</button>` : "");
+  f.hidden = !f.innerHTML;
+  if (look) f.querySelector("#insp-sv").onclick = () => openStreetView(look);
+  insp.hidden = false; document.body.classList.add("insp-open");
+  return { body: b, foot: f };
+}
+function closeInspector() { insp.hidden = true; insp.dataset.key = ""; document.body.classList.remove("insp-open"); }
+document.getElementById("insp-close").onclick = () => { clearSelection(); closeInspector(); };
+const locTxt = (lat, lon) => `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
+
 // ---------- selection: hex ------------------------------------------------------------------
 function speedScale(kbps) {   // log scale 1 – 1000 Mb/s, 10 Mb/s threshold at one third
   const pos = v => Math.max(0, Math.min(100, 100 * Math.log10(Math.max(v / 1000, 1)) / 3));
@@ -654,38 +705,44 @@ function speedScale(kbps) {   // log scale 1 – 1000 Mb/s, 10 Mb/s threshold at
     <div class="scale-labels"><span>1 Mb/s</span><span>10 Mb/s target</span><span>100</span><span>1000 Mb/s</span></div>`;
 }
 
-// at = [lon, lat] of the click (or point / search result) that opened the hex: used by "Look
-// around"; without it a re-open of the same hex keeps its earlier point
+// at = [lon, lat] of the click (or point / search result) that opened the hex: the Street View
+// point; without it a re-open of the same hex keeps its earlier point
 async function selectHex(h3id, fly = false, emptyClears = false, at = null, how = "clicked") {
   if (at) state.lookAt = { h3: h3id, lon: at[0], lat: at[1], how };
   else if (state.lookAt?.h3 !== h3id) state.lookAt = null;
-  const el = document.getElementById("tab-selection");
-  const open = () => { setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false; };
-  if (!emptyClears) { open(); el.innerHTML = `<div class="empty">Loading…</div>`; }
+  const loading = () => openInspector({ key: "hex:" + h3id, title: "Loading…", body: `<div class="empty">Loading…</div>` });
+  if (!emptyClears && insp.dataset.key !== "hex:" + h3id) loading();
   const r = await fetch(`${API}/api/hex/${h3id}`);
   if (!r.ok && emptyClears) { clearSelection(); return; }     // 3D click on an empty (uninhabited) spot
-  open();
-  if (!r.ok) { el.innerHTML = `<div class="empty">No data for this hex (uninhabited or outside Turkey).</div>`; return; }
+  if (!r.ok) { openInspector({ key: "hex:" + h3id, title: "No data", body: `<div class="empty">No data for this hex (uninhabited or outside Türkiye).</div>` }); return; }
   const d = await r.json();
   state.selected = { type: "hex", h3: d.h3, res: 8 }; redraw();
   if (fly) map.flyTo({ center: [d.lon, d.lat], zoom: Math.max(map.getZoom(), 11) });
   const measured = d.status === "served" || d.status === "underserved";
-  const where = d.district ? `<a class="link where" id="go-district" title="District overview">${esc(d.district)}</a><span class="muted">· ${esc(d.province || "")}</span>`
-    : `<span class="where">${esc(d.province || "Unknown province")}</span>`;
-  let html = `<div class="sel-head">${where}${badge(d.category)}</div>`;
-  if (d.around && d.around.place) html += `<div class="near">Near ${esc(d.around.place.name)}${d.around.place.type ? ` (${esc(d.around.place.type)})` : ""} · ${kmTxt(d.around.place.km)}</div>`;
+  const place = d.around?.place;
+  const title = place ? `Near ${esc(place.name)} <small>${place.type ? esc(place.type) + ", " : ""}${kmTxt(place.km)}</small>`
+    : esc(d.district || d.province || "Hexagon");
+  const where = d.district ? `<a class="link" id="go-district" title="District overview">${esc(d.district)}</a> · ${esc(d.province || "")}` : esc(d.province || "Unknown province");
+  const sub = `${where}<br><span class="mono">H3 res 8 · ${esc(d.h3)}</span> · ${locTxt(d.lat, d.lon)}`;
+  const chips = chipCat(d.category) + (d.zone_rank ? `<button class="chip" id="go-zone" title="Show the expansion zone">Zone #${d.zone_rank}</button>` : "");
+  const people = tile(num(d.population), "people (WorldPop 2025)"), tests = tile(num(d.fixed_tests), "fixed speed tests in 2025");
+  const chance = tile(d.p_slow_cal != null ? `≈ ${pct(d.p_slow_cal)}` : "–", "chance below 10 Mb/s once measured",
+    "The gap score calibrated on hexes that got measured a year later (2024 → 2025)");
+  let html = `<div class="tiles">`;
+  if (measured) html += tile(`${mbps(d.fixed_download_kbps)} <small>Mb/s</small>`, "measured mean download") + tests + people
+    + tile(d.zone_rank ? "#" + d.zone_rank : "–", "expansion zone");
+  else if (d.status === "sparse") html += people + tests + tile(d.p_underserved.toFixed(2), "gap score (not ranked)") + chance;
+  else html += tile(d.p_underserved.toFixed(2), `gap score · top ${Math.max(1, Math.ceil(100 * (1 - d.risk_pct)))}%`, `Higher than ${pct(d.risk_pct)} of unmeasured hexes`)
+    + chance + people + tests;
+  html += `</div>`;
   if (measured) {
-    html += `<div class="hero"><div class="big">${mbps(d.fixed_download_kbps)} <small>Mb/s measured</small></div>
-      <div class="sub">Test-weighted mean download from ${num(d.fixed_tests)} Ookla tests in 2025</div>${speedScale(d.fixed_download_kbps)}</div>`;
+    html += `<div class="hero"><div class="sub">${d.status === "underserved" ? "<b>Below</b>" : "At or above"} the 10 Mb/s target: test-weighted mean download from ${num(d.fixed_tests)} Ookla tests in 2025.</div>${speedScale(d.fixed_download_kbps)}</div>`;
   } else if (d.status === "sparse") {
-    html += `<div class="hero"><div class="big">${num(d.population)} <small>people · sparse</small></div>
-      <div class="sub">At most 15 people here and fewer than 100 together with the 6 neighbouring hexes. Sparse hexes are left out of the gap ranking and the expansion zones; they still count in the population totals.</div>`;
+    html += `<div class="hero"><div class="sub">At most 15 people here and fewer than 100 together with the 6 neighbouring hexes. Sparse hexes are left out of the gap ranking and the expansion zones; they still count in the population totals.</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of sparse hexes that got enough tests really were below 10 Mb/s.</div>`;
-    html += `<p class="note">The model's gap score here is ${d.p_underserved.toFixed(2)} (not ranked)${d.p_slow_cal != null ? `, ≈ ${pct(d.p_slow_cal)} chance below 10 Mb/s` : ""}.${d.fixed_tests > 0 ? ` ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} in 2025, mean ${mbps(d.fixed_download_kbps)} Mb/s.` : ""}</p></div>`;
+    html += d.fixed_tests > 0 ? `<p class="note">${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} in 2025, mean ${mbps(d.fixed_download_kbps)} Mb/s.</p></div>` : `</div>`;
   } else {
-    html += `<div class="hero"><div class="big">${d.p_underserved.toFixed(2)} <small>gap score</small></div>
-      <div class="sub">Higher than ${pct(d.risk_pct)} of unmeasured hexes · ${esc(CAT[d.category].long)}</div>`;
-    if (d.p_slow_cal != null) html += `<div class="sub" style="margin-top:8px"><b>≈ ${pct(d.p_slow_cal)} chance</b> that this hex measures below 10 Mb/s once it gets enough tests.</div>`;
+    html += `<div class="hero"><div class="sub"><b>${esc(CAT[d.category].label)}</b> · ${esc(CAT[d.category].long)}. The gap score is higher than ${pct(d.risk_pct)} of unmeasured hexes.</div>`;
     if (d.band_check) html += `<div class="sub" style="margin-top:8px">In the ${d.band_check.year} check, <b>${pct(d.band_check.slow_share)}</b> of hexes in this band really were below 10 Mb/s.</div>`;
     if (d.speed_agrees) {
       const a = d.agree_check;
@@ -694,7 +751,7 @@ async function selectHex(h3id, fly = false, emptyClears = false, at = null, how 
     const few = d.fixed_tests > 0
       ? `Only ${num(d.fixed_tests)} speed test${d.fixed_tests === 1 ? "" : "s"} here in 2025 (mean ${mbps(d.fixed_download_kbps)} Mb/s) – too few to count as measured; the model uses them as one input.`
       : `No speed test here in 2025${d.prior ? "" : " (nor in earlier years)"}, so the model estimates the gap score.`;
-    html += `<p class="note">${few} The gap score ranks hexes. The chance is the same score calibrated on hexes that got measured a year later (2024 → 2025); in the 2026 check the calibrated chances matched the measured shares within a few points per band.</p></div>`;
+    html += `<p class="note">${few} The gap score ranks hexes; the chance is the same score calibrated on hexes that got measured a year later.</p></div>`;
   }
   if (d.prior) {
     html += `<div class="callout"><b>${d.prior.kbps >= 10000 ? "✓" : "✕"} Earlier measurement (${esc(d.prior.years || "earlier years")}):</b> ${mbps(d.prior.kbps)} Mb/s from ${num(d.prior.tests)} test${d.prior.tests === 1 ? "" : "s"}
@@ -705,8 +762,6 @@ async function selectHex(h3id, fly = false, emptyClears = false, at = null, how 
     html += `<div class="callout"><b>${ok ? "✓" : "✕"} ${d.later.year} measurement:</b> ${mbps(d.later.kbps)} Mb/s from ${num(d.later.tests)} test${d.later.tests === 1 ? "" : "s"}
       ${d.later.tests < 5 ? `<span class="muted">(fewer than 5 tests – indicative only)</span>` : ""}</div>`;
   }
-  html += `<div class="facts"><div><b>${num(d.population)}</b>people (WorldPop)</div>
-      <div><b>${num(d.fixed_tests)}</b>tests in 2025</div><div><b>${d.zone_rank ? "#" + d.zone_rank : "–"}</b>expansion zone</div></div>`;
   if (d.share_special >= 0.10) {
     html += `<div class="warn"><b>${pct(d.share_special)} of this hex is ${esc(LANDUSE[d.landuse_class] || "special land use")}</b> (OpenStreetMap).
       WorldPop can count factory or terminal buildings as homes and connections here are often business lines, so these numbers are less reliable. Expansion zones discount this share.</div>`;
@@ -733,15 +788,12 @@ async function selectHex(h3id, fly = false, emptyClears = false, at = null, how 
   html += `<h2>Neighbourhood (${total} hexes within ${nb.k} rings)</h2>
     <div class="stack">${order.filter(k => nb.counts[k]).map(k => `<span style="flex:${nb.counts[k]};${col(k)}" title="${k}: ${nb.counts[k]}"></span>`).join("")}</div>
     <div class="legend">${order.filter(k => nb.counts[k]).map(k => `<div class="row">${`<span class="sw" style="${col(k)}"></span>`}<span>${esc(k === "uninhabited" ? "Uninhabited" : CAT[k].label)}</span><span class="val">${nb.counts[k]}</span></div>`).join("")}</div>`;
-  html += `<div>${d.zone_rank ? `<button class="btn" id="go-zone">Show expansion zone #${d.zone_rank}</button>
-      <a class="btn" href="${API}/report/zone/${d.zone_rank}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Zone report</a> ` : ""}<button class="btn" id="zoom-hex">Zoom to hex</button></div>
-    ${simSection(d)}
-    ${lookAround(d)}
-    <p class="note">H3 ${esc(d.h3)} · ${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</p>`;
-  el.innerHTML = html;
-  el.querySelector("#zoom-hex").onclick = () => map.flyTo({ center: [d.lon, d.lat], zoom: 13 });
-  if (d.district && d.district_key) el.querySelector("#go-district").onclick = () => goToDistrict(d.district_key);
-  if (d.zone_rank) el.querySelector("#go-zone").onclick = () => selectZone(d.zone_rank, true);
+  html += `<div class="actions"><button class="btn" id="zoom-hex">Zoom to hex</button>${d.zone_rank ? `<button class="btn" id="go-zone2">Show expansion zone #${d.zone_rank}</button>` : ""}</div>
+    ${simSection(d)}`;
+  const { body } = openInspector({ key: "hex:" + d.h3, chips, title, sub, body: html, report: `/report/hex/${d.h3}`, look: lookPoint(d) });
+  body.querySelector("#zoom-hex").onclick = () => map.flyTo({ center: [d.lon, d.lat], zoom: 13 });
+  if (d.district && d.district_key) document.getElementById("go-district").onclick = () => goToDistrict(d.district_key);
+  if (d.zone_rank) for (const id of ["go-zone", "go-zone2"]) document.getElementById(id).onclick = () => selectZone(d.zone_rank, true);
   bindSim(d);
 }
 
@@ -850,55 +902,50 @@ function simHtml(sim) {
 
 // ---------- clearing the selection ----------------------------------------------------------
 // A click on an empty part of the map (no hex, zone or point under it; in 3D: an uninhabited hex)
-// or Escape clears the selection and the search pin and goes back to the Overview tab (user
-// feedback, Dec 2026: the selection used to stay until something else was clicked). A coverage
-// scenario stays; it has its own "Clear scenario" button.
+// or Escape clears the selection and the search pin and closes the inspector card (user feedback,
+// Dec 2026: the selection used to stay until something else was clicked). A coverage scenario
+// stays, and so does the card that holds its controls (its × closes it).
 function clearSelection() {
-  if (!state.selected && !state.pin) return;
+  if (!state.selected && !state.pin && insp.hidden) return;
   state.selected = null; state.pin = null; state.lookAt = null;
   document.querySelectorAll(".zone-item.on").forEach(x => x.classList.remove("on"));
-  if (!state.sim) {               // with a scenario the panel holds its controls: keep it
-    document.getElementById("tab-selection").innerHTML = `<div class="empty">Click a hex, a zone or a search result to see its details.</div>`;
-    document.querySelector('[data-tab="selection"]').disabled = true;
-    setTab("overview");
-  }
+  if (!state.sim) closeInspector();
   redraw();
 }
 
 // ---------- selection: coarse cell & zone ---------------------------------------------------
 function selectCoarse(o, res) {
-  setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false;
   state.selected = { type: "hex", h3: o.h3, res }; redraw();
   const [lat, lon] = h3.cellToLatLng(o.h3);
-  const el = document.getElementById("tab-selection");
-  el.innerHTML = `<div class="sel-head"><span class="where">Area overview</span><span class="badge">H3 res ${res}</span></div>
-    <div class="hero"><div class="big">${pct(o.risk_share)} <small>gap-weighted share</small></div>
-      <div class="sub">${num(o.people)} people in this cell</div></div>
-    <div class="facts"><div><b>${big(o.unmeasured_people)}</b>people unmeasured</div><div><b>${big(o.high_risk_people)}</b>in high-gap hexes</div>
-      <div><b>${num(o.underserved_hexes)}</b>measured slow hexes</div></div>
-    <button class="btn" id="zoom-in">Zoom in to single hexes</button>
-    <p class="note">This cell sums the res-8 hexes inside it. Zoom in (or use the button) to click single hexes and see their reasons.</p>`;
-  el.querySelector("#zoom-in").onclick = () => map.flyTo({ center: [lon, lat], zoom: 9.6 });
+  const { foot } = openInspector({ key: "cell:" + o.h3, chips: `<span class="chip">Summary cell</span><span class="chip">H3 res ${res}</span>`,
+    title: "Area overview", sub: `${locTxt(lat, lon)} · sums the res-8 hexes inside`,
+    body: `<div class="tiles">${tile(pct(o.risk_share), "gap-weighted share of people")}${tile(num(o.people), "people in this cell")}
+        ${tile(big(o.unmeasured_people), "people unmeasured")}${tile(big(o.high_risk_people), "people in high-gap hexes")}</div>
+      <p class="note">${num(o.underserved_hexes)} hex${o.underserved_hexes === 1 ? " was" : "es were"} measured below 10 Mb/s here. Zoom in to click single hexes and see their reasons, stats PDF and Street View.</p>`,
+    primary: `<button class="btn primary" id="insp-zoom">Zoom in to single hexes</button>` });
+  foot.querySelector("#insp-zoom").onclick = () => map.flyTo({ center: [lon, lat], zoom: 9.6 });
 }
 
 function selectZone(rank, fly = false) {
   const f = state.zones?.features.find(x => x.properties.rank === rank);
   if (!f) return;
   const p = f.properties;
-  setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false;
   state.selected = { type: "zone", rank }; redraw();
   if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: 9.3 });
-  document.getElementById("tab-selection").innerHTML = `<div class="sel-head"><span class="where">Expansion zone #${p.rank}</span><span class="badge">${esc(p.province)}</span></div>
-    <div class="hero"><div class="big">${num(p.risk_weighted_people)} <small>gap-weighted people</small></div>
-      <div class="sub">A ranking score: people × gap score, with industrial / airport / military land discounted</div></div>
-    <div class="facts"><div><b>${big(p.people_in_zone)}</b>people in zone</div><div><b>${big(p.unmeasured_people_in_zone)}</b>in unmeasured hexes</div>
-      <div><b>${num(p.underserved_hexes_in_zone)}</b>measured slow hexes</div></div>
-    ${p.special_landuse_hexes_in_zone ? `<div class="warn">${p.special_landuse_hexes_in_zone} ${p.special_landuse_hexes_in_zone === 1 ? "hex in this zone is" : "hexes in this zone are"} at least half industrial / airport / military land; their people are discounted.</div>` : ""}
-    <a class="btn" href="${API}/report/zone/${p.rank}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open “Why this zone?” report</a>
-    ${state.summary?.pdf_available ? `<a class="btn" href="${API}/report/zone/${p.rank}.pdf" download="gapmap_zone_${p.rank}.pdf" style="text-decoration:none;color:inherit">PDF</a>` : ""}
-    <button class="btn" id="zfly">Fly to zone</button>
-    <p class="note">Zones are chosen by greedy maximal coverage (≥ 63% of the optimum). Treat them as regional priorities: single-hex rankings move between model versions, provinces stay stable.</p>`;
-  document.getElementById("zfly").onclick = () => map.flyTo({ center: [p.lon, p.lat], zoom: 9.3 });
+  const look = p.look ? { ...p.look, how: null } : { lat: p.lat, lon: p.lon };
+  const { body } = openInspector({ key: "zone:" + rank,
+    chips: `<span class="chip">Expansion zone</span><span class="chip">Rank ${p.rank} of ${state.zones.features.length}</span>`,
+    title: `Zone #${p.rank} <small>${esc(p.province)}</small>`,
+    sub: `A res-6 cell and its neighbours (~270 km²)${p.look?.name ? ` · most people near ${esc(p.look.name)}` : ""}<br>${locTxt(p.lat, p.lon)}`,
+    body: `<div class="tiles">${tile(num(p.risk_weighted_people), "gap-weighted people (ranking score)", "People × gap score; industrial / airport / military land discounted")}
+        ${tile(big(p.people_in_zone), "people in the zone")}${tile(big(p.unmeasured_people_in_zone), "in unmeasured hexes")}
+        ${tile(num(p.underserved_hexes_in_zone), "hexes measured below 10 Mb/s")}</div>
+      ${p.special_landuse_hexes_in_zone ? `<div class="warn">${p.special_landuse_hexes_in_zone} ${p.special_landuse_hexes_in_zone === 1 ? "hex in this zone is" : "hexes in this zone are"} at least half industrial / airport / military land; their people are discounted.</div>` : ""}
+      <p class="note">Zones are chosen by greedy maximal coverage (≥ 63% of the optimum). Treat them as regional priorities: single-hex rankings move between model versions, provinces stay stable.
+        The stats PDF is the two-page “Why this zone?” report${state.summary?.pdf_available ? ` (<a href="${API}/report/zone/${p.rank}" target="_blank" rel="noopener">open it as a web page</a>)` : ""}.</p>
+      <div class="actions"><button class="btn" id="zfly">Fly to zone</button></div>`,
+    report: `/report/zone/${p.rank}`, look });
+  body.querySelector("#zfly").onclick = () => map.flyTo({ center: [p.lon, p.lat], zoom: 9.3 });
   document.querySelectorAll(".zone-item").forEach(x => x.classList.toggle("on", +x.dataset.rank === rank));
 }
 
@@ -906,17 +953,21 @@ function selectZone(rank, fly = false) {
 function showArea(p, kind) {
   const [x0, y0, x1, y1] = p.bbox;
   map.fitBounds([[x0, y0], [x1, y1]], { padding: 40, maxZoom: kind === "District" ? 11 : 9 });
-  setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false;
   state.selected = p.outline ? { type: "area", feature: { type: "Feature", geometry: p.outline, properties: {} } } : null;
   redraw();
-  const third = kind === "Province" ? `<div><b>${p.zones}</b>expansion zones</div>` : `<div><b>${num(p.underserved_hexes)}</b>measured slow hexes</div>`;
-  document.getElementById("tab-selection").innerHTML = `<div class="sel-head"><span class="where">${esc(p.name)}</span><span class="badge">${kind}</span>
-      ${kind === "District" ? `<a class="link" id="go-prov">${esc(p.province)}</a>` : ""}</div>
-    <div class="hero"><div class="big">${pct(p.risk_share, 1)} <small>gap-weighted share</small></div>
-      <div class="sub">${num(p.people)} people in inhabited hexes</div></div>
-    <div class="facts"><div><b>${big(p.unmeasured_people)}</b>people unmeasured</div><div><b>${big(p.high_risk_people)}</b>in high-gap hexes</div>${third}</div>
-    <p class="note">${kind === "Province" ? `${num(p.underserved_hexes)} ${p.underserved_hexes === 1 ? "hex was" : "hexes were"} measured below 10 Mb/s in 2025. ` : ""}The outline follows the res-8 hexes of the ${kind === "Province" ? "province" : "district"} (boundaries: geoBoundaries ${kind === "Province" ? "ADM1" : "ADM2"}, from OpenStreetMap). Zoom in and click hexes for details.</p>`;
-  const gp = document.getElementById("go-prov");
+  const third = kind === "Province" ? tile(p.zones, "expansion zones") : tile(num(p.underserved_hexes), "hexes measured below 10 Mb/s");
+  const report = kind === "Province" ? `/report/province/${encodeURIComponent(p.name)}`
+    : `/report/district/${p.key.split("/").map(encodeURIComponent).join("/")}`;
+  const { body } = openInspector({ key: "area:" + kind + ":" + (p.key || p.name),
+    chips: `<span class="chip">${kind}</span>`,
+    title: `${esc(p.name)}${kind === "District" ? ` <small>${esc(p.province)}</small>` : ""}`,
+    sub: `${num(p.people)} people in inhabited hexes${kind === "District" ? ` · <a class="link" id="go-prov">${esc(p.province)} province</a>` : ""}`,
+    body: `<div class="tiles">${tile(pct(p.risk_share, 1), "gap-weighted share of people")}${tile(big(p.unmeasured_people), "people unmeasured")}
+        ${tile(big(p.high_risk_people), "people in high-gap hexes")}${third}</div>
+      <p class="note">${kind === "Province" ? `${num(p.underserved_hexes)} ${p.underserved_hexes === 1 ? "hex was" : "hexes were"} measured below 10 Mb/s in 2025. ` : ""}The outline follows the res-8 hexes of the ${kind === "Province" ? "province" : "district"} (boundaries: geoBoundaries ${kind === "Province" ? "ADM1" : "ADM2"}, from OpenStreetMap). Zoom in and click hexes for details.
+        The stats PDF has a map, the people by status${kind === "Province" ? ", the districts" : ""}, the expansion zones and the unmeasured hexes with the largest gap.</p>`,
+    report, look: p.look ? { ...p.look, how: null } : null });
+  const gp = body.ownerDocument.getElementById("go-prov");
   if (gp) gp.onclick = () => goToProvince(p.province);
 }
 async function goToProvince(name) {
@@ -988,7 +1039,7 @@ const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getToolt
   // 2D: a click with nothing picked (no hex, zone or point) clears the selection; 3D has its own handler
   onClick: info => { if (!info.object && !state.view3d && !rasterHexes()) clearSelection(); } });
 map.addControl(overlay);
-map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
+map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "bottom-right");   // the inspector card is top right
 map.on("style.load", () => {
   state.basemapIds = new Set(map.getStyle().layers.map(l => l.id));      // before our own layers
   const symbols = map.getStyle().layers.filter(l => l.type === "symbol");

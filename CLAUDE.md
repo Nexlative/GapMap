@@ -505,6 +505,28 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     hexes across Türkiye; a click there opens the res-8 hex under the pointer (deck picks first).
     Headless check: the overview fits except the collapsed sections (scroll 737 / 603 px at 900 px
     height). NOTE for headless scripts: the map now starts at x = 0 (centre x = 750 at 1500 px).
+  - **Inspector card + stats PDFs (user feedback 3 Dec 2026, Burak's "zone banner", branch
+    `feature/hex-popup`):** the Selection tab is gone; a click opens a floating card on the right
+    (`#insp`, 380 px, `openInspector()`): ink header with chips (category, zone link), title ("Near
+    <place>" / zone / province / district), location + H3 id; body = 2 x 2 tiles and the old panel
+    details (reasons, around, compared, neighbourhood, coverage scenario); a sticky foot with ONE
+    **Stats PDF** and ONE **Street View** button (the four look-around links are gone). Map
+    controls moved to bottom right. Escape / empty click / × close it (with a coverage scenario on
+    the map Escape keeps it; × closes). Street View point: the clicked / searched / picked point of
+    a hex, else its centre; zones and areas: the centre of their most populous hex
+    (`stats_report.look_point`, named after its OSM place ≤ 3 km; `look` in `/api/sites` features and
+    in `/api/province|district`). It opens Google Maps' `map_action=pano` (nearest panorama, no
+    documented radius) – `feature/streetview-nearest` replaces that. Stats PDFs
+    (`src/gapmap/stats_report.py`, templates `hex_report.html` / `area_report.html`, shared CSS
+    `report_base.css`, also used by the zone report): `/report/hex/{h3}[.pdf]`,
+    `/report/province/{name}[.pdf]`, `/report/district/{key}[.pdf]` (.pdf routes are declared first;
+    the HTML routes would match "<key>.pdf"). One A4 page each, 12 mm page margins: checked on 290
+    hexes (incl. land-use warnings and reasons), all 81 provinces and 120 districts in WeasyPrint,
+    and samples in headless Edge; zone reports still 2 pages. The hex report leaves out the
+    per-operator cell distances and shows at most 3 nature rows (space); the area map = res-7 cells
+    by gap-weighted share (web coarse colours, no white edges – they washed out the pale bins) with
+    zone outlines + ranks (halo and digits as two SVG texts: WeasyPrint ignores paint-order).
+    Zone shares inside an area use `h3int.isin` (Series.isin on Arrow strings: 5.9 s for Konya).
   - **Load speed (user, 3 Dec 2026: "site çok yavaş mı", branch `feature/app-load-speed`):** the data
     used to load on the FIRST request (`get_data` lru_cache) and took ~24 s, so the first page after
     a server start waited that long. Cause: pandas 3 stores h3 ids as Arrow strings; per-row Python

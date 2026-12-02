@@ -1,4 +1,5 @@
-"""'Why this zone?' report: HTML via Jinja2 (print to PDF in the browser), PDF via WeasyPrint if installed."""
+"""A4 reports ('Why this zone?', hexagon fact sheet, province / district summary): HTML via Jinja2
+(print to PDF in the browser), PDF via WeasyPrint if installed."""
 from __future__ import annotations
 
 import math
@@ -65,11 +66,11 @@ def pdf_available() -> bool:
         return False
 
 
-def render_pdf(context: dict, out_path: str | Path | None = None) -> bytes:
+def render_pdf(context: dict, out_path: str | Path | None = None, template: str = "zone_report.html") -> bytes:
     use_msys2_pango()
     from weasyprint import HTML  # imported lazily: needs system libraries (pango)
 
-    pdf = HTML(string=render_html(context), base_url=str(TEMPLATES)).write_pdf()
+    pdf = HTML(string=render_html(context, template), base_url=str(TEMPLATES)).write_pdf()
     if out_path:
         Path(out_path).write_bytes(pdf)
     return pdf
