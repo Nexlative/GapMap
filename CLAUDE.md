@@ -270,7 +270,7 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   (≤ 2 km), road bridges within ~1 km, terrain (elevation, slope, flat / steep). The zone report
   page 2 has "In and around the zone": OSM counts inside the zone, named places ordered by the
   people in their hex, rivers / lakes crossing the zone, highest named peak, elevation range of
-  inhabited hexes. Texts say "mapped in OSM" / "lower bounds". Web app start-up ~11 s (OSM points
+  inhabited hexes. Texts say "mapped in OSM" / "lower bounds". Web app start-up ~11 s, now ~5.5 s in the background – see "Load speed" (OSM points
   get their res-6 parent at load). Lakes = natural=water areas ≥ 0.05 km² WITHOUT water=river /
   canal / stream / ditch / drain / … (river beds were listed as lakes; 3,578 → 2,798 lakes).
   **Zone report is full:** to keep 2 A4 pages the separate legend block was dropped (the status
@@ -488,6 +488,20 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     `selmark3d` circle layers in 3D). Before, a zoomed-out zone dimmed the whole map around a few
     pixels and a selected hex became a black-and-white blob. Checked with a DevTools script
     (empty click, hex click, Escape, zone at z 4.5 / 6.3, hex at z 8, 3D hex at z 7.5).
+  - **Load speed (user, 3 Dec 2026: "site çok yavaş mı", branch `feature/app-load-speed`):** the data
+    used to load on the FIRST request (`get_data` lru_cache) and took ~24 s, so the first page after
+    a server start waited that long. Cause: pandas 3 stores h3 ids as Arrow strings; per-row Python
+    loops over them (`h3.cell_to_parent` in `aggregate`, `int(x, 16)` in `load_area_cells`) and
+    `Series.isin` (3.8 s in `load_around`) were slow. `src/gapmap/h3int.py` does it on uint64 ids
+    (parents by bit operations: res bits 52–55, unused digits = 7; `pyarrow.compute.is_in`), checked
+    identical to the old results (res 5 / 6 / 7 aggregates, area cells, around rows). Load 23.7 →
+    5.5 s. `main.py`: the data loads in a background thread at start-up (FastAPI lifespan; requests
+    wait on a lock instead of loading twice), then the 3D hex-tile boundaries and the night-light
+    mask (+3.5 s; first 3D / night tile 1.8 / 1.9 s → 25 / 47 ms); GZip for JSON and the page
+    (5–10× smaller; PNG / PDF skipped); `/api/summary` cached in `MapData.cache` (0.35 s → 0.04 s).
+    Browser (headless Edge with GPU): hexes visible after 1.4 s with an empty cache, 0.5 s cached;
+    with `--disable-gpu` (software WebGL) 3.1 s – do not judge load speed from that mode.
+    Remaining first-load cost is the CDN scripts / CARTO style (~0.3–0.5 s each).
   - **"Look around" at the clicked point (user feedback 2 Dec 2026, branch
     `feature/streetview-click-point`):** Street View / Mapillary / satellite / OSM links use the
     point that opened the hex (`selectHex(h3, fly, emptyClears, [lon, lat], how)` → `state.lookAt`:

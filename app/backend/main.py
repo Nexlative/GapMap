@@ -23,10 +23,15 @@ Endpoints
 """
 from __future__ import annotations
 
+import logging
+import threading
+import time
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from gapmap import search as place_search
@@ -41,16 +46,59 @@ MAX_POINTS = 50_000            # per point-layer request (all 20 k OpenCelliD ce
 FINE_FIELDS = ["h3", "category", "population"]       # details come from /api/hex/{h3} on click
 COARSE_FIELDS = ["h3", "people", "risk_share", "underserved_hexes", "unmeasured_people", "high_risk_people"]
 
-app = FastAPI(title="GapMap Türkiye API", version="0.2.0")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
+log = logging.getLogger("uvicorn.error")
+_data: webdata.MapData | None = None
+_data_lock = threading.Lock()
 
 
-@lru_cache(maxsize=1)
 def get_data() -> webdata.MapData:
-    pred = cfg["paths"]["processed"] / "predictions.parquet"
-    if not pred.exists():
-        raise HTTPException(503, f"No predictions yet: {pred.relative_to(REPO_ROOT)} is missing – run the pipeline")
-    return webdata.load(cfg)
+    """The map data, loaded once (~5 s). Thread-safe: requests that arrive while it loads wait for
+    the one load instead of starting their own."""
+    global _data
+    if _data is None:
+        with _data_lock:
+            if _data is None:
+                pred = cfg["paths"]["processed"] / "predictions.parquet"
+                if not pred.exists():
+                    raise HTTPException(503, f"No predictions yet: {pred.relative_to(REPO_ROOT)} is missing – run the pipeline")
+                t = time.perf_counter()
+                _data = webdata.load(cfg)
+                log.info("GapMap data loaded in %.1f s", time.perf_counter() - t)
+    return _data
+
+
+def _warm_up():
+    """Background start-up work: the data first (every page needs it), then what the first 3D view
+    (hex tile boundaries, ~1.8 s) and the first night-light tile (country mask, ~1.9 s) would wait for."""
+    try:
+        get_data()
+    except Exception as e:                    # the endpoints report it again on the first request
+        log.warning("GapMap data not loaded at start-up: %s", e)
+        return
+    t = time.perf_counter()
+    try:
+        _hex_tiles()._prepare()
+        _night_lights()
+    except Exception as e:                    # optional layers: a missing file only disables them
+        log.warning("GapMap tile warm-up failed: %s", e)
+    log.info("GapMap tile layers ready in %.1f s", time.perf_counter() - t)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # start loading the data as soon as the server runs, not on the first page view (which used to
+    # wait for the whole load); the server answers meanwhile and data requests wait for the load
+    threading.Thread(target=_warm_up, name="gapmap-data", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="GapMap Türkiye API", version="0.2.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
+# JSON (hex lists, summary, points) and the page shrink 5–10× compressed; PNG tiles and PDFs are
+# already compressed and skipped
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5,
+                   exclude_content_types=(*GZipMiddleware.__init__.__kwdefaults__["exclude_content_types"],
+                                          "application/pdf"))
 
 
 @lru_cache(maxsize=1)
@@ -118,8 +166,12 @@ def summary():
     """Country totals, provinces (with bbox) and the zone list for the overview panel."""
     from gapmap.tiles import find_viirs
     viirs = find_viirs(cfg["paths"]["interim"])
-    return {**webdata.summary(get_data()), "night_year": int(viirs.stem.split("_")[-1]) if viirs else None,
-            "pdf_available": _pdf_available()}
+    data = get_data()
+    if "summary" not in data.cache:           # the same for every request (~0.3 s to build)
+        data.cache["summary"] = {**webdata.summary(data),
+                                 "night_year": int(viirs.stem.split("_")[-1]) if viirs else None,
+                                 "pdf_available": _pdf_available()}
+    return data.cache["summary"]
 
 
 @app.get("/api/imagery")
