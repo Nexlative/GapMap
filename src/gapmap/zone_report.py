@@ -113,6 +113,18 @@ def load_metrics(proc) -> dict:
     return out
 
 
+def zone_districts(inside: pd.DataFrame, top: int = 3) -> dict | None:
+    """Districts of the zone's people, largest first: {"names": [(name, share)], "more": n}."""
+    if "district" not in inside or inside["district"].isna().all():
+        return None
+    s = inside.groupby("district")["population"].sum().sort_values(ascending=False)
+    s = s[s > 0]
+    if s.empty:
+        return None
+    share = s / s.sum()
+    return {"names": [(n, float(v)) for n, v in share.head(top).items()], "more": max(len(s) - top, 0)}
+
+
 def report_data(data: MapData, rank: int) -> dict | None:
     """Everything the zone report template needs; None if the zone does not exist."""
     if data.sites is None or rank not in set(data.sites["rank"]):
@@ -178,6 +190,7 @@ def report_data(data: MapData, rank: int) -> dict | None:
 
     return {
         "rank": int(rank), "province": z["province"], "generated": dt.date.today().isoformat(),
+        "districts": zone_districts(inside),
         "risk_weighted_people": float(z["risk_weighted_people"]), "people": people,
         "unmeasured_people": float(inside.loc[inside["status"] == "unmeasured", "population"].sum()),
         "high_risk_people": float(inside.loc[inside["category"] == "high", "population"].sum()),

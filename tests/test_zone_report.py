@@ -59,3 +59,15 @@ def test_template_renders():
     html = render_html({"z": zone_report.report_data(data, 1), "metrics": {"cv_roc": 0.8, "fwd_roc": 0.69}})
     assert "Expansion zone #1 – Ankara" in html and "ROC-AUC 0.80" in html and "high 30%" in html
     assert "<svg" in html                                           # map not escaped
+
+
+def test_zone_districts_shares():
+    import pandas as pd
+
+    from gapmap.zone_report import zone_districts
+
+    inside = pd.DataFrame({"district": ["A", "A", "B", "C", "D", None], "population": [60, 20, 10, 6, 4, 50]})
+    d = zone_districts(inside, top=2)
+    assert [n for n, _ in d["names"]] == ["A", "B"] and d["more"] == 2
+    assert abs(d["names"][0][1] - 0.8) < 1e-9                      # 80 of the 100 people with a district
+    assert zone_districts(inside.drop(columns="district")) is None

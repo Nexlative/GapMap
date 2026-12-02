@@ -19,10 +19,11 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from .around import TERRAIN, hex_around, load_around, load_osm_points
+from .districts import norm_province
 
 FINE_COLUMNS = ["h3", "lat", "lon", "population", "status", "risk_band", "p_underserved", "p_slow_cal",
-                "fixed_tests", "fixed_download_kbps", "pred_download_kbps", "province", "risk",
-                "share_special", "landuse_class"]
+                "fixed_tests", "fixed_download_kbps", "pred_download_kbps", "province", "district", "district_key",
+                "risk", "share_special", "landuse_class", "speed_agrees"]
 
 # Context shown in the click panel: feature -> (label, unit). Each also gets its percentile among
 # inhabited hexes, so the panel can say "farther than 85% of inhabited hexes".
@@ -46,7 +47,12 @@ CATEGORIES = ["served", "underserved", "high", "medium", "low", "sparse"]
 # point layers of the map (GET /api/points): OpenCelliD cells and OSM services
 CELL_COLUMNS = ["lon", "lat", "operator", "radio", "samples"]
 SERVICE_CATS = ["school", "hospital", "clinic", "pharmacy"]          # same as around.SERVICES
-POINT_LAYERS = ("cells", "services")
+# telecom layer: OSM communication masts and telephone exchanges (scripts/build_osm_infra.py)
+TELECOM_CATS = ["comm_mast", "telecom"]
+# LTE sites (scripts/build_towers.py): eNodeB groups of MLS + OpenCelliD cells. Sites whose cells
+# lie farther than this from the site centre are left out (mixed-up eNodeB ids, 5% of sites).
+LTE_MAX_SPREAD_KM = 10.0
+POINT_LAYERS = ("cells", "services", "telecom", "lte")
 EAST_LON = 36.0                 # "east of 36° E" in the cell-layer note (OpenCelliD coverage check)
 
 
@@ -67,6 +73,16 @@ class MapData:
     around: pd.DataFrame | None = None                   # OSM + terrain context per hex, indexed by h3 (around.py)
     osm: dict | None = None                              # OSM points / river / lake samples for zone reports
     cells: pd.DataFrame | None = None                    # OpenCelliD cells (estimated positions), CELL_COLUMNS
+    telecom: pd.DataFrame | None = None                  # OSM masts / exchanges (lon, lat, cat, name)
+    lte: pd.DataFrame | None = None                      # LTE sites (lon, lat, operator, spread_km, n_cells, year)
+    lte_dropped: int = 0                                 # LTE sites left out (spread > LTE_MAX_SPREAD_KM)
+    districts: list | None = None                        # district summaries (district_summaries)
+    # forward check of "high band AND predicted speed < 10 Mb/s" (scripts/compare_labelling.py)
+    agree_check: dict | None = None
+    search_index: pd.DataFrame | None = None             # search.build_index
+    # every grid hex (inhabited or not) with its district / province, for area outlines:
+    # h3 as uint64, district_key and province as categoricals
+    area_cells: pd.DataFrame | None = None
     _index: dict = field(default_factory=dict, repr=False)   # h3 -> row number in fine
 
     def __post_init__(self):
@@ -79,15 +95,21 @@ def hex_risk(status: pd.Series, p: pd.Series) -> np.ndarray:
                      [1.0, p.fillna(0.0).to_numpy()], default=0.0)
 
 
-def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Join predictions with coordinates/province, panel context features (when present) and OSM
-    special land use; keep inhabited hexes only; add category, context percentiles and risk_pct."""
+def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | None = None,
+               districts: pd.DataFrame | None = None, slow_kbps: float = 10_000) -> pd.DataFrame:
+    """Join predictions with coordinates/province, panel context features (when present), OSM
+    special land use and districts; keep inhabited hexes only; add category, context percentiles,
+    risk_pct and speed_agrees (high gap band AND the raw speed prediction below slow_kbps)."""
     ctx = [c for c in CONTEXT if c in feats.columns]
     extra = [c for c in PRIOR_COLUMNS if c in feats.columns]
     df = pred[pred["status"] != "uninhabited"].merge(feats[["h3", "lat", "lon", "province", *ctx, *extra]],
                                                      on="h3", how="left")
     if landuse is not None:
         df = df.merge(landuse[["h3", "share_special", "landuse_class"]], on="h3", how="left")
+    if districts is not None:
+        df = df.merge(districts[["h3", "district", "district_key"]], on="h3", how="left")
+    raw = df["pred_download_kbps_raw"] if "pred_download_kbps_raw" in df else pd.Series(np.nan, index=df.index)
+    df["speed_agrees"] = (df["status"] == "unmeasured") & (df["risk_band"] == "high") & (raw < slow_kbps)
     df["share_special"] = df.get("share_special", pd.Series(0.0, index=df.index)).fillna(0.0)
     df["landuse_class"] = df.get("landuse_class", pd.Series("", index=df.index)).fillna("")
     df.loc[df["share_special"] <= 0, "landuse_class"] = ""
@@ -207,6 +229,8 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
     key = "sparse" if out.get("status") == "sparse" else out.get("risk_band")
     if v and out.get("status") in ("unmeasured", "sparse") and key in v["bands"]:
         out["band_check"] = {"year": v["year"], "slow_share": v["bands"][key]}
+    out["speed_agrees"] = bool(row["speed_agrees"])
+    out["agree_check"] = data.agree_check if out["speed_agrees"] else None
     out["around"] = hex_around(data.around.loc[h3_id]) if data.around is not None and h3_id in data.around.index else None
     out["zone_rank"] = None
     if data.sites is not None and len(data.sites):
@@ -225,7 +249,99 @@ def point_table(data: MapData, layer: str) -> pd.DataFrame | None:
     if layer == "services" and data.osm is not None:
         p = data.osm["points"]
         return p.loc[p["cat"].isin(SERVICE_CATS), ["lon", "lat", "cat", "name"]]
+    if layer == "telecom":
+        return data.telecom
+    if layer == "lte":
+        return data.lte
     return None
+
+
+def load_telecom(inter) -> pd.DataFrame | None:
+    """OSM communication masts and telephone exchanges for the map layer."""
+    path = inter / "osm_infra_points.parquet"
+    if not path.exists():
+        return None
+    d = pd.read_parquet(path)
+    return d.loc[d["cat"].isin(TELECOM_CATS), ["lon", "lat", "cat", "name"]].reset_index(drop=True)
+
+
+def load_lte(inter) -> tuple[pd.DataFrame | None, int]:
+    """LTE sites with a believable position (spread <= LTE_MAX_SPREAD_KM) and the number left out."""
+    path = inter / "lte_sites.parquet"
+    if not path.exists():
+        return None, 0
+    d = pd.read_parquet(path)
+    keep = d["spread_km"] <= LTE_MAX_SPREAD_KM
+    out = d.loc[keep, ["lon", "lat", "operator", "spread_km", "n_cells"]].copy()
+    out["year"] = pd.to_datetime(d.loc[keep, "updated"], unit="s").dt.year
+    return out.reset_index(drop=True), int((~keep).sum())
+
+
+def district_summaries(fine: pd.DataFrame) -> list[dict]:
+    """Per district (district_key): people, gap-weighted share, unmeasured / high-gap people,
+    measured slow hexes and a bounding box - the same numbers as the province view."""
+    if "district_key" not in fine or fine["district_key"].isna().all():
+        return []
+    g = fine.dropna(subset=["district_key"])
+    g = g.assign(rp=g["population"] * g["risk"],
+                 unm=g["population"].where(g["status"] == "unmeasured", 0.0),
+                 high=g["population"].where(g["category"] == "high", 0.0),
+                 und=(g["status"] == "underserved").astype(int))
+    t = g.groupby("district_key").agg(name=("district", "first"), province=("province", "first"),
+                                      people=("population", "sum"), risk_people=("rp", "sum"),
+                                      unmeasured_people=("unm", "sum"), high_risk_people=("high", "sum"),
+                                      underserved_hexes=("und", "sum"), min_lat=("lat", "min"),
+                                      max_lat=("lat", "max"), min_lon=("lon", "min"), max_lon=("lon", "max"))
+    t["risk_share"] = (t["risk_people"] / t["people"].where(t["people"] > 0)).fillna(0.0)
+    return [{"key": k, "name": r["name"], "province": r["province"], "people": round(r["people"]),
+             "unmeasured_people": round(r["unmeasured_people"]), "high_risk_people": round(r["high_risk_people"]),
+             "underserved_hexes": int(r["underserved_hexes"]), "risk_share": round(float(r["risk_share"]), 4),
+             "bbox": [round(r["min_lon"], 3), round(r["min_lat"], 3), round(r["max_lon"], 3), round(r["max_lat"], 3)]}
+            for k, r in t.iterrows()]
+
+
+def load_area_cells(path) -> pd.DataFrame | None:
+    """All grid hexes with district_key and province (districts_r{res}.parquet), compact."""
+    if not path.exists():
+        return None
+    d = pd.read_parquet(path, columns=["h3", "district_key", "district_province"])
+    prov = d["district_province"].astype("category")
+    # normalised name: "Hakkâri" (BTK / summary) = "Hakkari" (ADM1)
+    prov = prov.cat.rename_categories([norm_province(x) for x in prov.cat.categories])
+    return pd.DataFrame({"cell": np.array([int(x, 16) for x in d["h3"]], dtype=np.uint64),
+                         "district_key": d["district_key"].astype("category"), "province": prov})
+
+
+def area_outline(data: MapData, kind: str, key: str) -> dict | None:
+    """GeoJSON geometry of a district (kind 'district', key = district_key) or a province (kind
+    'province', key = name): the outline of its res-8 hexes (ADM2 / ADM1 boundaries as hexes)."""
+    a = data.area_cells
+    if a is None:
+        return None
+    col, key = ("district_key", key) if kind == "district" else ("province", norm_province(key))
+    cells = a.loc[a[col] == key, "cell"].to_numpy()
+    if not len(cells):
+        return None
+    geo = h3.cells_to_geo([h3.int_to_str(int(x)) for x in cells])
+    rnd = lambda ring: [[round(x, 5), round(y, 5)] for x, y in ring]
+    if geo["type"] == "Polygon":
+        return {"type": "Polygon", "coordinates": [rnd(r) for r in geo["coordinates"]]}
+    return {"type": "MultiPolygon", "coordinates": [[rnd(r) for r in poly] for poly in geo["coordinates"]]}
+
+
+def load_agree_check(proc) -> dict | None:
+    """Forward-check precision of 'high band AND raw speed < 10 Mb/s' vs the high band alone
+    (labelling_<year>.csv of scripts/compare_labelling.py, ranked hexes only)."""
+    files = sorted(proc.glob("labelling_[0-9][0-9][0-9][0-9].csv"))
+    if not files:
+        return None
+    t = pd.read_csv(files[-1])
+    t = t[t["subset"].str.startswith("ranked")].set_index("rule")
+    both, band = "combined: high AND speed < 10", "bands: high"
+    if both not in t.index or band not in t.index:
+        return None
+    return {"year": int(files[-1].stem.split("_")[1]), "both": float(t.loc[both, "precision"]),
+            "n_both": int(t.loc[both, "flagged"]), "band": float(t.loc[band, "precision"])}
 
 
 def load_cells(inter) -> pd.DataFrame | None:
@@ -271,8 +387,13 @@ def summary(data: MapData) -> dict:
         cells = {"n": len(data.cells), "east_lon": EAST_LON,
                  "share_east": round(float((data.cells["lon"] > EAST_LON).mean()), 4),
                  "people_share_east": round(float(f.loc[f["lon"] > EAST_LON, "population"].sum() / people), 4) if people else None}
+    lte = None
+    if data.lte is not None:
+        lte = {"n": len(data.lte), "dropped": data.lte_dropped, "max_spread_km": LTE_MAX_SPREAD_KM,
+               "share_before_2021": round(float((data.lte["year"] < 2021).mean()), 4)}
     return {"people": round(people), "hexes": len(f), "categories": cats, "provinces": provinces,
-            "zones": zones, "validation": data.validation, "cells": cells,
+            "zones": zones, "validation": data.validation, "cells": cells, "lte": lte,
+            "speed_agrees_hexes": int(f["speed_agrees"].sum()), "agree_check": data.agree_check,
             "measured_share": (cats["served"]["people"] + cats["underserved"]["people"]) / people if people else 0.0}
 
 
@@ -318,9 +439,12 @@ def load(cfg: dict) -> MapData:
     have = set(pq.read_schema(feat_path).names)
     feats = pd.read_parquet(feat_path, columns=["h3", "lat", "lon", "province",
                                                 *[c for c in [*CONTEXT, *PRIOR_COLUMNS] if c in have]])
-    lu_path = cfg["paths"]["interim"] / f"landuse_r{res}.parquet"
+    inter = cfg["paths"]["interim"]
+    lu_path = inter / f"landuse_r{res}.parquet"
     landuse = pd.read_parquet(lu_path) if lu_path.exists() else None
-    fine = build_fine(pred, feats, landuse)
+    d_path = inter / f"districts_r{res}.parquet"           # scripts/build_districts.py
+    districts = pd.read_parquet(d_path, columns=["h3", "district", "district_key"]) if d_path.exists() else None
+    fine = build_fine(pred, feats, landuse, districts, cfg["labels"]["underserved_kbps"])
     later, later_year = load_later(cfg["paths"]["interim"], res, cfg["ookla"]["year"])
     prior = cfg.get("signals", {}).get("prior_years", [])
     prior_label = (str(prior[0]) if len(prior) == 1 else f"{min(prior)}–{str(max(prior))[-2:]}") if prior else None
@@ -335,9 +459,17 @@ def load(cfg: dict) -> MapData:
         if any(c in have for c in TERRAIN) else None
     data.around = load_around(cfg["paths"]["interim"], res, pd.Index(fine["h3"]), terrain)
     data.osm = load_osm_points(cfg["paths"]["interim"], cfg["grid"]["siting_resolution"])
-    data.cells = load_cells(cfg["paths"]["interim"])
+    data.cells = load_cells(inter)
+    data.telecom = load_telecom(inter)
+    data.lte, data.lte_dropped = load_lte(inter)
+    data.districts = district_summaries(fine)
+    data.area_cells = load_area_cells(d_path)
+    data.agree_check = load_agree_check(proc)
     if (proc / "reasons.parquet").exists():
         data.reasons = pd.read_parquet(proc / "reasons.parquet").set_index("h3")
     if (proc / "sites.parquet").exists():
         data.sites = pd.read_parquet(proc / "sites.parquet")
+    from .search import build_index
+    data.search_index = build_index(fine, summary(data)["provinces"], data.districts,
+                                    data.osm["points"] if data.osm else None, res)
     return data

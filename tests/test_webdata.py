@@ -215,3 +215,70 @@ def test_load_cells(tmp_path):
     pd.DataFrame({"lon": [30.0], "lat": [40.0], "operator": ["Turkcell"], "radio": ["LTE"], "samples": [3],
                   "cell": [1]}).to_parquet(tmp_path / "opencellid_tur.parquet")
     assert list(webdata.load_cells(tmp_path).columns) == webdata.CELL_COLUMNS
+
+
+def test_districts_speed_agrees_and_area_outline(tmp_path):
+    pred, feats = _toy()
+    pred["pred_download_kbps_raw"] = [48000, 30000, 8000, 60000, 9000, 70000, 85000]   # high hex: 8 Mb/s
+    cells = sorted(h3.grid_disk(CENTRE, 1))
+    dist = pd.DataFrame({"h3": cells, "district": ["Çankaya"] * 4 + ["Keçiören"] * 3,
+                         "district_key": ["ankara/cankaya"] * 4 + ["ankara/kecioren"] * 3,
+                         "district_province": "Ankara"})
+    fine = webdata.build_fine(pred, feats, districts=dist[["h3", "district", "district_key"]])
+    # only the HIGH-band hex with a raw prediction < 10 Mb/s agrees (the medium one at 9 Mb/s does not)
+    assert fine.loc[fine.speed_agrees, "h3"].tolist() == [cells[2]]
+    ds = {d["key"]: d for d in webdata.district_summaries(fine)}
+    assert ds["ankara/cankaya"]["people"] == 100 + 50 + 200 + 10 and ds["ankara/kecioren"]["people"] == 340
+    assert ds["ankara/cankaya"]["underserved_hexes"] == 1 and ds["ankara/cankaya"]["province"] == "Ankara"
+
+    dist.to_parquet(tmp_path / "districts_r8.parquet")
+    data = webdata.MapData(fine=fine, area_cells=webdata.load_area_cells(tmp_path / "districts_r8.parquet"),
+                           agree_check={"year": 2026, "both": 0.44, "n_both": 128, "band": 0.37})
+    g = webdata.area_outline(data, "district", "ankara/cankaya")
+    assert g["type"] in ("Polygon", "MultiPolygon")
+    whole = webdata.area_outline(data, "province", "ANKARA")                    # normalised name
+    assert whole["type"] == "Polygon" and len(whole["coordinates"][0]) == 6 * 3 + 1   # 7 hexes: 18 edges
+    assert webdata.area_outline(data, "district", "nowhere/none") is None
+    d = webdata.hex_detail(data, cells[2])
+    assert d["district"] == "Çankaya" and d["speed_agrees"] and d["agree_check"]["both"] == 0.44
+    assert webdata.hex_detail(data, cells[4])["agree_check"] is None
+    assert webdata.summary(data)["speed_agrees_hexes"] == 1
+
+
+def test_load_agree_check(tmp_path):
+    assert webdata.load_agree_check(tmp_path) is None
+    pd.DataFrame({"subset": ["all test hexes", "ranked only (no sparse)", "ranked only (no sparse)"],
+                  "rule": ["bands: high", "bands: high", "combined: high AND speed < 10"],
+                  "flagged": [400, 375, 128], "precision": [0.36, 0.371, 0.4375]}).to_csv(tmp_path / "labelling_2026.csv", index=False)
+    assert webdata.load_agree_check(tmp_path) == {"year": 2026, "both": 0.4375, "n_both": 128, "band": 0.371}
+
+
+def test_telecom_lte_layers_search_and_district_routes(client, tmp_path):
+    from app.backend import main
+    from gapmap.search import build_index
+
+    data = main.get_data()
+    pd.DataFrame({"cat": ["comm_mast", "police", "telecom"], "name": ["A", "B", "C"], "lat": [39.9, 39.9, 39.9],
+                  "lon": [32.8, 32.8, 32.9]}).to_parquet(tmp_path / "osm_infra_points.parquet")
+    pd.DataFrame({"operator": ["Turkcell", "Vodafone"], "enb": [1, 2], "lat": [39.9, 40.0], "lon": [32.8, 33.0],
+                  "n_cells": [3, 1], "samples": [9, 2], "spread_km": [0.4, 250.0], "updated": [1735689600, 1600000000],
+                  "n_sources": [1, 1]}).to_parquet(tmp_path / "lte_sites.parquet")
+    data.telecom = webdata.load_telecom(tmp_path)
+    data.lte, data.lte_dropped = webdata.load_lte(tmp_path)
+    j = client.get("/api/points?layer=telecom").json()
+    assert sorted(x["cat"] for x in j["items"]) == ["comm_mast", "telecom"]       # police is not telecom
+    j = client.get("/api/points?layer=lte").json()
+    assert j["count"] == 1 and j["items"][0]["year"] == 2025                      # 250 km spread dropped
+    assert client.get("/api/summary").json()["lte"]["dropped"] == 1
+
+    data.districts = [{"key": "ankara/cankaya", "name": "Çankaya", "province": "Ankara", "people": 360,
+                       "bbox": [32.8, 39.9, 32.9, 40.0]}]
+    data.search_index = build_index(data.fine, webdata.summary(data)["provinces"], data.districts, None)
+    r = client.get("/api/search?q=cankaya").json()["items"]
+    assert r[0]["type"] == "district" and r[0]["key"] == "ankara/cankaya"
+    assert client.get("/api/search?q=").json()["items"] == []
+    d = client.get("/api/district/ankara/cankaya").json()
+    assert d["people"] == 360 and d["outline"] is None                           # no area cells in the toy data
+    assert client.get("/api/district/ankara/none").status_code == 404
+    assert client.get("/api/province/Ankara").json()["name"] == "Ankara"
+    assert client.get("/api/province/Atlantis").status_code == 404
