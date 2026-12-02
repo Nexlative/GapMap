@@ -85,6 +85,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | OSM power / rail / motorway / telecom / public (layer) | `python scripts/build_osm_infra.py` (~3 min, cached) | `osm_infra_*.parquet`, `osm_infra_r{res}.parquet` |
 | Districts (ADM2) | `python scripts/build_districts.py` (~10 s) | `districts_r{res}.parquet` (h3, district_key, district, district_province) |
 | District check vs TÜİK / SEGE-2022 | `python scripts/validate_districts.py` | `validation_districts{,_corr,_tiers}.csv` |
+| Labelling rules vs bands (report only) | `python scripts/compare_labelling.py` (~1 min) | `labelling_2026{,_matched,_country}.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -510,6 +511,27 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   Rule (user, 2 Dec 2026): no clear forward gain → not in the model. Re-check buildings+GHSL+VIIRS
   with 2026 Q4. `validate_forward.py` was not re-run: the production model is unchanged
   (backtest_features' forward split reproduces it: R² 0.283, ROC 0.776).
+- **Labelling by predicted speed vs bands (Dec 2026, branch `feature/method-tests`,
+  `scripts/compare_labelling.py`, report only – status logic NOT changed, user decides).** Burak's
+  rule = unmeasured hex is "underserved" iff predicted speed < 10 Mb/s. Forward 2026 test set (5,666
+  blind spots, 577 slow = 10.2%), precision / recall [95% CI]:
+  | rule | flagged | precision | recall | nationwide (unmeasured, ranked) |
+  |---|---|---|---|---|
+  | bands: high | 375 | 0.371 [0.318, 0.422] | 0.241 | 20,388 hexes / 0.92 M |
+  | bands: high+medium | 920 | 0.272 | 0.433 | 61,162 / 2.99 M |
+  | classifier P ≥ F1 cut 0.203 | 1,565 | 0.231 | 0.627 | 98,972 / 5.29 M |
+  | calibrated P ≥ 0.5 | 45 | 0.489 | 0.038 | 1,464 / 0.07 M |
+  | **speed raw < 10 (Burak)** | 228 | 0.360 [0.294, 0.428] | **0.142** [0.114, 0.170] | 9,032 / 0.43 M |
+  | speed calibrated < 10 | 24 | 0.542 | 0.023 | 1,017 / 0.05 M |
+  | speed P10 (quantile 0.1) < 10 | 1,905 | 0.210 | 0.693 | 143,000 / 7.45 M (70%) |
+  Same number of flags from the top of the gap score: raw-speed rule precision −0.066
+  [−0.121, −0.011] (its 228 hexes are worse than the top 228 by gap score; overlap 61%); P10 rule
+  equal (+0.001, P10 ranks as well as the gap score, ROC 0.776). Ranking ROC: gap score 0.776,
+  −calibrated speed 0.758, −P10 0.776. Reading: a speed threshold is a volume choice on a
+  weaker or equal ranking – the regression regresses to the mean (finds 14% of slow hexes),
+  P10 flags 70% of blind spots. Count without labels: sum of p_slow_cal = 592 expected slow hexes
+  vs 577 real (people 111 k vs 90 k, +23%); nationwide that would be ~32 k hexes / 1.90 M people
+  in unmeasured hexes – an extrapolation (calibration learned on blind spots that got measured).
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):
