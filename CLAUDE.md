@@ -447,6 +447,19 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     (outlines share edges, else a red hex lost edges to grey neighbours). 3D tiles get the same style
     via `/api/tiles/hexes/...png?style=outline` (`hextiles.outline_width`). Map / night backgrounds
     unchanged.
+    **Physical background (user, 2 Dec 2026, branch `feature/physical-map`):** Layers → Physical
+    (`?bg=physical`) = atlas-style elevation colours + relief. The colours are computed in the
+    browser: a custom MapLibre protocol `physical://{z}/{x}/{y}.png` fetches the same AWS terrarium
+    tile as the relief, decodes elevation (R·256 + G + B/256 − 32768) and maps it through a muted
+    ramp (`ELEV_STOPS`, 0 m green → 1,000 m sand → 2,000 m brown → 4,000 m snow; `ELEV_LUT` per metre)
+    so the hex outlines stay the strongest colours. MapLibre 4 has no `color-relief` layer (added in
+    MapLibre GL JS 5.6); upgrading MapLibre would also touch deck.gl's interleaving, so not done.
+    The raster sits under the relief (inserted before `relief`, above landuse, below water); the
+    relief is forced on (like 3D; the switch shows "always on with Physical"), the basemap's water
+    fill turns atlas blue `#a9c8e0` (restored on other backgrounds), roads / buildings are hidden,
+    hexes use the outline style (coarse outline alpha +60 to stay readable on the tints). Works in 3D
+    (raster drapes). Panel note has an elevation key. The browser does the colouring (no API load);
+    the country view takes a few seconds more to colour in headless Edge.
     Night lights = `/api/tiles/nightlights/{z}/{x}/{y}.png` rendered
     from `viirs_tur_<year>.tif` by `src/gapmap/tiles.py` (nearest pixel, log ramp 0.3–300 nW,
     lru-cached, 15–270 ms per tile, source maxzoom 9). Both rasters go below `aeroway-runway`
