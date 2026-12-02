@@ -35,7 +35,8 @@ def load_around(inter: Path, res: int, keep: pd.Index, terrain: pd.DataFrame | N
     import pyarrow.parquet as pq
     have = set(pq.read_schema(path).names)
     a = pd.read_parquet(path, columns=[c for c in COLUMNS if c in have])
-    a = a[a["h3"].isin(keep)]
+    from .h3int import isin
+    a = a[isin(a["h3"], keep)]                # pandas' Arrow-string isin took ~4 s here
     if terrain is not None:
         a = a.merge(terrain[["h3", *[c for c in TERRAIN if c in terrain]]], on="h3", how="left")
     return a.set_index("h3")

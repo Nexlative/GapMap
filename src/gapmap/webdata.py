@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
+from . import h3int
 from .around import TERRAIN, hex_around, load_around, load_osm_points
 from .districts import norm_province
 
@@ -84,9 +85,10 @@ class MapData:
     # h3 as uint64, district_key and province as categoricals
     area_cells: pd.DataFrame | None = None
     _index: dict = field(default_factory=dict, repr=False)   # h3 -> row number in fine
+    cache: dict = field(default_factory=dict, repr=False)    # responses that never change (API)
 
     def __post_init__(self):
-        self._index = {c: i for i, c in enumerate(self.fine["h3"])}
+        self._index = dict(zip(self.fine["h3"].tolist(), range(len(self.fine))))
 
 
 def hex_risk(status: pd.Series, p: pd.Series) -> np.ndarray:
@@ -128,9 +130,9 @@ def build_fine(pred: pd.DataFrame, feats: pd.DataFrame, landuse: pd.DataFrame | 
 
 
 def aggregate(fine: pd.DataFrame, res: int) -> pd.DataFrame:
-    """Sum fine hexes into parent cells at resolution `res`."""
+    """Sum fine hexes into parent cells at resolution `res` (parents by bit operations, h3int)."""
     d = fine.assign(
-        parent=[h3.cell_to_parent(c, res) for c in fine["h3"]],
+        parent=h3int.parent(h3int.to_int(fine["h3"]), res),
         risk_people=fine["population"] * fine["risk"],
         underserved=(fine["status"] == "underserved").astype(int),
         unmeasured_people=fine["population"].where(fine["status"] == "unmeasured", 0.0),
@@ -140,7 +142,8 @@ def aggregate(fine: pd.DataFrame, res: int) -> pd.DataFrame:
                                 underserved_hexes=("underserved", "sum"),
                                 unmeasured_people=("unmeasured_people", "sum"),
                                 high_risk_people=("high_risk_people", "sum"),
-                                hexes=("h3", "size")).reset_index().rename(columns={"parent": "h3"})
+                                hexes=("h3", "size")).reset_index()
+    g.insert(0, "h3", pd.Series(h3int.to_str(g.pop("parent")), dtype=fine["h3"].dtype))
     g["risk_share"] = (g["risk_people"] / g["people"].where(g["people"] > 0)).fillna(0.0)
     for c in ("people", "risk_people", "unmeasured_people", "high_risk_people"):
         g[c] = g[c].round(0)
@@ -308,7 +311,7 @@ def load_area_cells(path) -> pd.DataFrame | None:
     prov = d["district_province"].astype("category")
     # normalised name: "Hakkâri" (BTK / summary) = "Hakkari" (ADM1)
     prov = prov.cat.rename_categories([norm_province(x) for x in prov.cat.categories])
-    return pd.DataFrame({"cell": np.array([int(x, 16) for x in d["h3"]], dtype=np.uint64),
+    return pd.DataFrame({"cell": h3int.to_int(d["h3"]),
                          "district_key": d["district_key"].astype("category"), "province": prov})
 
 
