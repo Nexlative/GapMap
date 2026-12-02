@@ -477,6 +477,17 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     basemap's own layers – ids recorded at style load). Hexes use the outline style on every
     background except Map (`outlineMode`). High-gap `#0f4a96` outlines on the navy are the weakest
     contrast (≈ 2.2:1) – readable as 2–3 px lines but worth knowing.
+  - **Selection clearing + zoom-aware selection (user feedback 2 Dec 2026, branch
+    `feature/selection-clear`):** a click on an empty part of the map (deck `onClick` with nothing
+    picked in 2D; in 3D a click on an uninhabited hex, `selectHex(..., emptyClears)`) or Escape
+    calls `clearSelection()`: selection + search pin cleared, Selection tab emptied + disabled,
+    back to Overview (a coverage scenario and its panel stay). The selection's decoration follows
+    its size on screen (`selectionShape()`, bbox via `map.project`, also in 3D): ≥ 80 px →
+    spotlight mask + thick outline (zones / areas; hexes never get a mask); 14–80 px → thinner
+    outline, no mask; < 14 px → a ring marker at its centre (deck ScatterplotLayer in 2D,
+    `selmark3d` circle layers in 3D). Before, a zoomed-out zone dimmed the whole map around a few
+    pixels and a selected hex became a black-and-white blob. Checked with a DevTools script
+    (empty click, hex click, Escape, zone at z 4.5 / 6.3, hex at z 8, 3D hex at z 7.5).
   - Layers: "4G sites" = `lte_sites.parquet` (40,724 shown; 2,259 with cell spread > 10 km left
     out, `LTE_MAX_SPREAD_KM`; 64% last seen before 2021), drawn as rings of radius max(spread,
     300 m) from zoom 9 plus a dot, with operator toggles. Filled circles stacked to solid black in

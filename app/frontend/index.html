@@ -531,11 +531,13 @@ function speedScale(kbps) {   // log scale 1 – 1000 Mb/s, 10 Mb/s threshold at
     <div class="scale-labels"><span>1 Mb/s</span><span>10 Mb/s target</span><span>100</span><span>1000 Mb/s</span></div>`;
 }
 
-async function selectHex(h3id, fly = false) {
-  setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false;
+async function selectHex(h3id, fly = false, emptyClears = false) {
   const el = document.getElementById("tab-selection");
-  el.innerHTML = `<div class="empty">Loading…</div>`;
+  const open = () => { setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false; };
+  if (!emptyClears) { open(); el.innerHTML = `<div class="empty">Loading…</div>`; }
   const r = await fetch(`${API}/api/hex/${h3id}`);
+  if (!r.ok && emptyClears) { clearSelection(); return; }     // 3D click on an empty (uninhabited) spot
+  open();
   if (!r.ok) { el.innerHTML = `<div class="empty">No data for this hex (uninhabited or outside Turkey).</div>`; return; }
   const d = await r.json();
   state.selected = { type: "hex", h3: d.h3, res: 8 }; redraw();
@@ -719,6 +721,23 @@ function simHtml(sim) {
   return h;
 }
 
+// ---------- clearing the selection ----------------------------------------------------------
+// A click on an empty part of the map (no hex, zone or point under it; in 3D: an uninhabited hex)
+// or Escape clears the selection and the search pin and goes back to the Overview tab (user
+// feedback, Dec 2026: the selection used to stay until something else was clicked). A coverage
+// scenario stays; it has its own "Clear scenario" button.
+function clearSelection() {
+  if (!state.selected && !state.pin) return;
+  state.selected = null; state.pin = null;
+  document.querySelectorAll(".zone-item.on").forEach(x => x.classList.remove("on"));
+  if (!state.sim) {               // with a scenario the panel holds its controls: keep it
+    document.getElementById("tab-selection").innerHTML = `<div class="empty">Click a hex, a zone or a search result to see its details.</div>`;
+    document.querySelector('[data-tab="selection"]').disabled = true;
+    setTab("overview");
+  }
+  redraw();
+}
+
 // ---------- selection: coarse cell & zone ---------------------------------------------------
 function selectCoarse(o, res) {
   setTab("selection"); document.querySelector('[data-tab="selection"]').disabled = false;
@@ -838,7 +857,9 @@ const map = new maplibregl.Map({
   center: [35.2, 39.0], zoom: 5.3, minZoom: 4, maxZoom: 18, hash: true,   // URL #zoom/lat/lon = shareable view
   attributionControl: { customAttribution: "Speedtest® by Ookla® open data · WorldPop · OpenCelliD · © CARTO" },
 });
-const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getTooltip: tooltip });
+const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getTooltip: tooltip,
+  // 2D: a click with nothing picked (no hex, zone or point) clears the selection; 3D has its own handler
+  onClick: info => { if (!info.object && !state.view3d) clearSelection(); } });
 map.addControl(overlay);
 map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
 map.on("style.load", () => {
@@ -909,7 +930,7 @@ map.on("style.load", () => {
              "hillshade-highlight-color": "rgba(255, 255, 255, 0)", "hillshade-accent-color": "rgba(0, 0, 0, 0)" } },
     state.labelLayerId);
   const none = { type: "FeatureCollection", features: [] };
-  for (const id of ["mask3d", "zones3d", "sel3d", "zonelbl3d", "pin3d"]) map.addSource(id, { type: "geojson", data: none });
+  for (const id of ["mask3d", "zones3d", "sel3d", "zonelbl3d", "pin3d", "selmark3d"]) map.addSource(id, { type: "geojson", data: none });
   map.addLayer({ id: "mask3d", type: "fill", source: "mask3d", paint: { "fill-color": "#fafaf8", "fill-opacity": ["get", "a"] } }, state.labelLayerId);
   map.addLayer({ id: "zones3d-halo", type: "line", source: "zones3d", layout: { "line-join": "round" },
     paint: { "line-color": "#ffffff", "line-opacity": 0.86, "line-width": 4.5 } }, state.labelLayerId);
@@ -923,6 +944,11 @@ map.on("style.load", () => {
     layout: { "text-field": ["to-string", ["get", "rank"]], "text-font": ["Montserrat SemiBold", "Open Sans Bold"],
               "text-size": 12, "text-allow-overlap": true },
     paint: { "text-color": "#191919", "text-halo-color": "#ffffff", "text-halo-width": 2 } });
+  // selection too small to outline: a ring marker (as in 2D)
+  map.addLayer({ id: "selmark3d-halo", type: "circle", source: "selmark3d",
+    paint: { "circle-radius": 10, "circle-opacity": 0, "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });
+  map.addLayer({ id: "selmark3d", type: "circle", source: "selmark3d",
+    paint: { "circle-radius": 7, "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#191919" } });
   map.addLayer({ id: "pin3d", type: "circle", source: "pin3d",
     paint: { "circle-radius": 6, "circle-color": "#191919", "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" } });
   setRelief();
@@ -948,18 +974,19 @@ function set3d(fly) {
 // zones, selection, spotlight mask and search pin as native layers (empty in 2D)
 function sync3d() {
   if (!map.getSource("sel3d")) return;
-  const on = state.view3d, s = state.selected, sel = [], mask = [];
+  const on = state.view3d, sel = [], mask = [], mark = [];
   const fc = f => ({ type: "FeatureCollection", features: on ? f : [] });
   const withProps = (f, props) => ({ type: "Feature", geometry: f.geometry, properties: props });
-  if (on && s?.type === "hex") {
-    const ring = h3.cellToBoundary(s.h3, true);
-    sel.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [[...ring, ring[0]]] }, properties: { w: 3, halo: 7 } });
-  } else if (on && s?.type === "zone" && state.zones) {
-    const f = state.zones.features.find(x => x.properties.rank === s.rank);
-    if (f) { mask.push(withProps(zoneMask(f), { a: 150 / 255 })); sel.push(withProps(f, { w: 2.5, halo: 7 })); }
-  } else if (on && s?.type === "area") {
-    mask.push(withProps(zoneMask(s.feature), { a: 120 / 255 })); sel.push(withProps(s.feature, { w: 2, halo: 6 }));
+  const shape = on ? selectionShape() : null;          // same size rules as the 2D map
+  if (shape?.mode === "mark") {
+    mark.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: shape.centre } });
+  } else if (shape) {
+    const big = shape.mode === "spot" || (shape.type === "hex" && shape.size >= 40);
+    if (shape.mode === "spot") mask.push(withProps(zoneMask(shape.feature), { a: (shape.type === "zone" ? 150 : 120) / 255 }));
+    sel.push(withProps(shape.feature, big ? { w: shape.type === "area" ? 2 : shape.type === "hex" ? 3 : 2.5, halo: shape.type === "area" ? 6 : 7 }
+      : { w: shape.type === "area" ? 1.5 : 2, halo: shape.type === "area" ? 4 : 4.5 }));
   }
+  if (map.getSource("selmark3d")) map.getSource("selmark3d").setData(fc(mark));
   const zones = state.layers.zones && state.zones ? state.zones.features : [];
   map.getSource("sel3d").setData(fc(sel));
   map.getSource("mask3d").setData(fc(mask));
@@ -980,7 +1007,7 @@ map.on("click", e => {
   const p = e.point, box = [[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]];
   const z = state.layers.zones ? map.queryRenderedFeatures(box, { layers: ["zones3d"] })[0] : null;
   if (z) selectZone(z.properties.rank);
-  else selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8));
+  else selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8), false, true);    // uninhabited -> clear
 });
 // relief: the switch in 2D, always in 3D (stronger there); the shadow layer over the hexes only in
 // 3D on the map background (satellite imagery has its own shadows, night lights are dark already)
@@ -1108,23 +1135,55 @@ function zoneMask(feature) {
   return { type: "Feature", geometry: { type: "Polygon", coordinates: [WORLD, ...outers] } };
 }
 
+// ---------- how the selection is drawn at the current zoom ---------------------------------
+// Zoomed far out, the full decoration looked bad (user feedback, Dec 2026): a selected hex became
+// a black-and-white blob, and a zone's or area's spotlight dimmed the whole map around a few
+// pixels. So the decoration follows the selection's size on screen:
+//   >= SPOT_PX wide: spotlight (dim the rest) + thick outline;  >= MARK_PX: thinner outline, no
+//   spotlight;  smaller: a ring marker at its centre instead of the outline.
+const SPOT_PX = 80, MARK_PX = 14;
+function screenSize(coords) {          // largest side (px) of the screen bbox of [lon, lat] points
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const c of coords) {
+    const p = map.project(c);
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  return Math.max(x1 - x0, y1 - y0);
+}
+const ringsOf = g => g.type === "Polygon" ? [g.coordinates[0]] : g.type === "MultiPolygon" ? g.coordinates.map(p => p[0]) : [];
+// { feature, centre, size, mode: "spot" | "line" | "mark" } for the current selection, or null
+function selectionShape() {
+  const s = state.selected;
+  let feature = null, centre = null;
+  if (s?.type === "hex") {
+    const ring = h3.cellToBoundary(s.h3, true);
+    feature = { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...ring, ring[0]]] } };
+    centre = h3.cellToLatLng(s.h3).reverse();
+  } else if (s?.type === "zone" && state.zones) {
+    feature = state.zones.features.find(x => x.properties.rank === s.rank);
+    if (feature) centre = [feature.properties.lon, feature.properties.lat];
+  } else if (s?.type === "area") {
+    feature = s.feature;
+  }
+  if (!feature) return null;
+  const pts = ringsOf(feature.geometry).flat();
+  if (!centre) {
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  }
+  const size = screenSize(pts);
+  const mode = size < MARK_PX ? "mark" : size < SPOT_PX || s.type === "hex" ? "line" : "spot";
+  return { feature, centre, size, mode, type: s.type };
+}
+
 function overlayLayers() {
   // `under` layers go below the basemap labels (interleaved), so place names stay on top
   const under = [], top = [];
   const near = map.getZoom() >= LABEL_ZOOM;
-  const s = state.selected;
-  if (s?.type === "zone" && state.zones) {
-    const f = state.zones.features.find(x => x.properties.rank === s.rank);
-    if (f) under.push(new deck.GeoJsonLayer({ id: "sel-zone-mask", data: [zoneMask(f)], filled: true, stroked: false,
-      getFillColor: [250, 250, 248, 150], pickable: false }));
-  }
-  if (s?.type === "area") {      // province / district: dim the rest, outline the area
-    under.push(new deck.GeoJsonLayer({ id: "sel-area-mask", data: [zoneMask(s.feature)], filled: true, stroked: false,
-      getFillColor: [250, 250, 248, 120], pickable: false }));
-    under.push(new deck.GeoJsonLayer({ id: "sel-area-halo", data: [s.feature], filled: false, stroked: true,
-      getLineColor: [...WHITE, 255], lineWidthUnits: "pixels", getLineWidth: 6, lineJointRounded: true }));
-    under.push(new deck.GeoJsonLayer({ id: "sel-area", data: [s.feature], filled: false, stroked: true,
-      getLineColor: [...INK, 255], lineWidthUnits: "pixels", getLineWidth: 2, lineJointRounded: true }));
+  const sel = state.view3d ? null : selectionShape();
+  if (sel?.mode === "spot") {    // zone / province / district: dim the rest
+    under.push(new deck.GeoJsonLayer({ id: "sel-mask", data: [zoneMask(sel.feature)], filled: true, stroked: false,
+      getFillColor: [250, 250, 248, sel.type === "zone" ? 150 : 120], pickable: false }));
   }
   if (state.zones && state.layers.zones) {
     under.push(new deck.GeoJsonLayer({ id: "zones-halo", data: state.zones, filled: false, stroked: true, pickable: false,
@@ -1175,20 +1234,22 @@ function overlayLayers() {
       getPosition: d => [d.lon, d.lat], getText: d => SVC[d.cat]?.letter || "?", getSize: 8.5, fontWeight: 700,
       getColor: [...INK, 255], fontSettings: { sdf: true }, characterSet: "SHCP?" }));
   }
-  if (s?.type === "hex") {
-    // outline as a closed path from h3-js (an unfilled H3HexagonLayer drew nothing in testing)
-    const ring = h3.cellToBoundary(s.h3, true);
-    const d = [{ path: [...ring, ring[0]] }];
+  if (sel && sel.mode !== "mark") {
+    // outline as closed paths (an unfilled H3HexagonLayer drew nothing in testing)
+    const d = ringsOf(sel.feature.geometry).map(path => ({ path }));
+    const big = sel.mode === "spot" || (sel.type === "hex" && sel.size >= 40);
+    const [halo, ink] = sel.type === "area" ? (big ? [6, 2] : [4, 1.5]) : big ? [7, sel.type === "hex" ? 3 : 2.5] : [4.5, 2];
     under.push(new deck.PathLayer({ id: "sel-halo", data: d, getPath: x => x.path, getColor: [...WHITE, 255],
-      widthUnits: "pixels", getWidth: 7, jointRounded: true }));
+      widthUnits: "pixels", getWidth: halo, jointRounded: true, updateTriggers: { getWidth: halo } }));
     under.push(new deck.PathLayer({ id: "sel", data: d, getPath: x => x.path, getColor: [...INK, 255],
-      widthUnits: "pixels", getWidth: 3, jointRounded: true }));
-  } else if (s?.type === "zone" && state.zones) {
-    const f = state.zones.features.filter(x => x.properties.rank === s.rank);
-    under.push(new deck.GeoJsonLayer({ id: "sel-zone-halo", data: f, filled: false, stroked: true, getLineColor: [...WHITE, 255],
-      lineWidthUnits: "pixels", getLineWidth: 7, lineJointRounded: true }));
-    under.push(new deck.GeoJsonLayer({ id: "sel-zone", data: f, filled: false, stroked: true, getLineColor: [...INK, 255],
-      lineWidthUnits: "pixels", getLineWidth: 2.5, lineJointRounded: true }));
+      widthUnits: "pixels", getWidth: ink, jointRounded: true, updateTriggers: { getWidth: ink } }));
+  } else if (sel) {              // too small to outline: a ring marker at its centre
+    top.push(new deck.ScatterplotLayer({ id: "sel-mark", data: [sel], getPosition: d => d.centre, filled: false,
+      stroked: true, radiusUnits: "pixels", getRadius: 7, lineWidthUnits: "pixels", getLineWidth: 2.5,
+      getLineColor: [...INK, 255], pickable: false }));
+    top.push(new deck.ScatterplotLayer({ id: "sel-mark-halo", data: [sel], getPosition: d => d.centre, filled: false,
+      stroked: true, radiusUnits: "pixels", getRadius: 10, lineWidthUnits: "pixels", getLineWidth: 2,
+      getLineColor: [...WHITE, 255], pickable: false }));
   }
   const sim = state.sim;
   if (sim) {
@@ -1307,7 +1368,7 @@ let timer = null;
 map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(() => { loadHexes(); if (state.layers.services) loadPoints(); }, 200); });
 map.on("zoomend", () => { redraw(); if (state.layers.telecom || state.layers.services) refreshLayers(); });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && document.activeElement !== qEl && (state.selected || state.pin)) { state.selected = null; state.pin = null; redraw(); }
+  if (e.key === "Escape" && document.activeElement !== qEl) clearSelection();
 });
 // start right away: waiting for the map "load" event would also wait for every basemap tile
 loadHexes();
