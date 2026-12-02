@@ -28,6 +28,14 @@ DOT = {**FILL, "sparse": (155, 155, 151, 60)}            # sparse as a faint dot
 DRAW_ORDER = ["sparse", "served", "low", "medium", "high", "underserved"]
 POLYGON_MIN_PX = 3.0      # hex wider than this (tile pixels) -> polygons, else dots
 EDGE_MIN_PX = 12.0        # white hex edges only when hexes are this wide
+# Outline style (satellite background): coloured outline over a faint tint, as in the 2D map
+OUTLINE_FILL_ALPHA = 28
+OUTLINE_SPARSE_FILL = (250, 250, 248, 12)
+
+
+def outline_width(w: float) -> int:
+    """Outline width in tile pixels (tiles are shown at half size) for hexes w tile pixels wide."""
+    return 2 if w < EDGE_MIN_PX else 4 if w < 60 else 6
 
 
 def to_mercator(lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -67,8 +75,10 @@ class HexTiles:
         self._prepare()
         return 2 * self.radius * 2 ** z * TILE
 
-    def rgba(self, z: int, x: int, y: int, hidden: frozenset = frozenset()) -> np.ndarray | None:
-        """(512, 512, 4) uint8 tile, or None when no hex touches it."""
+    def rgba(self, z: int, x: int, y: int, hidden: frozenset = frozenset(),
+             outline: bool = False) -> np.ndarray | None:
+        """(512, 512, 4) uint8 tile, or None when no hex touches it. outline=True draws coloured
+        outlines over a faint tint (satellite background) instead of filled hexes."""
         self._prepare()
         n = 2 ** z
         pad = self.radius
@@ -82,7 +92,7 @@ class HexTiles:
         w = self.hex_px(z)
         if w < POLYGON_MIN_PX:
             return self._dots(idx, z, x, y, w)
-        return self._polygons(idx, z, x, y, w)
+        return self._polygons(idx, z, x, y, w, outline)
 
     def _dots(self, idx, z, x, y, w) -> np.ndarray:
         out = np.zeros((TILE, TILE, 4), np.uint8)
@@ -100,7 +110,7 @@ class HexTiles:
                 out[qy[ok], qx[ok]] = colours[codes[ok]]           # later rows (higher code) win
         return out
 
-    def _polygons(self, idx, z, x, y, w) -> np.ndarray:
+    def _polygons(self, idx, z, x, y, w, outline: bool = False) -> np.ndarray:
         from PIL import Image, ImageDraw
         img = Image.new("RGBA", (TILE, TILE), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
@@ -108,18 +118,25 @@ class HexTiles:
         px = (self.vx[idx] * n - x) * TILE
         py = (self.vy[idx] * n - y) * TILE
         edges = w >= EDGE_MIN_PX
-        for j, i in enumerate(idx):
+        width = outline_width(w)
+        order = np.argsort(self.code[idx], kind="stable") if outline else range(len(idx))
+        for j in order:                      # outlines share edges: important categories drawn last
+            i = idx[j]
             cat = self.cats[i]
             pts = np.column_stack([px[j], py[j]]).ravel().tolist()
-            if cat == "sparse":
+            if outline:
+                rgb = (SPARSE_LINE if cat == "sparse" else FILL.get(cat, FILL["low"]))[:3]
+                fill = OUTLINE_SPARSE_FILL if cat == "sparse" else (*rgb, OUTLINE_FILL_ALPHA)
+                draw.polygon(pts, fill=fill, outline=(*rgb, 255), width=width)
+            elif cat == "sparse":
                 draw.polygon(pts, fill=FILL["sparse"], outline=SPARSE_LINE, width=2 if w >= EDGE_MIN_PX else 1)
             else:
                 draw.polygon(pts, fill=FILL.get(cat, FILL["low"]), outline=EDGE if edges else None, width=1)
         return np.asarray(img)
 
     @lru_cache(maxsize=1024)
-    def png(self, z: int, x: int, y: int, hidden: frozenset = frozenset()) -> bytes | None:
-        a = self.rgba(z, x, y, hidden)
+    def png(self, z: int, x: int, y: int, hidden: frozenset = frozenset(), outline: bool = False) -> bytes | None:
+        a = self.rgba(z, x, y, hidden, outline)
         if a is None:
             return None
         from PIL import Image

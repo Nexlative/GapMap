@@ -6,7 +6,7 @@ import h3
 import numpy as np
 from PIL import Image
 
-from gapmap.hextiles import FILL, TILE, HexTiles
+from gapmap.hextiles import FILL, OUTLINE_FILL_ALPHA, TILE, HexTiles, outline_width
 
 
 def _tile(lat, lon, z):
@@ -36,6 +36,22 @@ def test_polygons_have_the_category_colours():
     # hiding a category removes its colour
     b = ht.rgba(z, x, y, frozenset({"underserved"}))
     assert FILL["underserved"] not in {tuple(c) for c in b.reshape(-1, 4)}
+
+
+def test_outline_style_keeps_the_imagery_visible():
+    centre, ht = _toy()
+    lat, lon = h3.cell_to_latlng(centre)
+    z, x, y = _tile(lat, lon, 12)
+    filled, outlined = ht.rgba(z, x, y), ht.rgba(z, x, y, outline=True)
+    colours = {tuple(c) for c in outlined.reshape(-1, 4)}
+    assert (*FILL["underserved"][:3], 255) in colours                    # opaque coloured outline
+    assert (*FILL["underserved"][:3], OUTLINE_FILL_ALPHA) in colours     # faint tint inside
+    assert FILL["underserved"] not in colours
+    inside = outlined[..., 3] > 0
+    # most covered pixels are now nearly transparent: the background shows through
+    assert (outlined[..., 3][inside] <= OUTLINE_FILL_ALPHA).mean() > 0.6
+    assert (filled[..., 3][filled[..., 3] > 0] >= 150).all()            # the filled style covers it
+    assert outline_width(5) < outline_width(30) < outline_width(100)
 
 
 def test_dots_at_small_zoom_and_empty_tiles():
