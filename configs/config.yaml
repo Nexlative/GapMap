@@ -166,3 +166,26 @@ siting:
   budget_sites: 50          # number of new sites to recommend
   coverage_k: 1             # a site covers its own hex + k rings of neighbours (siting resolution)
   discount_special_landuse: true   # demand × (1 − OSB/industrial/airport/military/port share), see build_landuse.py
+
+# Illustrative mobile coverage scenario (src/gapmap/rf.py, GET /api/simulate). Outdoor signal
+# strength (RSRP) from the Okumura-Hata / COST-231 Hata model + one knife-edge (ITU-R P.526) over the
+# Copernicus DEM; no speeds, no costs. All values below are assumptions, shown in the panel.
+rf:
+  profiles:
+    lte800:  {label: "4G macro, 800 MHz",  freq_mhz: 800,  bandwidth_mhz: 10, eirp_dbm: 61, mast_m: 30}
+    lte1800: {label: "4G macro, 1800 MHz", freq_mhz: 1800, bandwidth_mhz: 20, eirp_dbm: 61, mast_m: 30}
+  # EIRP 61 dBm = 46 dBm (40 W) transmitter + 17 dBi antenna − 2 dB cable; one antenna in all
+  # directions (no sectors). RSRP = EIRP per resource element (EIRP − 10·log10(12 × resource blocks)).
+  rx_height_m: 1.5          # phone outdoors
+  margin_db: 8              # shadowing / body-loss margin
+  radius_km: 15
+  tiers_dbm: {good: -95, fair: -105, weak: -115}   # rule-of-thumb LTE RSRP bands, not speeds
+  backhaul:
+    max_km: 25              # microwave link to an existing site / mast within this distance
+    freq_ghz: 7
+    clearance: 0.6          # share of the first Fresnel zone that must be clear (k = 4/3)
+    fibre_km: 1.2           # a telephone exchange this close = fibre tie-in
+  upgrade:
+    max_km: 10              # existing 4G sites considered for an upgrade
+    target_max_km: 6
+    share_of_new: 0.88      # upgrade preferred if it reaches >= this share of the new site's gap-weighted people
