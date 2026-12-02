@@ -9,7 +9,8 @@ The fix is learned from history only: train the same model one year earlier (bac
 2024 -> 2025), regress the next year's speed on its predictions, both relative to the training
 year's national level, and apply that line to the current model:
     pred = level + a + b * (raw - level)
-Forward test 2026 (Dec 2026): R² 0.226 -> 0.283 with this calibration (2024 -> 2025 backtest).
+Forward test 2026 (Dec 2026): R² 0.226 -> 0.283 with this calibration (2024 -> 2025 backtest);
+with the regression stack (methods.SpeedStack) 0.241 -> 0.291.
 It assumes next year's rise is like last year's; it raises the median absolute error in Mb/s
 (predictions move up) while lowering the squared log error.
 """

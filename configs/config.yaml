@@ -122,6 +122,28 @@ model:
     subsample: 0.8
     subsample_freq: 1
     colsample_bytree: 0.8
+  # Speed regression = stack of LightGBM (lgbm_params) + XGBoost + CatBoost, simplex weights on
+  # spatial OOF predictions (methods.SpeedStack). Adopted Dec 2026 (scripts/backtest_methods.py):
+  # backtest R² +0.017 [0.010, 0.024], forward 2026 R² (calibrated) 0.283 -> 0.291 (+0.008
+  # [0.002, 0.014]). Parameters from the team's second prototype. The classifier (gap score, SHAP
+  # reasons) stays LightGBM: in a stack it got 0.86 weight and only +0.003 ROC.
+  regression_stack: [lgb, xgb, cat]   # [lgb] = LightGBM only (the model before Dec 2026)
+  xgboost_params:
+    n_estimators: 420
+    learning_rate: 0.03
+    max_depth: 6
+    min_child_weight: 35.0
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_alpha: 1.0
+    reg_lambda: 6.0
+    tree_method: hist
+  catboost_params:
+    iterations: 750
+    learning_rate: 0.04
+    depth: 7
+    l2_leaf_reg: 8.0
+    thread_count: -1
 
 signals:
   # earlier Ookla fixed years used as features (download_ookla.py + combine_ookla.py per year;

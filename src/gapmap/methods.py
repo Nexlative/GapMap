@@ -153,3 +153,47 @@ def simplex_weights(preds: dict[str, np.ndarray], y, l2: float = 1e-3) -> dict[s
                  constraints={"type": "eq", "fun": lambda w: w.sum() - 1})
     w = np.clip(r.x if r.success else np.full(k, 1 / k), 0, 1)
     return dict(zip(names, w / w.sum()))
+
+
+class SpeedStack:
+    """Regression stack: LightGBM + XGBoost + CatBoost on log1p(kbps), combined with simplex
+    weights learned on spatial out-of-fold predictions (adopted Dec 2026: forward 2026 R²
+    0.283 -> 0.291, +0.008 [0.002, 0.014], scripts/backtest_methods.py)."""
+
+    def __init__(self, lgb_params: dict, xgb_params: dict, cat_params: dict, seed: int = 42,
+                 families=("lgb", "xgb", "cat")):
+        self.params = {"lgb": lgb_params, "xgb": xgb_params, "cat": cat_params}
+        self.seed, self.families = seed, tuple(families)
+        self.models, self.weights, self.oof = {}, {}, {}
+
+    def _new(self, fam: str):
+        p = self.params[fam]
+        if fam == "lgb":
+            return lgb.LGBMRegressor(**{**p, "random_state": self.seed}, verbose=-1)
+        if fam == "xgb":
+            import xgboost as xgb
+            return xgb.XGBRegressor(**p, random_state=self.seed)
+        from catboost import CatBoostRegressor
+        return CatBoostRegressor(**p, random_seed=self.seed, verbose=0, allow_writing_files=False)
+
+    def fit(self, X, y, sample_weight=None, folds=None):
+        """folds: list of (train_idx, test_idx), e.g. spatial GroupKFold. Without folds the weights
+        must be set beforehand (self.weights)."""
+        y = np.asarray(y, float)
+        w = None if sample_weight is None else np.asarray(sample_weight, float)
+        if folds is not None:
+            for fam in self.families:
+                o = np.empty(len(y))
+                for tr, te in folds:
+                    o[te] = self._new(fam).fit(X.iloc[tr], y[tr], sample_weight=None if w is None else w[tr]).predict(X.iloc[te])
+                self.oof[fam] = o
+            self.weights = simplex_weights(self.oof, y)
+        for fam in self.families:
+            self.models[fam] = self._new(fam).fit(X, y, sample_weight=w)
+        return self
+
+    def oof_prediction(self) -> np.ndarray:
+        return sum(self.weights[f] * self.oof[f] for f in self.families)
+
+    def predict(self, X) -> np.ndarray:
+        return sum(self.weights[f] * self.models[f].predict(X) for f in self.families)

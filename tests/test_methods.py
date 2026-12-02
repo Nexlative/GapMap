@@ -42,3 +42,20 @@ def test_simplex_weights_pick_the_better_model():
     y = rng.normal(size=2000)
     w = simplex_weights({"good": y + rng.normal(0, 0.1, 2000), "bad": rng.normal(size=2000)}, y)
     assert np.isclose(sum(w.values()), 1.0) and w["good"] > 0.9
+
+
+def test_speed_stack_weights_and_prediction():
+    from sklearn.model_selection import KFold
+
+    from gapmap.methods import SpeedStack
+
+    rng = np.random.default_rng(4)
+    X = pd.DataFrame({"a": rng.random(600), "b": rng.random(600)})
+    y = 3 * X["a"] + rng.normal(0, 0.1, 600)
+    lgb_p = {"n_estimators": 50, "learning_rate": 0.1, "num_leaves": 7}
+    s = SpeedStack(lgb_p, {"n_estimators": 50, "max_depth": 3}, {"iterations": 50, "depth": 3})
+    s.fit(X, y, folds=list(KFold(3, shuffle=True, random_state=0).split(X)))
+    assert np.isclose(sum(s.weights.values()), 1.0) and set(s.models) == {"lgb", "xgb", "cat"}
+    assert np.corrcoef(s.predict(X), y)[0, 1] > 0.95 and np.corrcoef(s.oof_prediction(), y)[0, 1] > 0.9
+    only = SpeedStack(lgb_p, {}, {}, families=["lgb"]).fit(X, y, folds=list(KFold(3).split(X)))
+    assert only.weights == {"lgb": 1.0}

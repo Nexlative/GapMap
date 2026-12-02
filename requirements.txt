@@ -24,7 +24,7 @@ uvicorn[standard]>=0.29
 jinja2>=3.1
 weasyprint>=61         # needs Pango; see https://doc.courtbouillon.org/weasyprint/stable/first_steps.html
 
-# Method tests only (scripts/backtest_methods.py)
+# Speed regression stack (train_model.py; methods.SpeedStack)
 xgboost>=3.0
 catboost>=1.2
 pdfplumber>=0.11   # scripts/extract_sege.py only

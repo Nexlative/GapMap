@@ -81,8 +81,9 @@ same set; and Q4 2026 is not published yet – the result will be re-checked wit
 
 | Predictor | R² | Median absolute error |
 |---|---|---|
-| GapMap regression, calibrated (current) | **0.28** [0.26, 0.31] | 16.5 Mb/s |
-| Same model, uncalibrated | 0.23 | 14.1 Mb/s |
+| GapMap regression stack, calibrated (current) | **0.29** [0.27, 0.31] | 16.1 Mb/s |
+| Same stack, uncalibrated | 0.24 | 13.7 Mb/s |
+| LightGBM only, calibrated (before Dec 2026) | 0.28 [0.26, 0.31] | 16.5 Mb/s |
 | Previous model (own / earlier tests, dense earlier tests in training) | 0.18 | 13.5 Mb/s |
 | Training median (47 Mb/s) | −0.08 | 29.8 Mb/s |
 | Earlier-year speed of the hexagon | −0.47 | 22.4 Mb/s |
@@ -96,6 +97,15 @@ speed of a well-measured hexagon from one random earlier quarter, so the model l
 one or two old tests are worth. Variants were chosen on the 2024 → 2025 backtest, not on 2026.
 For hexagons with no own or earlier test at all the regression stays weak (R² 0.14). The map
 panel still shows measured speeds only.
+
+The speed regression is a **stack of LightGBM, XGBoost and CatBoost** (weights 0.04 / 0.29 / 0.67,
+learned on spatial out-of-fold predictions; `src/gapmap/methods.py`), adopted after the method
+tests of Dec 2026 (`scripts/backtest_methods.py`: backtest R² +0.017 [0.010, 0.024], 2026 +0.008
+[0.002, 0.014]). Inverse-propensity weighting, Empirical-Bayes rows with 3–4 tests and residual
+kriging were tested too and did not help. The "below 10 Mb/s" classifier behind the gap score
+stays LightGBM (TreeSHAP reasons). Labelling unmeasured hexagons by "predicted speed < 10 Mb/s"
+was compared with the gap bands (`scripts/compare_labelling.py`): it finds only 11% of the
+hexagons that turned out slow in 2026, so the bands stay.
 
 **Own sparse tests and earlier years.** A hexagon with 1–4 tests is "unmeasured", but those few
 tests still say something. The model therefore uses the hexagon's **own** test-weighted speed
@@ -115,8 +125,8 @@ appears when the hexagon actually has such tests.
 
 | | Current model, spatial CV | Random CV | Before own / earlier tests (spatial CV) |
 |---|---|---|---|
-| Regression R² (log download speed) | 0.60 | 0.61 | 0.32 |
-| Regression R², lowest-density 25% of hexagons | 0.48 | – | 0.11 |
+| Regression R² (log download speed) | 0.62 | 0.62 | 0.32 |
+| Regression R², lowest-density 25% of hexagons | 0.50 | – | 0.11 |
 | Median baseline R² | 0.00 | – | 0.00 |
 | "Below 10 Mb/s" classifier ROC-AUC | 0.90 | – | 0.80 |
 | Classifier PR-AUC (random baseline ≈ 0.06) | 0.38 | – | 0.16 |
@@ -161,7 +171,7 @@ flowchart LR
     D[OSM roads] --> F
     E[Copernicus DEM<br/>tested, not used] -.-> F
     G --> F[Features per hex]
-    F --> M[LightGBM<br/>spatial CV]
+    F --> M[LightGBM classifier +<br/>LGB/XGB/CatBoost speed stack<br/>spatial CV]
     M --> S[SHAP reasons]
     M --> P[Priority score]
     P --> O[Greedy max-coverage<br/>site selection, res 6]
@@ -176,7 +186,7 @@ flowchart LR
 | 2. Speed data | Ookla tiles → test-weighted mean speed per hex | `src/gapmap/ookla.py` |
 | 3. Labels | `underserved` (< 10 Mb/s), `served`, or `unmeasured` (too few tests) | `src/gapmap/labels.py` |
 | 4. Features | Distance to nearest site (any / 4G / 5G / per operator), sites within 5 km, population, roads, special land use, own sparse tests and earlier-year speed | `src/gapmap/features.py`, `src/gapmap/signals.py` |
-| 5. Model | LightGBM, validated with **spatial block cross-validation** | `src/gapmap/model.py` |
+| 5. Model | LightGBM "below 10 Mb/s" classifier (gap score) + LightGBM / XGBoost / CatBoost speed stack, validated with **spatial block cross-validation** and a forward test | `src/gapmap/model.py`, `src/gapmap/methods.py` |
 | 6. Explain | LightGBM TreeSHAP → top-3 reasons in plain language | `src/gapmap/reasons.py` |
 | 7. Siting | Greedy maximal-coverage algorithm (≥ 63% of optimum guaranteed) | `src/gapmap/siting.py` |
 | 8. App | REST API + interactive hex map + PDF report | `app/`, `src/gapmap/report.py` |

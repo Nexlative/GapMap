@@ -20,6 +20,7 @@ Rules (flag = 1):
   speed: raw / calibrated < 10 Mb/s    regression prediction (pred_download_kbps_raw / pred_download_kbps)
   speed: P10 < 10 Mb/s                 LightGBM quantile regression (alpha 0.1), same features, weights
                                        and training rows as train_model.py, not calibrated
+  combined: band AND / OR speed < 10   the band and the raw speed rule together (AND = both agree)
 "Expected": the sum of the calibrated chance – a count without labelling single hexes (the chance
 was learned on blind spots that DID get measured a year later, not on a random sample).
 "Matched": a rule that flags k hexes is compared with the k hexes of highest gap score – so the
@@ -84,6 +85,9 @@ def main() -> None:
 
     def flags(d: pd.DataFrame) -> dict[str, np.ndarray]:
         band = d["risk_band"].fillna("").to_numpy()
+        high, hm = band == "high", np.isin(band, ["high", "medium"])
+        fast = (d["pred_download_kbps_raw"] < thr).to_numpy()
+        p10 = (d["p10_kbps"] < thr).to_numpy()
         return {
             "bands: high": band == "high",
             "bands: high+medium": np.isin(band, ["high", "medium"]),
@@ -91,7 +95,13 @@ def main() -> None:
             "classifier: calibrated P >= 0.5": (d["p_slow_cal"] >= 0.5).to_numpy(),
             "speed: raw prediction < 10 Mb/s": (d["pred_download_kbps_raw"] < thr).to_numpy(),
             "speed: calibrated prediction < 10 Mb/s": (d["pred_download_kbps"] < thr).to_numpy(),
-            "speed: P10 < 10 Mb/s": (d["p10_kbps"] < thr).to_numpy(),
+            "speed: P10 < 10 Mb/s": p10,
+            # combined: band AND speed rule agree (more certain) / either of them (wider net)
+            "combined: high AND speed < 10": high & fast,
+            "combined: high+medium AND speed < 10": hm & fast,
+            "combined: high AND P10 < 10": high & p10,
+            "combined: high OR speed < 10": high | fast,
+            "combined: high+medium OR speed < 10": hm | fast,
         }
 
     later = pd.read_parquet(inter / f"ookla_fixed_{a.year}_r{res}.parquet", columns=["h3", "tests", "download_kbps"])
@@ -127,7 +137,7 @@ def main() -> None:
         for name, fl in flags(sub).items():
             rows.append({"subset": subset, "rule": name, **rule_metrics(fl, s, pp),
                          **boot_ci(fl, s, pp, a.n_boot, seed)})
-            if name.startswith(("speed", "classifier")):
+            if name.startswith(("speed", "classifier", "combined")):
                 ref = top_k(sc, int(fl.sum()))
                 rng = np.random.default_rng(seed)
                 diffs = []
