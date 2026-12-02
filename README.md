@@ -250,6 +250,8 @@ python scripts/select_sites.py                         # 50 expansion zones -> s
 # forward test: 2026 quarters (download_ookla.py --year 2026 --quarter 1..3, combine_ookla.py --year 2026)
 python scripts/validate_forward.py                     # -> validation_forward_2026*.csv (shown in the map panel)
 python scripts/validate_provinces.py                   # province check vs BTK (+ TÜİK if data/reference/tuik_province_2025.csv exists)
+python scripts/build_districts.py                      # district of every hex (geoBoundaries ADM2) -> districts_r8.parquet
+python scripts/validate_districts.py                   # district check: WorldPop vs TÜİK, data / model vs SEGE-2022
 python scripts/compare_signals.py                      # optional (~5 min): own / neighbour / earlier-test ablation -> signal_ablation.csv
 
 # 7) run the app
@@ -275,7 +277,8 @@ uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8
 | [WorldPop](https://www.worldpop.org) | Population per 100 m cell | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org) via [Geofabrik](https://download.geofabrik.de/europe/turkey.html) | Roads, settlements, schools | ODbL |
 | [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) | Elevation, slope | Copernicus licence |
-| [geoBoundaries](https://www.geoboundaries.org) | Country / province outlines | see dataset page |
+| [geoBoundaries](https://www.geoboundaries.org) | Country / province / district outlines | see dataset page (ADM2: ODbL) |
+| [SEGE-2022](https://www.geka.gov.tr/uploads/news_v/sege-2022.pdf) (Sanayi ve Teknoloji Bakanlığı) | District development index – validation only | public report |
 | [Mozilla Location Service](https://archive.org/details/MLS_Full_Cell_Export_Final) final cell export (2014–2024) | Cell registry (layer, under test) | CC0 |
 | [Overture Maps](https://overturemaps.org) buildings | Building count and footprint per hex (layer, under test) | CDLA-Permissive-2.0 (OSM parts ODbL) |
 | [GHSL R2023A](https://human-settlement.emergency.copernicus.eu/) | Built-up height and volume (layer, under test) | CC BY 4.0 |

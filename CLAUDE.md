@@ -83,6 +83,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | VIIRS night lights (layer, not a feature yet; EOG file by hand in `data/raw/viirs/`) | `python scripts/build_viirs.py` (~1.5 min) | `viirs_tur_<year>.tif`, `viirs_r{res}.parquet` |
 | Cell registry (MLS + OpenCelliD; layer) | `python scripts/build_towers.py` (~1.5 min; MLS archive in `data/raw/mls/`) | `mls_tur.parquet`, `cells_registry.parquet`, `lte_sites.parquet` |
 | OSM power / rail / motorway / telecom / public (layer) | `python scripts/build_osm_infra.py` (~3 min, cached) | `osm_infra_*.parquet`, `osm_infra_r{res}.parquet` |
+| Districts (ADM2) | `python scripts/build_districts.py` (~10 s) | `districts_r{res}.parquet` (h3, district_key, district, district_province) |
+| District check vs TÜİK / SEGE-2022 | `python scripts/validate_districts.py` | `validation_districts{,_corr,_tiers}.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -401,6 +403,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
    (`feature/map-layers`, branched from `feature/hex-context`; see "Map layers" above).
 7. District level (geoBoundaries ADM2) + comparison with SEGE (Sanayi ve Teknoloji Bakanlığı
    district socio-economic development index): readable for municipalities, external validation.
+   Data + validation done (`feature/districts`, Dec 2026); district names in the panel / report
+   come in the app step.
 8. Population check: VIIRS night lights, building footprints, district-level TÜİK population
    (also test both as model features on the backtest).
 9. Investment: line of sight to cell sites (DEM), per-zone technology rule set (fibre / FWA 4G-5G /
@@ -475,6 +479,18 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   coordinates were not taken (not verifiable here). Mobile upload / latency already exist in the
   feature table (`mobile_upload_kbps`, `mobile_latency_ms`) but only 6.6% of fixed-unmeasured
   inhabited hexes have mobile tests.
+- Districts (Dec 2026, `districts.py`): geoBoundaries ADM2 = 973 districts (OSM names; keys via
+  `district_key`, aliases Imbros / Prince Islands / Karakeçeli; "Gediz Merkez" is Gediz, not a
+  centre). Reference tables `sege_2022_district.csv` (from the SEGE-2022 PDF, tiers 67 / 173 / 175 /
+  215 / 222 / 121) and `tuik_district_2025.csv` (nufusu.com, sums exact). **SEGE contains ADSL
+  subscriptions per household (loading 0.90)** → SEGE vs broadband measures is "external", not
+  independent. Results: WorldPop / TÜİK Spearman 0.997, median ratio 1.02, 84% within ±10%
+  (outliers small or special: Termal 2.31, Ardanuç 2.12, Antakya 1.40 post-earthquake, Marmara
+  0.64). Spearman with SEGE score (973 districts): tests per person 0.81, measured share 0.83,
+  measured speed 0.60, gap-weighted share −0.61, high-band share −0.31, slow share among measured
+  0.02 (n.s.; many districts have 0). By tier 1 → 6 (population-weighted): measured share 96.5 →
+  27.7%, slow among measured 0.0 → 4.9%, gap-weighted share 0.3 → 15.0%, high band 0.0 → 4.8%,
+  tests per 100 people 9.4 → 0.7 – monotone in every step.
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):
