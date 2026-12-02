@@ -647,6 +647,25 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   Not taken from Burak: Mb/s from `_engineered_fwa_mbps`, his "rural credit" on Hata, CAPEX utility,
   72-ray wave fronts.
 
+- **4.5G / 5G profiles (user choice 3 Dec 2026, branch `feature/rf-5g`):** config `rf.profiles` now has
+  lte800, lte1800, **lte_ca** ("4.5G (LTE-A), 800 + 1800 MHz": `carriers`, `rf.resolve_profile`;
+  coverage = the 800 MHz anchor, extra column / table row "Aggregation possible" = every carrier
+  usable; capacity not computed), **nr700** (5G n28, Hata, 10 MHz / 52 resource blocks) and **nr3500**
+  (5G n78, 100 MHz / 273 RB, EIRP 74 dBm = ASSUMED massive-MIMO beam gain applied to every hex).
+  RSRP per resource element uses `resource_blocks` (TS 36.101 / TS 38.101-1 values). 3.5 GHz uses
+  **3GPP TR 38.901** (`rf.tr38901_loss_db`; formulas transcribed from ETSI TR 138 901 V17.0.0 Table
+  7.4.1-1 / 7.4.2-1, checked by hand: UMa NLOS 1 km 3.5 GHz = 141.66 dB): RMa for open hexes, UMa
+  for town / city hexes, h = 5 m, W = 20 m, LOS / NLOS weighted **in dB** by the LOS probability when
+  the DEM path is clear (expected power let a 1.8% LOS chance lower the loss ~8 dB), NLOS + knife
+  edge when blocked, min distance 200 m like Hata (else the site's own hex got −40 dBm). Model
+  comparison at 800 MHz: UMa ≈ Hata urban (1800 MHz 1 km 135.4 vs 136.2 dB), but RMa loses 8–23 dB
+  more than Hata's open-area formula at 0.5–3 km → 3.5 GHz vs low bands is only roughly comparable
+  in open land (said in the panel note). Flat-terrain reach (mast 30 m, good / fair edge): 800 MHz
+  open 4.5 / 8.7 km, 700 MHz 4.8 / 9.2 km, 3.5 GHz open 1.2 / 1.7 km, town 0.4 / 0.7 km. Bands =
+  same rule-of-thumb levels for LTE RSRP and NR SS-RSRP. Profiles listed in `/api/summary` →
+  `rf_profiles`. No 5G site data exists (no "5G sites" layer); upgrade = adding the layer to an
+  existing 4G site.
+
 **Roadmap (user, 2 Dec 2026; one branch per item, the user opens and merges the PRs):**
 1. Model improvement – done (`feature/model-backtest`, nothing adopted, see section 7).
 2. Sparse status – done (`feature/sparse-status`).

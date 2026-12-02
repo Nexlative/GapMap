@@ -17,7 +17,7 @@ Endpoints
   GET /api/province/{name}                province summary + outline
   GET /api/tiles/nightlights/{z}/{x}/{y}.png   VIIRS night-light tiles (local raster)
   GET /api/tiles/hexes/{z}/{x}/{y}.png?hide=&style=fill|outline   res-8 hex categories as raster tiles (3D view)
-  GET /api/simulate?lat=&lon=&profile=       illustrative 4G coverage scenario (new site vs upgrade, backhaul)
+  GET /api/simulate?lat=&lon=&profile=       illustrative 4G / 4.5G / 5G coverage scenario (new site vs upgrade, backhaul)
   GET /api/coverage?lat=&lon=&profile=       signal bands around one site
   GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
   GET /report/zone/{rank}.pdf             same as a PDF file (needs WeasyPrint + Pango)
@@ -176,7 +176,8 @@ def summary():
         data.cache["summary"] = {**webdata.summary(data),
                                  "night_year": int(viirs.stem.split("_")[-1]) if viirs else None,
                                  "pdf_available": _pdf_available(),
-                                 "streetview_viewer": streetview_available()}
+                                 "streetview_viewer": streetview_available(),
+                                 "rf_profiles": {k: v["label"] for k, v in cfg.get("rf", {}).get("profiles", {}).items()}}
     return data.cache["summary"]
 
 
@@ -298,7 +299,8 @@ def _rf():
 
 
 def _rf_profile(profile: str) -> dict:
-    p = cfg.get("rf", {}).get("profiles", {}).get(profile)
+    from gapmap import rf
+    p = rf.resolve_profile(cfg.get("rf", {}).get("profiles", {}), profile)
     if p is None:
         raise HTTPException(400, f"unknown profile {profile!r}; use one of {sorted(cfg['rf']['profiles'])}")
     return p
@@ -311,8 +313,9 @@ def _check_point(lat: float, lon: float):
 
 @app.get("/api/simulate")
 def simulate(lat: float, lon: float, profile: str = "lte800"):
-    """Illustrative coverage scenario: a new 4G site at (lat, lon) vs upgrading a nearby existing
-    4G site; signal bands per inhabited hex, backhaul line of sight. No speeds, no costs."""
+    """Illustrative coverage scenario: a new 4G / 4.5G / 5G site at (lat, lon) vs adding the same
+    layer to a nearby existing 4G site; signal bands per inhabited hex, backhaul line of sight.
+    No speeds, no costs."""
     from gapmap import rf
     _check_point(lat, lon)
     p = _rf_profile(profile)
