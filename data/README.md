@@ -20,6 +20,13 @@ Same site, ADM1 level: <https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM
 `gjDownloadURL` link, save as `data/external/turkey_adm1.geojson`. Used to attach BTK province
 statistics (`data/reference/btk_province_2025.csv`) to every hex.
 
+### District outlines – `external/turkey_adm2.geojson`
+Same site, ADM2 level: <https://www.geoboundaries.org/api/current/gbOpen/TUR/ADM2/> → `gjDownloadURL`
+(973 districts, from OSM, ODbL). Some OSM names differ from the official ones ("Imbros", "Prince
+Islands", "Gediz Merkez"); `gapmap.districts.district_key` maps all 973 to the SEGE / TÜİK list.
+SEGE-2022 report PDF (only to re-extract `data/reference/sege_2022_district.csv`):
+<https://www.geka.gov.tr/uploads/news_v/sege-2022.pdf> → `raw/sege/sege-2022.pdf`.
+
 ## 2. Ookla Speedtest tiles – `scripts/download_ookla.py`
 Quarterly Parquet files, fixed and mobile, zoom-16 tiles (~610 m).
 Fields: `quadkey, tile, tile_x, tile_y, avg_d_kbps, avg_u_kbps, avg_lat_ms, avg_lat_down_ms,
