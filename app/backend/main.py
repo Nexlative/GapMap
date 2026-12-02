@@ -260,13 +260,14 @@ def _hex_tiles():
 
 @app.get("/api/tiles/hexes/{z}/{x}/{y}.png")
 def hex_tile(z: int, x: int, y: int, hide: str = Query("", max_length=80),
-             style: str = Query("fill", pattern="^(fill|outline)$")):
-    """Res-8 hex categories as 512 px raster tiles for the 3D terrain view (204 = no hex in the tile).
-    style=outline: coloured outlines over a faint tint, used on the satellite background."""
+             style: str = Query("fill", pattern="^(fill|outline)$"), emph: bool = False):
+    """Res-8 hex categories as 512 px raster tiles (204 = no hex in the tile): the 3D terrain view,
+    and the 2D country view with a coverage filter (emph=1: bigger opaque dots at small zooms).
+    style=outline: coloured outlines over a faint tint, used on the photo-like backgrounds."""
     if not (0 <= z <= 16 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
         raise HTTPException(400, "tile out of range")
     hidden = frozenset(c for c in hide.split(",") if c in webdata.CATEGORIES)
-    png = _hex_tiles().png(z, x, y, hidden, style == "outline")
+    png = _hex_tiles().png(z, x, y, hidden, style == "outline", emph)
     if png is None:
         return Response(status_code=204)
     return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
