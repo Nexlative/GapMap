@@ -57,7 +57,8 @@ def get_data() -> webdata.MapData:
 def _night_lights():
     from gapmap.tiles import NightLights, find_viirs
     path = find_viirs(cfg["paths"]["interim"])
-    return NightLights.from_tif(path) if path else None
+    # clipped to the country outline: the layer shows Türkiye's shape, not its bounding box
+    return NightLights.from_tif(path, clip=cfg["paths"].get("boundary")) if path else None
 
 
 @lru_cache(maxsize=1)
@@ -186,7 +187,7 @@ def province(name: str):
 
 @app.get("/api/tiles/nightlights/{z}/{x}/{y}.png")
 def night_light_tile(z: int, x: int, y: int):
-    """VIIRS VNL night lights as map tiles (transparent outside the raster window: 204)."""
+    """VIIRS VNL night lights as map tiles, clipped to Türkiye (transparent outside; 204 = no pixel)."""
     nl = _night_lights()
     if nl is None:
         raise HTTPException(503, "No VIIRS raster - run scripts/build_viirs.py")

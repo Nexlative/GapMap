@@ -3,7 +3,9 @@
 The window (scripts/build_viirs.py -> data/interim/viirs_tur_<year>.tif, EPSG:4326, 15 arc-seconds)
 covers Türkiye's bounding box. Every tile pixel takes the nearest raster pixel (no resampling: at
 the map's zoom levels a raster pixel is >= 1 tile pixel up to about zoom 9). Colour = a dark
-"black marble" ramp on a log scale; outside the window the tile is transparent.
+"black marble" ramp on a log scale; outside the window the tile is transparent. With a country
+outline (from_tif(..., clip=...)) only pixels inside Türkiye are drawn, so the layer is the
+country's shape instead of its bounding-box rectangle (user feedback, Dec 2026).
 """
 from __future__ import annotations
 
@@ -42,18 +44,28 @@ def tile_lonlat(z: int, x: int, y: int) -> tuple[np.ndarray, np.ndarray]:
 class NightLights:
     """Tiles from a north-up EPSG:4326 raster (loaded once)."""
 
-    def __init__(self, data: np.ndarray, west: float, north: float, res_deg: float):
+    def __init__(self, data: np.ndarray, west: float, north: float, res_deg: float,
+                 mask: np.ndarray | None = None):
         self.data, self.west, self.north, self.res = data, west, north, res_deg
         self.h, self.w = data.shape
+        self.mask = mask                      # bool (h, w): pixels to draw; None = the whole window
 
     @classmethod
-    def from_tif(cls, path: Path) -> "NightLights":
+    def from_tif(cls, path: Path, clip: Path | None = None) -> "NightLights":
+        """clip = polygon file (e.g. the ADM0 GeoJSON); pixels touching it are drawn."""
         import rasterio
         with rasterio.open(path) as r:
             a = r.read(1).astype(np.float32)
             if r.nodata is not None:
                 a[a == r.nodata] = np.nan
-            return cls(a, r.bounds.left, r.bounds.top, r.res[0])
+            mask = None
+            if clip is not None and Path(clip).exists():
+                import geopandas as gpd
+                from rasterio.features import geometry_mask
+                shapes = gpd.read_file(clip).to_crs(r.crs).geometry
+                mask = geometry_mask(shapes, out_shape=a.shape, transform=r.transform, invert=True,
+                                     all_touched=True)
+            return cls(a, r.bounds.left, r.bounds.top, r.res[0], mask)
 
     @property
     def bounds(self) -> tuple[float, float, float, float]:
@@ -67,10 +79,15 @@ class NightLights:
         cin, rin = (col >= 0) & (col < self.w), (row >= 0) & (row < self.h)
         if not cin.any() or not rin.any():
             return None
-        vals = self.data[np.clip(row, 0, self.h - 1)[:, None], np.clip(col, 0, self.w - 1)[None, :]]
+        r, c = np.clip(row, 0, self.h - 1)[:, None], np.clip(col, 0, self.w - 1)[None, :]
+        inside = rin[:, None] & cin[None, :]
+        if self.mask is not None:
+            inside = inside & self.mask[r, c]
+            if not inside.any():
+                return None
         out = np.zeros((TILE, TILE, 4), np.uint8)
-        out[..., :3] = colourise(vals)
-        out[..., 3] = np.where(rin[:, None] & cin[None, :], 255, 0)
+        out[..., :3] = colourise(self.data[r, c])
+        out[..., 3] = np.where(inside, 255, 0)
         return out
 
     @lru_cache(maxsize=2048)
