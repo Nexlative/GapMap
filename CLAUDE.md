@@ -78,6 +78,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Province check vs BTK / TÜİK | `python scripts/validate_provinces.py` (TÜİK part only if `data/reference/tuik_province_2025.csv` exists) | `validation_provinces.csv`, `validation_provinces_corr.csv` |
 | Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
 | **Feature selection (use this for new features)** | `python scripts/backtest_features.py [--only NAME ...]` (~30 s + ~10 s per candidate) | `backtest_features.csv`, `backtest_features_ci.csv` |
+| Overture buildings (layer, not a feature yet) | `python scripts/build_buildings.py` (~8 min, DuckDB on S3) | `buildings_r{res}.parquet` (n_buildings, building_m2, n_buildings_osm) |
+| GHSL + Meta RWI (layer, not a feature yet) | `python scripts/download_ghsl_rwi.py` → `python scripts/build_ghsl_rwi.py` (~4 min) | `ghsl_r{res}.parquet`, `rwi_r{res}.parquet` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -402,6 +404,56 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
    satellite by density, distance to city and road, LoS; in line with Oughton's techno-economic
    work – verify the papers before citing), rough cost and cost per covered person with explicit
    unit-cost assumptions, zone ranking by gap and by cost per person.
+   **Superseded for cost (2 Dec 2026):** no dollar / cost model; see "Burak's repo" below.
+
+**Burak's repo – integration decision (user, 2 Dec 2026).** Burak built a separate version:
+`..\GapMap-Turkiye-burak` = github.com/brkevrn/GapMap-Turkiye (MIT, same team, res 9). It is a
+**read-only reference**: never edit, commit to, or bulk-copy it. **This repo is the base**; parts of
+Burak's are ported one by one, adapted to res 8. Commits with ported code end with
+`Co-authored-by: Burak Evren <56479605+brkevrn@users.noreply.github.com>`.
+- Rule: every new model feature or method is tested with `compare_features.py` (spatial CV) and
+  `validate_forward.py` (2026, paired bootstrap CIs); no clear forward gain → not in the model.
+  (Select on the 2024 → 2025 backtest as before, confirm on 2026.)
+- Take: data layers (Overture buildings; MLS + OpenCelliD + OSM tower registry; VIIRS; GHSL; Meta
+  RWI; schools / health / public buildings; telecom infrastructure; distances to power lines,
+  railways, motorways; mobile upload / latency). Method trials (IPW, Empirical Bayes with min 3
+  tests, 8-quarter panel, kriging, P10–P90 via CQR, CatBoost / XGBoost / stacking). App (Street
+  View / Mapillary – done, address search, school / health icons, satellite and night-light
+  layers, telecom infrastructure layer, 3D terrain, cell stations drawn as approximate areas,
+  WeasyPrint PDF via MSYS2 Pango on Windows, workspace persistence). RF simulator
+  (`rf_propagation.py`, `simulator.py`, `placement_ai.py`: new station / upgrade, line of sight,
+  backhaul check) **without dollars or costs**, with the UI note "illustrative mobile coverage
+  scenario, tower positions are estimates".
+- Do not take: res 9; `economics.py` cost model. Investment advice stays with our
+  `select_sites.py`, at most a simple technology label per zone (FWA / new station / fibre).
+- Test first, decide later: labelling by regression speed vs the current classifier bands on the
+  2026 forward set (recall, precision, slow hexes caught). **Do not change the status logic
+  before the user has seen the result.**
+- Order: data layers → feature test → method test → app → RF simulator (one branch per step).
+  Planned branches: `feature/data-buildings-lights` (Overture, VIIRS, GHSL, RWI),
+  `feature/data-infra` (towers, telecom, power / rail / motorway, public buildings, mobile
+  upload / latency), `feature/districts` (ADM2, SEGE, district TÜİK), `feature/feature-test-2`,
+  `feature/method-tests` (labelling comparison first), `feature/app-search-layers`,
+  `feature/pdf-weasyprint`, `feature/rf-simulator`.
+- User answers (2 Dec 2026): VIIRS = current EOG annual product (free EOG account, credentials in
+  `.env`, not Burak's 2016 WorldPop covariate); download the MLS archive; placement = Burak's
+  rule (`derive_ground_truth_action`) used directly, no LightGBM layer trained on its labels; try
+  3D terrain once more (Burak draws hexes as raster tiles, which can drape) – if it fails again,
+  move on; the user installs MSYS2; switch the DEM to Copernicus GLO-30 and compare with GLO-90.
+- Checked (2 Dec 2026): (1) Burak's "643,512 operator cell sites" are not physical towers: the
+  dedup key is (operator, radio, area, eNodeB-or-cell) over the 10-year MLS archive (2014–24) +
+  OpenCelliD + OSM masts – only LTE sectors are merged (cell // 256); GSM / UMTS cells stay one row
+  each, and one mast counts once per operator and per technology. On our OpenCelliD table the same
+  key turns 20,164 cells into 9,849 entries. (2) Res 9 with Burak's 1-to-1 centroid join: an Ookla
+  tile (≈ 479 m, 0.229 km² at 38.4° N) is ≈ 2.2 res-9 hexes, so **47.7% of inhabited res-9 hexes
+  whose centre lies in a measured 2025 tile get no test at all** (47.5% of their 70.35 M people;
+  same share for ≥ 5 tests). At res 8 the share is 0.0%.
+- Layer facts (Dec 2026, res 8): Overture 2026-11-18.0 = 20.87 M buildings in the grid, 27.2% OSM,
+  rest Microsoft ML; inhabited hexes without a building 5.5% (OSM only 72.6%); buildings per 1,000
+  people by province 70 (İstanbul) – 643 (Ardahan), 9.2× (OSM only 62×) → much less mapping bias,
+  the rest looks like apartments vs village houses. GHSL: built pixels in only 66.2% of inhabited
+  hexes (small villages are 0); Spearman with population: volume 0.79, height 0.62, RWI 0.36.
+  RWI (82,845 tiles) reaches every hex within 30 km.
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):
