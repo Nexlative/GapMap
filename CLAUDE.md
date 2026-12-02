@@ -20,9 +20,9 @@ decisions, numbers and working rules.
 - Be honest and precise. Never invent numbers, sources or results. Verify by running code.
   Say clearly when something is a guess, untested, or a limitation.
 - The user wants to diagnose problems independently first; explain *why* something failed.
-- **Git: the user opens and merges pull requests himself.** Do not `git push`, open PRs or merge
-  unless he explicitly asks in that session. Preparing changes on a local branch and committing
-  is fine when asked.
+- **Git (user, 2 Dec 2026): Claude commits, pushes the finished branch and writes the PR
+  description** (markdown file, path given to the user). **The user opens and merges the PRs
+  himself** – never run `gh pr create`, merge or close PRs.
 - Ask before long-running or destructive commands (deleting data, re-downloading, force push).
 
 ## 3. Environment (user's machine)
@@ -45,7 +45,7 @@ decisions, numbers and working rules.
 1. `git checkout main && git pull`
 2. `git checkout -b feature/<short-name>` (new, never-used name)
 3. change → `pytest` → `git add <files>` → `git commit -m "..."`
-4. user pushes and opens the PR, merges, deletes the branch.
+4. `git push -u origin <branch>` + PR description → the user opens the PR, merges, deletes the branch.
 - Never push new commits to a branch whose PR is already merged (it happened once: the commit
   did not reach main and needed a second PR).
 - Never commit data, models, `.env` (all in `.gitignore`). Small reference tables live in
@@ -81,6 +81,8 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Overture buildings (layer, not a feature yet) | `python scripts/build_buildings.py` (~8 min, DuckDB on S3) | `buildings_r{res}.parquet` (n_buildings, building_m2, n_buildings_osm) |
 | GHSL + Meta RWI (layer, not a feature yet) | `python scripts/download_ghsl_rwi.py` → `python scripts/build_ghsl_rwi.py` (~4 min) | `ghsl_r{res}.parquet`, `rwi_r{res}.parquet` |
 | VIIRS night lights (layer, not a feature yet; EOG file by hand in `data/raw/viirs/`) | `python scripts/build_viirs.py` (~1.5 min) | `viirs_tur_<year>.tif`, `viirs_r{res}.parquet` |
+| Cell registry (MLS + OpenCelliD; layer) | `python scripts/build_towers.py` (~1.5 min; MLS archive in `data/raw/mls/`) | `mls_tur.parquet`, `cells_registry.parquet`, `lte_sites.parquet` |
+| OSM power / rail / motorway / telecom / public (layer) | `python scripts/build_osm_infra.py` (~3 min, cached) | `osm_infra_*.parquet`, `osm_infra_r{res}.parquet` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -459,6 +461,20 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   RWI (82,845 tiles) reaches every hex within 30 km. VIIRS VNL 2025 (average_masked): every res-8
   hex has ≥ 4 pixel centres; 88.7% of inhabited hexes lit (99.8% of people); Spearman with population
   0.75, with fixed tests 0.48; 91 pixels > 1,000 nW (flares) clipped to 1,000.
+- Cell registry (Dec 2026, `towers.py`): MLS 769,072 + OpenCelliD 20,164 → 747,763 unique cells
+  in Turkey (UMTS 450,872, LTE 177,624, GSM 119,232, NR 35). **Burak's key on this registry gives
+  623,966** – so his 643,512 = this + OSM masts, i.e. mostly single 2G / 3G cells. LTE grouped by
+  eNodeB = **42,983 sites** (Turkcell 15,526, Vodafone 15,721, Türk Telekom 11,736); position spread
+  median 0.52 km, 90th pct 5.4 km. **Stale:** 82% of cells were last seen 2015–2020 (MLS ended
+  2024). East of 36° E: 8.8% of cells / 10.7% of LTE sites (OpenCelliD alone 2.4%; 28% of people).
+  The model still uses `opencellid_tur.parquet`; registry candidates go to the feature test.
+- OSM infrastructure (`osm_infra.py`): power lines 74,788 km, railways 16,023 km, motorways
+  9,768 km; communication masts 8,403, substations 4,421, telecom exchanges 57; public
+  institutions 12,558 (government offices 4,830, police 1,698, post 1,596, town halls 936 – fewer
+  than Turkey's municipalities → lower bounds). Burak's hard-coded IXP / cable-landing / data-centre
+  coordinates were not taken (not verifiable here). Mobile upload / latency already exist in the
+  feature table (`mobile_upload_kbps`, `mobile_latency_ms`) but only 6.6% of fixed-unmeasured
+  inhabited hexes have mobile tests.
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):

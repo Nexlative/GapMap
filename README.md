@@ -243,6 +243,8 @@ python scripts/build_buildings.py                      # optional (~8 min, netwo
 python scripts/download_ghsl_rwi.py                    # optional: GHSL height / volume tiles + Meta RWI CSV
 python scripts/build_ghsl_rwi.py                       #   -> ghsl_r8.parquet, rwi_r8.parquet (not model features yet)
 python scripts/build_viirs.py                          # optional: VIIRS night lights (EOG file by hand, see data/README.md)
+python scripts/build_towers.py                         # optional: MLS + OpenCelliD cell registry, LTE eNodeB sites
+python scripts/build_osm_infra.py                      # optional: OSM power / rail / motorway / telecom / public -> osm_infra_r8.parquet
 python scripts/build_features.py                       # re-run: adds the OSM (and terrain) columns
 python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
 # forward test: 2026 quarters (download_ookla.py --year 2026 --quarter 1..3, combine_ookla.py --year 2026)
@@ -274,6 +276,7 @@ uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8
 | [OpenStreetMap](https://www.openstreetmap.org) via [Geofabrik](https://download.geofabrik.de/europe/turkey.html) | Roads, settlements, schools | ODbL |
 | [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) | Elevation, slope | Copernicus licence |
 | [geoBoundaries](https://www.geoboundaries.org) | Country / province outlines | see dataset page |
+| [Mozilla Location Service](https://archive.org/details/MLS_Full_Cell_Export_Final) final cell export (2014–2024) | Cell registry (layer, under test) | CC0 |
 | [Overture Maps](https://overturemaps.org) buildings | Building count and footprint per hex (layer, under test) | CDLA-Permissive-2.0 (OSM parts ODbL) |
 | [GHSL R2023A](https://human-settlement.emergency.copernicus.eu/) | Built-up height and volume (layer, under test) | CC BY 4.0 |
 | [VIIRS night lights, EOG VNL V2](https://eogdata.mines.edu/products/vnl/) | Night-time radiance (layer, under test) | CC BY 4.0 |
