@@ -272,9 +272,11 @@ python scripts/compare_signals.py                      # optional (~5 min): own 
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
 ```
 > Zone reports open at `http://127.0.0.1:8000/report/zone/1` (or "Open report" in the zone panel);
-> use the browser's **Print → Save as PDF**. Direct PDF rendering (`/report/zone/1.pdf`) is optional
-> and needs WeasyPrint with the Pango library – on Windows, follow the
-> [WeasyPrint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html).
+> use **Download PDF** or the browser's **Print → Save as PDF**. Direct PDF rendering
+> (`/report/zone/1.pdf`) needs WeasyPrint with the Pango library. On Windows install
+> [MSYS2](https://www.msys2.org/) to `C:\msys64` and run `pacman -S mingw-w64-ucrt-x86_64-pango`
+> in its shell; the app finds `C:\msys64\ucrt64\bin` by itself (or set `WEASYPRINT_DLL_DIRECTORIES`).
+> Without Pango the PDF route answers 501 and the HTML report still works.
 
 ## Documentation
 | Document | What it covers |
@@ -334,7 +336,7 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
       OpenCelliD, approximate area) and OSM masts / exchanges, "the speed model agrees" note on
       high-gap hexes; map settings kept in the browser; `?bg=satellite|night`, `?layers=lte,telecom`
 - [x] "Why this zone?" report: 2-page A4 page per zone (`/report/zone/<rank>`, browser → Save as PDF;
-      `/report/zone/<rank>.pdf` renders directly once WeasyPrint + Pango are installed)
+      `/report/zone/<rank>.pdf` renders directly with WeasyPrint + Pango, e.g. MSYS2 on Windows)
 - [ ] Final report and demo
 
 ## Team

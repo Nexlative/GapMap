@@ -71,3 +71,22 @@ def test_zone_districts_shares():
     assert [n for n, _ in d["names"]] == ["A", "B"] and d["more"] == 2
     assert abs(d["names"][0][1] - 0.8) < 1e-9                      # 80 of the 100 people with a district
     assert zone_districts(inside.drop(columns="district")) is None
+
+
+def test_pdf_link_and_msys2_pango(monkeypatch, tmp_path):
+    from gapmap import report
+
+    data, _ = _data()
+    ctx = {"z": zone_report.report_data(data, 1), "metrics": {"cv_roc": 0.8, "fwd_roc": 0.69}}
+    assert "Download PDF" not in render_html(ctx)
+    assert 'href="/report/zone/1.pdf"' in render_html({**ctx, "pdf_available": True})
+    # an explicit WEASYPRINT_DLL_DIRECTORIES wins; otherwise the first MSYS2 folder with Pango is used
+    monkeypatch.setattr(report.os, "name", "nt")
+    monkeypatch.setenv("WEASYPRINT_DLL_DIRECTORIES", "X:/mine")
+    assert report.use_msys2_pango() == "X:/mine"
+    monkeypatch.delenv("WEASYPRINT_DLL_DIRECTORIES")
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "libpango-1.0-0.dll").write_bytes(b"")
+    monkeypatch.setattr(report, "PANGO_DIRS", [str(tmp_path / "a"), str(tmp_path / "b")])
+    assert report.use_msys2_pango() == str(tmp_path / "b")
+    assert report.os.environ["WEASYPRINT_DLL_DIRECTORIES"] == str(tmp_path / "b")

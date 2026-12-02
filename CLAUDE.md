@@ -35,9 +35,11 @@ decisions, numbers and working rules.
 - `pytest` must pass before every commit (76 tests as of the hex context).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
-- WeasyPrint (PDF reports) needs Pango on Windows – not installed (user decision, Dec 2026: HTML
-  report + browser "Save as PDF" for now, maybe Pango later). Headless Edge `--print-to-pdf` is
-  how to check the printed layout here.
+- WeasyPrint (PDF reports) needs Pango on Windows: installed with MSYS2 (`C:\msys64`,
+  `pacman -S mingw-w64-ucrt-x86_64-pango`, Dec 2026). `report.use_msys2_pango()` sets
+  `WEASYPRINT_DLL_DIRECTORIES` to `C:\msys64\ucrt64\bin` (PATH untouched; an existing value wins).
+  Check the printed layout with BOTH engines: WeasyPrint (`/report/zone/<rank>.pdf`) and headless
+  Edge `--print-to-pdf` (the browser's "Save as PDF").
 - httpx2 is a real PyPI package (pydantic/httpx2); Starlette's TestClient prefers it. Do not
   change it back to httpx.
 
@@ -437,7 +439,14 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     of 128 vs high band 37.1%).
   - Map settings (layers, background, hex opacity, hidden categories / services / operators) are
     kept in localStorage (`gapmap.settings.v1`); `?layers=` and `?bg=` override them.
-  - Not done here: WeasyPrint.
+- **PDF via WeasyPrint (Dec 2026, branch `feature/pdf-weasyprint`):** WeasyPrint 70 + MSYS2 Pango.
+  `/report/zone/<rank>.pdf` ~0.8 s per report (plus the data load on the first call); the report
+  toolbar shows "Download PDF" and the zone panel a "PDF" button when `pdf_available` (also in
+  `/api/summary`). Same template for both engines; two fixes for WeasyPrint: the header's left
+  block gets `flex: 1 1 auto` (WeasyPrint shrank it and wrapped the h1 of zone 19), and the reason
+  rows are tighter (`table.reasons`, 0.7 mm padding, 1.6 mm bar) – zone 19 (land-use warning + 6
+  reasons) went to 3 pages. Now all 50 reports are exactly 2 A4 pages in WeasyPrint AND Edge.
+  Fonts in the WeasyPrint PDF: Segoe UI via fontconfig, as in Edge.
 - **3D terrain view (Dec 2026, branch `feature/terrain-3d`):** Layers → "3D terrain view" (or
   `?view=3d`, not kept in localStorage). MapLibre `setTerrain` on its own raster-dem source
   (`dem3d`, same AWS terrarium tiles as the hillshade, exaggeration 1.5), pitch 60, zoom ≥ 9.5.
