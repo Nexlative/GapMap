@@ -85,6 +85,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | OSM power / rail / motorway / telecom / public (layer) | `python scripts/build_osm_infra.py` (~3 min, cached) | `osm_infra_*.parquet`, `osm_infra_r{res}.parquet` |
 | Districts (ADM2) | `python scripts/build_districts.py` (~10 s) | `districts_r{res}.parquet` (h3, district_key, district, district_province) |
 | District check vs TÜİK / SEGE-2022 | `python scripts/validate_districts.py` | `validation_districts{,_corr,_tiers}.csv` |
+| Method tests (IPW, EB, XGBoost / CatBoost / stack, kriging) | `python scripts/backtest_methods.py [--only NAME ...]` (~15 min) | `backtest_methods{,_ci,_labelling}.csv` |
 | Labelling rules vs bands (report only) | `python scripts/compare_labelling.py` (~1 min) | `labelling_2026{,_matched,_country}.csv` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
@@ -532,6 +533,29 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   P10 flags 70% of blind spots. Count without labels: sum of p_slow_cal = 592 expected slow hexes
   vs 577 real (people 111 k vs 90 k, +23%); nationwide that would be ~32 k hexes / 1.90 M people
   in unmeasured hexes – an extrapolation (calibration learned on blind spots that got measured).
+- **Method tests (Dec 2026, branch `feature/method-tests`, `src/gapmap/methods.py` ported from
+  Burak's calibration.py / kriging.py / ensemble.py, `scripts/backtest_methods.py`).** User asked
+  (2 Dec 2026): "if Burak's R² is better, continue with it". Burak's README R²(log) 0.407 is res-9
+  spatial block CV on measured hexes – NOT comparable with ours (different resolution, features,
+  test hexes; our spatial CV 0.603 is inflated by priors). So his methods were run in our harness
+  on the same blind spots. Diff vs current, 95% CI (backtest R² raw / forward R² calibrated / ROC):
+  | variant | backtest R² | forward R² | forward ROC |
+  |---|---|---|---|
+  | IPW (his: IPW only) | −0.007 [−0.015, 0.001] | **−0.008 [−0.014, −0.001]** | 0.000 |
+  | IPW × log1p(tests) | −0.009 | −0.007 | 0.000 |
+  | EB min 3 (own_* masked on the 3–4 test rows, κ 1.5–1.7) | −0.004 | −0.002 | −0.002 |
+  | EB min 3 + IPW (his setting) | **−0.017** | −0.003 | −0.002 |
+  | XGBoost (his params) | +0.016 [0.009, 0.023] | +0.002 [−0.003, 0.008] | +0.004 |
+  | CatBoost (his params) | +0.013 [0.006, 0.022] | +0.007 [0.001, 0.014] | −0.003 |
+  | **stack LGB+XGB+Cat (simplex on spatial OOF)** | **+0.017 [0.010, 0.024]** | **+0.008 [0.002, 0.014]** | **+0.003 [0.001, 0.006]** |
+  | kriging of OOF residuals | **−0.024** | **−0.017** | – |
+  | kriging of fit residuals (his) | −0.004 | −0.006 | – |
+  Stack weights: regression cat 0.56–0.67, xgb 0.29–0.38, lgb 0.04–0.06; classifier lgb 0.86–0.87.
+  Kriging hurts: the nb2/nb5 features already carry the neighbours. Higher R² does NOT help the
+  speed-threshold label: forward raw prediction < 10 Mb/s catches 14.2% of slow hexes (current),
+  11.1% (stack), 9.7% (CatBoost) – better models flag fewer, more certain hexes. Only the stack
+  passes the adoption rule (forward R² 0.283 → 0.291); not adopted yet – user decision pending
+  (the regression speed is hidden in the panel, SHAP reasons need the LightGBM classifier).
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):

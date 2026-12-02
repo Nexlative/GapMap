@@ -1,0 +1,44 @@
+import numpy as np
+import pandas as pd
+
+from gapmap.methods import (LocalMaternKriging, inverse_propensity_weights, precision_weights, sampling_kappa,
+                            simplex_weights)
+
+
+def test_ipw_upweights_rarely_measured_rows():
+    rng = np.random.default_rng(0)
+    x = rng.random(4000)
+    measured = rng.random(4000) < np.where(x > 0.5, 0.6, 0.05)      # x <= 0.5 rarely measured
+    w, diag = inverse_propensity_weights(pd.DataFrame({"x": x}), measured)
+    xm = x[measured]
+    assert len(w) == measured.sum() and np.isclose(w.mean(), 1.0)
+    assert w[xm <= 0.5].mean() > 2 * w[xm > 0.5].mean()
+    assert 0 < diag["ess_ratio"] <= 1
+
+
+def test_sampling_kappa_recovers_variance_ratio():
+    rng = np.random.default_rng(1)
+    n = rng.integers(1, 200, 20000)
+    y = rng.normal(0, 1.0, len(n)) + rng.normal(0, np.sqrt(4.0 / n))   # between 1, within 4 -> kappa 4
+    assert 3.0 < sampling_kappa(y, n) < 5.0
+    assert np.allclose(precision_weights([1, 4, 100], 4.0), [0.2, 0.5, 100 / 104])
+
+
+def test_kriging_interpolates_smooth_residuals():
+    rng = np.random.default_rng(2)
+    lat, lon = 39 + rng.random(3000) * 0.5, 32 + rng.random(3000) * 0.5
+    field = lambda la, lo: np.sin(la * 40) + np.cos(lo * 40)         # ~10 km waves
+    res = field(lat, lon) + rng.normal(0, 0.1, len(lat))
+    kr = LocalMaternKriging(16).fit(lat, lon, res)
+    qa, qo = 39.1 + rng.random(200) * 0.3, 32.1 + rng.random(200) * 0.3
+    pred = kr.predict(qa, qo) + kr.mean
+    truth = field(qa, qo)
+    assert np.corrcoef(pred, truth)[0, 1] > 0.9
+    assert np.all(kr.predict(np.array([45.0]), np.array([20.0])) == 0)    # far away: no adjustment
+
+
+def test_simplex_weights_pick_the_better_model():
+    rng = np.random.default_rng(3)
+    y = rng.normal(size=2000)
+    w = simplex_weights({"good": y + rng.normal(0, 0.1, 2000), "bad": rng.normal(size=2000)}, y)
+    assert np.isclose(sum(w.values()), 1.0) and w["good"] > 0.9
