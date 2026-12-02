@@ -15,7 +15,7 @@ Endpoints
   GET /api/district/{key}                 district summary + outline (key e.g. sanliurfa/siverek)
   GET /api/province/{name}                province summary + outline
   GET /api/tiles/nightlights/{z}/{x}/{y}.png   VIIRS night-light tiles (local raster)
-  GET /api/tiles/hexes/{z}/{x}/{y}.png?hide=   res-8 hex categories as raster tiles (3D terrain view)
+  GET /api/tiles/hexes/{z}/{x}/{y}.png?hide=&style=fill|outline   res-8 hex categories as raster tiles (3D view)
   GET /api/simulate?lat=&lon=&profile=       illustrative 4G coverage scenario (new site vs upgrade, backhaul)
   GET /api/coverage?lat=&lon=&profile=       signal bands around one site
   GET /report/zone/{rank}                 "Why this zone?" A4 report (HTML; print → Save as PDF)
@@ -206,12 +206,14 @@ def _hex_tiles():
 
 
 @app.get("/api/tiles/hexes/{z}/{x}/{y}.png")
-def hex_tile(z: int, x: int, y: int, hide: str = Query("", max_length=80)):
-    """Res-8 hex categories as 512 px raster tiles for the 3D terrain view (204 = no hex in the tile)."""
+def hex_tile(z: int, x: int, y: int, hide: str = Query("", max_length=80),
+             style: str = Query("fill", pattern="^(fill|outline)$")):
+    """Res-8 hex categories as 512 px raster tiles for the 3D terrain view (204 = no hex in the tile).
+    style=outline: coloured outlines over a faint tint, used on the satellite background."""
     if not (0 <= z <= 16 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
         raise HTTPException(400, "tile out of range")
     hidden = frozenset(c for c in hide.split(",") if c in webdata.CATEGORIES)
-    png = _hex_tiles().png(z, x, y, hidden)
+    png = _hex_tiles().png(z, x, y, hidden, style == "outline")
     if png is None:
         return Response(status_code=204)
     return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})

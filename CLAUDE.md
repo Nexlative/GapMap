@@ -435,6 +435,13 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     one in the ArcGIS dashboard. Keys expire after at most 1 year (renew before the demo if needed).
     3D view + satellite gives the "Google Earth" look (hexes are draped raster tiles). Google
     Photorealistic 3D Tiles (1,000 free a month, billing account) were not taken.
+    **Outline style on satellite (user, 2 Dec 2026, branch `feature/satellite-hex-outline`):** with
+    the satellite background the hexes no longer cover the imagery – coloured outline (category
+    colour, 1 → 3 px with zoom) over a faint tint (alpha 28; sparse 12, so they stay clickable), coarse
+    res-5–7 cells the same with a quarter of their alpha; important categories are drawn last
+    (outlines share edges, else a red hex lost edges to grey neighbours). 3D tiles get the same style
+    via `/api/tiles/hexes/...png?style=outline` (`hextiles.outline_width`). Map / night backgrounds
+    unchanged.
     Night lights = `/api/tiles/nightlights/{z}/{x}/{y}.png` rendered
     from `viirs_tur_<year>.tif` by `src/gapmap/tiles.py` (nearest pixel, log ramp 0.3–300 nW,
     lru-cached, 15–270 ms per tile, source maxzoom 9). Both rasters go below `aeroway-runway`

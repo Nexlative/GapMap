@@ -454,6 +454,8 @@ function bindLayers() {
   });
   document.querySelectorAll('#layers input[name="bg"]').forEach(i => i.onchange = () => {
     state.background = i.value; saveSettings(); setBackground(); refreshLayers();
+    if (state.items) buildHexLayer();       // outlines on satellite, filled hexes otherwise
+    redraw();
   });
   const v3 = document.getElementById("view3d");
   if (v3) v3.onchange = () => { state.view3d = v3.checked; set3d(true); refreshLayers(); };
@@ -875,7 +877,8 @@ map.on("style.load", () => {
 
 // ---------- 3D terrain view -----------------------------------------------------------------
 const TERRAIN_EXAGGERATION = 1.5;
-const hexTileUrl = () => `${API}/api/tiles/hexes/{z}/{x}/{y}.png?hide=${[...state.hidden].sort().join(",")}`;
+const hexTileUrl = () => `${API}/api/tiles/hexes/{z}/{x}/{y}.png?hide=${[...state.hidden].sort().join(",")}`
+  + (outlineMode() ? "&style=outline" : "");
 function set3d(fly) {
   if (!map.getSource("dem3d")) return;
   const on = state.view3d;
@@ -939,11 +942,25 @@ function setBackground() {
 const resForZoom = z => z < 6 ? 5 : z < 7.5 ? 6 : z < 9 ? 7 : 8;
 const LABEL_ZOOM = 6.5;
 const coarseAlpha = p => Math.max(30, Math.min(175, 30 + 36 * Math.log10(Math.max(p, 1))));
-const coarseColor = d => [...rgb(SEQ[BINS.filter(b => d.risk_share >= b).length]), coarseAlpha(d.people)];
+const coarseRgb = d => rgb(SEQ[BINS.filter(b => d.risk_share >= b).length]);
+const coarseColor = d => [...coarseRgb(d), coarseAlpha(d.people)];
 const fineColor = d => d.category === "sparse" ? [250, 250, 248, 40]
   : [...rgb((CAT[d.category] || CAT.low).hex), d.category === "served" ? 150 : 190];
 const SPARSE_LINE = [...rgb(CAT.sparse.hex), 255];
 const fineLine = d => d.category === "sparse" ? SPARSE_LINE : [255, 255, 255, 200];
+// On the satellite background the hexes are drawn as coloured outlines over a faint tint, so the
+// imagery stays visible (user request, Dec 2026). The tint keeps them clickable (fully transparent
+// fills are not picked) and still shows the category when hexes are only a few pixels wide.
+const outlineMode = () => state.background === "satellite";
+const OUTLINE_FILL_ALPHA = 28;
+const OUTLINE_ORDER = ["sparse", "served", "low", "medium", "high", "underserved"];   // later = on top
+const fineColorOutline = d => d.category === "sparse" ? [250, 250, 248, 12]
+  : [...rgb((CAT[d.category] || CAT.low).hex), OUTLINE_FILL_ALPHA];
+const fineLineOutline = d => [...rgb((CAT[d.category] || CAT.low).hex), 255];
+const coarseColorOutline = d => [...coarseRgb(d), Math.round(coarseAlpha(d.people) / 4)];
+const coarseLineOutline = d => [...coarseRgb(d), coarseAlpha(d.people)];
+// outline width grows with the zoom: hairlines on the country view, 3 px when hexes fill the screen
+const outlineWidth = () => Math.max(1, Math.min(3, (map.getZoom() - 8) / 2 + 1));
 
 function tooltip({ object, layer }) {
   if (!object || !layer) return null;
@@ -967,13 +984,20 @@ let ctrl = null;
 
 function buildHexLayer() {
   const res = state.res, fine = res === 8;
-  const data = fine && state.hidden.size ? state.items.filter(d => !state.hidden.has(d.category)) : state.items;
+  const ol = outlineMode(), w = ol ? Math.round(outlineWidth() * 4) / 4 : 0;
+  let data = fine && state.hidden.size ? state.items.filter(d => !state.hidden.has(d.category)) : state.items;
+  // outlines share edges: draw the important categories last so their outline stays whole
+  if (ol && fine) data = [...data].sort((a, b) => OUTLINE_ORDER.indexOf(a.category) - OUTLINE_ORDER.indexOf(b.category));
+  else if (ol) data = [...data].sort((a, b) => a.risk_share - b.risk_share);
   hexLayer = new deck.H3HexagonLayer({
     id: `hex-${res}`, data, pickable: true, extruded: false, highPrecision: fine, autoHighlight: true, opacity: state.hexOpacity,
     highlightColor: [255, 255, 255, 90],
-    getHexagon: d => d.h3, getFillColor: fine ? fineColor : coarseColor,
-    stroked: fine, getLineColor: fine ? fineLine : [255, 255, 255, 200], lineWidthUnits: "pixels",
-    getLineWidth: d => (fine && d.category === "sparse" ? 1.2 : 0.6), lineWidthMinPixels: 0.6,
+    getHexagon: d => d.h3,
+    getFillColor: ol ? (fine ? fineColorOutline : coarseColorOutline) : fine ? fineColor : coarseColor,
+    stroked: fine || ol, getLineColor: ol ? (fine ? fineLineOutline : coarseLineOutline) : fine ? fineLine : [255, 255, 255, 200],
+    lineWidthUnits: "pixels",
+    getLineWidth: ol ? w : d => (fine && d.category === "sparse" ? 1.2 : 0.6), lineWidthMinPixels: 0.6,
+    updateTriggers: { getFillColor: ol, getLineColor: ol, getLineWidth: [ol, w] },
     onClick: ({ object }) => { if (object) fine ? selectHex(object.h3) : selectCoarse(object, res); },
   });
 }

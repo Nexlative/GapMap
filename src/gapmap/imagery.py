@@ -51,9 +51,10 @@ def satellite(env_file: Path | None = None) -> dict:
         return {"provider": "esri", "tiles": [f"{ESRI_TILES}?token={key}"], "tileSize": 256, "maxzoom": 18,
                 "attribution": ESRI_CREDIT,
                 "note": "Esri World Imagery: satellite and aerial photos, sharp enough to see single houses and "
-                        "trees when zoomed in (image dates differ from place to place). Lower the hex opacity "
-                        "to see it."}
+                        "trees when zoomed in (image dates differ from place to place). On this background the "
+                        "hexes are drawn as coloured outlines."}
     return {"provider": "eox", "tiles": [EOX_TILES], "tileSize": 256, "maxzoom": 14, "attribution": EOX_CREDIT,
             "note": "Sentinel-2 cloudless mosaic 2025 (EOX, modified Copernicus Sentinel data; CC BY-NC-SA 4.0), "
                     "10 m pixels: villages and fields, not single houses (the hex panel's Satellite link opens a "
-                    "sharper view). Set ESRI_API_KEY in .env for sharper Esri imagery. Lower the hex opacity to see it."}
+                    "sharper view). Set ESRI_API_KEY in .env for sharper Esri imagery. On this background "
+                    "the hexes are drawn as coloured outlines."}
