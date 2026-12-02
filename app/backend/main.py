@@ -9,6 +9,7 @@ Endpoints
   GET /api/hex/{h3}                       click panel: status, speeds, risk, reasons, zone
   GET /api/summary                        country totals, provinces, zone list
   GET /api/imagery                        satellite background source (Esri with ESRI_API_KEY, else EOX)
+  GET /api/streetview?lat=&lon=          nearest Google Street View panorama (+ embed URL) for the point
   GET /api/sites                          expansion zones as GeoJSON outlines
   GET /api/points?layer=cells|services|telecom|lte   map points (optional bbox)
   GET /api/search?q=...                   places, districts, provinces, coordinates, H3 ids (offline)
@@ -38,6 +39,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from gapmap import search as place_search
+from gapmap.streetview import available as streetview_available
 from gapmap import stats_report, webdata, zone_report
 from gapmap.config import REPO_ROOT, load_config
 from gapmap.report import render_html
@@ -173,7 +175,8 @@ def summary():
     if "summary" not in data.cache:           # the same for every request (~0.3 s to build)
         data.cache["summary"] = {**webdata.summary(data),
                                  "night_year": int(viirs.stem.split("_")[-1]) if viirs else None,
-                                 "pdf_available": _pdf_available()}
+                                 "pdf_available": _pdf_available(),
+                                 "streetview_viewer": streetview_available()}
     return data.cache["summary"]
 
 
@@ -183,6 +186,14 @@ def imagery_source():
     The browser loads the tiles itself – Esri's terms allow no proxy or server-side cache."""
     from gapmap.imagery import satellite
     return satellite()
+
+
+@app.get("/api/streetview")
+def streetview(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
+    """Nearest Google Street View panorama (metadata with GOOGLE_STREETVIEW_KEY, free) and the Maps
+    Embed URL for the in-app viewer (GOOGLE_MAPS_EMBED_KEY). Without keys: a Google Maps link."""
+    from gapmap.streetview import lookup
+    return lookup(lat, lon)
 
 
 @app.get("/api/hex/{h3_id}")
