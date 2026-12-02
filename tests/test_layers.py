@@ -79,3 +79,29 @@ def test_rwi_idw_fallback_and_missing():
     assert out.loc["near_a", "rwi"] > 0.5                     # nearer tile dominates
     assert out.loc["coast", "rwi"] == 1.0 and out.loc["coast", "rwi_error"] == 0.2   # nearest-tile fallback
     assert np.isnan(out.loc["far", "rwi"]) and out.loc["far", "rwi_dist_km"] > 30
+
+
+def test_viirs_window_and_cells(tmp_path):
+    import gzip
+
+    from gapmap.nightlights import extract_window, viirs_to_cells
+
+    px = 1 / 240                                              # 15 arc-seconds, like EOG VNL
+    arr = np.zeros((480, 480))
+    arr[:240, :] = 2.0                                        # northern half lit
+    arr[0, 0] = 5000.0                                        # flare -> clipped
+    src = _tif(tmp_path / "g.tif", arr, from_origin(31.0, 41.0, px, px), "EPSG:4326")
+    gz = tmp_path / "g.tif.gz"
+    gz.write_bytes(gzip.compress(src.read_bytes()))
+    cut = extract_window(gz, (31.5, 39.5, 32.5, 40.5), tmp_path / "cut.tif")
+    with rasterio.open(cut) as c:
+        assert c.width == 240 and c.height == 240
+    lat_n, lat_s, lon = 40.25, 39.75, 32.0
+    grid = pd.DataFrame({"h3": [h3.latlng_to_cell(lat_n, lon, 8), h3.latlng_to_cell(lat_s, lon, 8)],
+                         "lat": [lat_n, lat_s], "lon": [lon, lon]})
+    v = viirs_to_cells(cut, grid, 8).set_index("h3")
+    assert np.isclose(v["viirs_mean"].iloc[0], 2.0) and v["viirs_mean"].iloc[1] == 0.0
+    assert (v["viirs_px"] > 0).all()
+    full = viirs_to_cells(src, pd.DataFrame({"h3": [h3.latlng_to_cell(41.0 - px / 2, 31.0 + px / 2, 8)],
+                                             "lat": [41.0 - px / 2], "lon": [31.0 + px / 2]}), 8)
+    assert full["viirs_max"].iloc[0] == 1000.0

@@ -80,6 +80,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | **Feature selection (use this for new features)** | `python scripts/backtest_features.py [--only NAME ...]` (~30 s + ~10 s per candidate) | `backtest_features.csv`, `backtest_features_ci.csv` |
 | Overture buildings (layer, not a feature yet) | `python scripts/build_buildings.py` (~8 min, DuckDB on S3) | `buildings_r{res}.parquet` (n_buildings, building_m2, n_buildings_osm) |
 | GHSL + Meta RWI (layer, not a feature yet) | `python scripts/download_ghsl_rwi.py` → `python scripts/build_ghsl_rwi.py` (~4 min) | `ghsl_r{res}.parquet`, `rwi_r{res}.parquet` |
+| VIIRS night lights (layer, not a feature yet; EOG file by hand in `data/raw/viirs/`) | `python scripts/build_viirs.py` (~1.5 min) | `viirs_tur_<year>.tif`, `viirs_r{res}.parquet` |
 | Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
@@ -435,8 +436,10 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   upload / latency), `feature/districts` (ADM2, SEGE, district TÜİK), `feature/feature-test-2`,
   `feature/method-tests` (labelling comparison first), `feature/app-search-layers`,
   `feature/pdf-weasyprint`, `feature/rf-simulator`.
-- User answers (2 Dec 2026): VIIRS = current EOG annual product (free EOG account, credentials in
-  `.env`, not Burak's 2016 WorldPop covariate); download the MLS archive; placement = Burak's
+- User answers (2 Dec 2026): VIIRS = current EOG annual VNL product, not Burak's 2016 WorldPop
+  covariate. A free EOG account allows browser downloads only (scripted OAuth access needs a paid
+  subscription), so the user downloads the newest annual `*average_masked*.tif.gz` by hand into
+  `data/raw/viirs/`; no EOG credentials in `.env`; download the MLS archive; placement = Burak's
   rule (`derive_ground_truth_action`) used directly, no LightGBM layer trained on its labels; try
   3D terrain once more (Burak draws hexes as raster tiles, which can drape) – if it fails again,
   move on; the user installs MSYS2; switch the DEM to Copernicus GLO-30 and compare with GLO-90.
@@ -453,7 +456,9 @@ Burak's are ported one by one, adapted to res 8. Commits with ported code end wi
   people by province 70 (İstanbul) – 643 (Ardahan), 9.2× (OSM only 62×) → much less mapping bias,
   the rest looks like apartments vs village houses. GHSL: built pixels in only 66.2% of inhabited
   hexes (small villages are 0); Spearman with population: volume 0.79, height 0.62, RWI 0.36.
-  RWI (82,845 tiles) reaches every hex within 30 km.
+  RWI (82,845 tiles) reaches every hex within 30 km. VIIRS VNL 2025 (average_masked): every res-8
+  hex has ≥ 4 pixel centres; 88.7% of inhabited hexes lit (99.8% of people); Spearman with population
+  0.75, with fixed tests 0.48; 91 pixels > 1,000 nW (flares) clipped to 1,000.
 
 **Earlier next-steps list:**
 - "Why this zone?" report – **done as HTML** (branch `feature/zone-report`):

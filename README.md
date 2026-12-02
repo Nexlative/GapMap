@@ -242,6 +242,7 @@ python scripts/build_terrain.py                        #   built but not used by
 python scripts/build_buildings.py                      # optional (~8 min, network): Overture buildings -> buildings_r8.parquet
 python scripts/download_ghsl_rwi.py                    # optional: GHSL height / volume tiles + Meta RWI CSV
 python scripts/build_ghsl_rwi.py                       #   -> ghsl_r8.parquet, rwi_r8.parquet (not model features yet)
+python scripts/build_viirs.py                          # optional: VIIRS night lights (EOG file by hand, see data/README.md)
 python scripts/build_features.py                       # re-run: adds the OSM (and terrain) columns
 python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
 # forward test: 2026 quarters (download_ookla.py --year 2026 --quarter 1..3, combine_ookla.py --year 2026)
@@ -275,6 +276,7 @@ uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8
 | [geoBoundaries](https://www.geoboundaries.org) | Country / province outlines | see dataset page |
 | [Overture Maps](https://overturemaps.org) buildings | Building count and footprint per hex (layer, under test) | CDLA-Permissive-2.0 (OSM parts ODbL) |
 | [GHSL R2023A](https://human-settlement.emergency.copernicus.eu/) | Built-up height and volume (layer, under test) | CC BY 4.0 |
+| [VIIRS night lights, EOG VNL V2](https://eogdata.mines.edu/products/vnl/) | Night-time radiance (layer, under test) | CC BY 4.0 |
 | [Meta Relative Wealth Index](https://data.humdata.org/dataset/76f2a2ea-ba50-40f5-b79c-db95d668b843) | Relative wealth (layer, under test) | CC BY-NC 4.0 |
 | [BTK](https://www.btk.gov.tr) and [TÜİK](https://data.tuik.gov.tr) | Validation only (province / region statistics) | public statistics |
 
@@ -321,7 +323,8 @@ Programme: Samsung Innovation Campus (SIC) 20 – AI Capstone, Group 1.
 Speedtest® by Ookla® Global Fixed and Mobile Network Performance Maps. Ookla trademarks used under
 license and reprinted with permission. Map data © OpenStreetMap contributors. Cell data © OpenCelliD.
 Building footprints © Overture Maps Foundation. Built-up height / volume © European Commission, JRC
-(GHSL). Relative Wealth Index © Meta Data for Good (Chi et al., 2022).
+(GHSL). Night lights: Earth Observation Group, Payne Institute, Colorado School of Mines (VNL V2).
+Relative Wealth Index © Meta Data for Good (Chi et al., 2022).
 Terrain relief: Mapzen Terrain Tiles on AWS (SRTM and GMTED2010 courtesy of the U.S. Geological Survey).
 
 ## License
