@@ -9,12 +9,18 @@
 ![SDG 9](https://img.shields.io/badge/UN%20SDG-9.c-FD6925)
 ![Status](https://img.shields.io/badge/status-in%20development-orange)
 
-![Turkey on an H3 hexagon grid](docs/img/turkey_hex.png)
+![GapMap Türkiye web app: the whole country, coloured by the share of gap-weighted people](docs/img/app/overview.jpg)
 
-GapMap Türkiye splits Turkey into hexagons, predicts the broadband speed of every
-hexagon (including the many with no speed tests), explains each prediction in plain
-language, and recommends where new sites would help the most people. Clicking a zone
-on the map opens a one-page **"Why this zone?"** PDF report.
+GapMap Türkiye splits Turkey into 979,081 hexagons, estimates for every inhabited hexagon
+without enough speed tests how likely its fixed broadband is below **10 Mb/s** (the
+**gap score**), explains each estimate in plain language, and recommends **50 expansion
+zones** where new infrastructure would reach the most people. Everything is explored in a
+web map: click any hexagon, zone, district or province for its facts, the reasons behind the
+score, a printable PDF and Street View, or simulate a 4G / 5G site there.
+
+**Contents:** [Why](#why--sdg-9-target-9c) · [The web app](#the-web-app) ·
+[Key findings](#key-findings-so-far) · [How it works](#how-it-works) ·
+[Quick start](#quick-start) · [Data sources](#data-sources) · [Roadmap](#roadmap)
 
 ---
 
@@ -26,6 +32,84 @@ a hexagon whose speed is below 10 Mb/s is **underserved**.
 Official Turkish statistics (BTK, TÜİK) are published only per province or region. They cannot
 show *where inside a province* the gaps are. GapMap works at H3 resolution 8 (≈ 0.8 km² per
 hexagon in Turkey).
+
+## The web app
+`uvicorn app.backend.main:app` → http://127.0.0.1:8000 – FastAPI backend, one HTML page with
+MapLibre GL + deck.gl (no build step). All screenshots below are from the running app.
+
+### First visit: what the map shows
+A short **introduction** opens on the first visit: what the map shows (with live counts), the colour key, how to use it, and the main terms. The **?** button in the panel brings it back. Every term on the screen – gap score, high / medium / low gap, sparse, gap-weighted people, chance below 10 Mb/s – has a small **ⓘ** that explains it in one sentence on hover or tap.
+
+![Introduction dialog](docs/img/app/intro.jpg)
+
+**Colours.** Red = measured below 10 Mb/s (*underserved*), grey = measured at 10 Mb/s or more
+(*served*). Blue = hexagons with fewer than 5 tests, by **gap band**: dark = top 10% of the gap
+score (*high gap*), mid = next 20%, light = the other 70%. Grey outlines = *sparse* hexagons
+(≤ 15 people, not ranked). Black numbered outlines = the 50 expansion zones. The map adapts to
+the zoom: country summary cells (res 5) → res 6 → res 7 → single res-8 hexagons (~0.74 km²)
+from zoom 9.
+
+### Find the gaps
+**Coverage filter** – All / Underserved / High gap / All gaps / Served. Zoomed out, a filter shows every res-8 hexagon of the chosen categories as a dot, e.g. all 20,388 high-gap hexagons in Türkiye. Legend rows switch single categories on and off and show hexagons · people per category. **Province focus** flies to a province and opens its card. **Search** (offline, no geocoding service): 81 provinces, 973 districts, villages and hamlets from OpenStreetMap, named schools / hospitals / universities, `lat, lon` and H3 ids – Turkish letters optional.
+
+![High-gap filter at country zoom](docs/img/app/filter_high.jpg)
+
+### Click a hexagon
+The **card** shows the nearest place, district and province, the gap score and its rank, the **calibrated chance** that the hexagon measures below 10 Mb/s once it gets enough tests, people (WorldPop 2025) and speed tests. Below: **why the model sees a gap here** (top SHAP reasons in plain language, e.g. *"Measured hexes within ~4 km: mean 5.6 Mb/s, 100% of 8 tests below 10 Mb/s"*), its 2026 measurement if it got one, **what is around** (schools, hospitals, health centres, pharmacies mapped in OSM, rivers, lakes, peaks, bridges, terrain), the hexagon compared with all inhabited hexagons, and its neighbourhood. Measured hexagons show their measured speed on a scale against 10 Mb/s. **Stats PDF** = one A4 page; **Street View** opens the nearest Google panorama to the clicked point in the app.
+
+![Hexagon card](docs/img/app/hex_card.jpg)
+
+### Expansion zones, districts and provinces
+The **Zones** tab lists the 50 expansion zones (greedy maximal coverage of gap-weighted people at res 6). Selecting a zone, district or province draws its outline with a spotlight and opens a card with its numbers (people by status, gap-weighted people, people in high-gap hexagons, measured slow hexagons). Each has a PDF report – the zone report is the two-page **"Why this zone?"**.
+
+![Expansion zone 14](docs/img/app/zone.jpg)
+
+![Zone report (2 pages) and province summary](docs/img/app/reports.jpg)
+*Left: "Why this zone?" report for zone 14 (Şanlıurfa, 2 A4 pages: map, people by status, reasons,
+the unmeasured hexagons with the largest gap, comparison with Türkiye, what is in and around the
+zone, how reliable the gap score is). Right: one-page province summary (also for districts and
+single hexagons). PDFs are rendered with WeasyPrint; the same pages print from the browser.*
+
+### Coverage scenario (illustrative)
+**"Simulate a site here"** in a hexagon's card estimates the outdoor signal (RSRP bands good / fair / weak / none) at every inhabited hexagon within 15 km of one new site, with the **people and gap-weighted people per band**. Profiles: 4G 800 MHz, 4G 1800 MHz, 4.5G (800 + 1800 MHz carrier aggregation), 5G 700 MHz and 5G 3.5 GHz. Path loss: Okumura-Hata / COST-231 Hata (3GPP TR 38.901 RMa / UMa for 3.5 GHz) plus one knife edge over the Copernicus DEM. The card compares a **new site** with **upgrading a nearby existing 4G site** (shown on the map with "Show") and checks **backhaul** (fibre to a mapped exchange or a microwave line of sight to a mast). No speeds and no costs; tower positions are estimates – an illustration, not a coverage plan.
+
+![Coverage scenario from one site](docs/img/app/scenario.jpg)
+
+### Backgrounds, 3D and layers
+The bar above the map switches the background – **Map**, **Physical** (elevation colours + relief), **Satellite** (Esri World Imagery with an `ESRI_API_KEY`, else the 10 m Sentinel-2 cloudless mosaic by EOX) and **Night lights** – turns the hexagons on / off and starts the **3D** view: terrain from the AWS terrain tiles (×1.5), hexagons draped as image tiles. On imagery and in 3D the hexagons are drawn as coloured outlines so the ground stays visible.
+
+![3D view with the physical background, Rize](docs/img/app/3d.jpg)
+
+**Night lights** = VIIRS 2025 annual radiance (Earth Observation Group), clipped to Türkiye on a dark basemap. **Layers** (in the panel): expansion zones, OpenCelliD mobile cells, 4G sites as approximate areas (MLS + OpenCelliD, per operator), masts and telephone exchanges, schools / health / pharmacies (OSM), terrain relief, and a hexagon opacity slider. A map key in the corner explains the active background.
+
+![Night lights](docs/img/app/night.jpg)
+
+**Shareable links.** `#zoom/lat/lon` keeps the view; `?hex=<h3>` and `?zone=<rank>` open a
+selection; `?bg=physical|satellite|night`, `?view=3d`, `?layers=cells,lte,telecom,services,relief`
+(`-zones` hides the zones) set the map. `?intro=0` skips the introduction (for screenshots).
+Layer, background and filter choices are kept in the browser between visits.
+
+**Keys (optional, in `.env`, never committed).** `ESRI_API_KEY` – sharper satellite imagery;
+`GOOGLE_STREETVIEW_KEY` (server only, Street View Static API, used for the free metadata lookup)
+and `GOOGLE_MAPS_EMBED_KEY` (browser, Maps Embed API, restricted to the app's address) – the Street
+View viewer inside the app. Without them the app falls back to the EOX mosaic and to a Google Maps
+link. WeasyPrint needs the Pango library for the PDF buttons (see [Quick start](#quick-start));
+without it the reports still open as web pages.
+
+### API
+| Route | What |
+|---|---|
+| `/api/summary` | Country, provinces, zones, 2026 check, available features |
+| `/api/hexes?res=&bbox=` | Hexagons or summary cells in the view |
+| `/api/hex/{h3}` | One hexagon: status, gap score, chance, reasons, context, neighbourhood |
+| `/api/province/{name}`, `/api/district/{key}` | Area numbers and outline |
+| `/api/sites` | The 50 expansion zones (GeoJSON) |
+| `/api/search?q=` | Offline search |
+| `/api/points?layer=` | Cells, 4G sites, masts / exchanges, OSM services |
+| `/api/simulate?lat=&lon=&profile=`, `/api/coverage` | Coverage scenario |
+| `/api/streetview?lat=&lon=` | Nearest Street View panorama (needs the Google keys) |
+| `/api/tiles/hexes/…png`, `/api/tiles/nightlights/…png` | Raster tiles for 3D and night lights |
+| `/report/zone/{rank}`, `/report/hex/{h3}`, `/report/province/{name}`, `/report/district/{key}` | Reports; add `.pdf` for the PDF |
 
 ## Key findings so far
 Fixed broadband, Ookla 2025 (4 quarters), H3 resolution 8:
@@ -179,7 +263,7 @@ flowchart LR
     M --> S[SHAP reasons]
     M --> P[Priority score]
     P --> O[Greedy max-coverage<br/>site selection, res 6]
-    S --> R[PDF report]
+    S --> R[PDF reports<br/>zone / area / hex]
     O --> W[Web map<br/>FastAPI + MapLibre/deck.gl]
     R --> W
 ```
@@ -193,22 +277,22 @@ flowchart LR
 | 5. Model | LightGBM "below 10 Mb/s" classifier (gap score) + LightGBM / XGBoost / CatBoost speed stack, validated with **spatial block cross-validation** and a forward test | `src/gapmap/model.py`, `src/gapmap/methods.py` |
 | 6. Explain | LightGBM TreeSHAP → top-3 reasons in plain language | `src/gapmap/reasons.py` |
 | 7. Siting | Greedy maximal-coverage algorithm (≥ 63% of optimum guaranteed) | `src/gapmap/siting.py` |
-| 8. App | REST API + interactive hex map + PDF report | `app/`, `src/gapmap/report.py` |
+| 8. App | REST API, interactive map, search, PDF reports, Street View, coverage scenario | `app/`, `src/gapmap/webdata.py`, `zone_report.py`, `stats_report.py`, `search.py`, `streetview.py`, `rf.py` |
 
 ## Repository structure
 ```
 ├── app/
-│   ├── backend/main.py        # FastAPI: /api/hexes, /api/hex/{h3}, /api/summary, /api/sites, /api/points, /report/zone/{rank}
-│   └── frontend/index.html    # MapLibre + deck.gl map: overview / selection / zones panel, res 5 → 8 by zoom
+│   ├── backend/main.py        # FastAPI: map data, search, tiles, Street View, coverage scenario, reports (see "API")
+│   └── frontend/index.html    # one page, no build step: MapLibre + deck.gl map, panel, cards, 3D
 ├── configs/config.yaml        # all parameters (resolutions, 10 Mb/s threshold, model, budget)
 ├── data/                      # NOT committed – see data/README.md
 │   ├── raw/  interim/  processed/  external/
 ├── docs/
 │   ├── deliverables/          # proposal, presentation, literature/data/technology review
-│   └── img/
+│   └── img/                   # README figures (img/app = app screenshots)
 ├── notebooks/                 # exploration and training notebooks
-├── reports/templates/         # HTML template of the zone report
-├── scripts/                   # build_grid, download_ookla, download_opencellid
+├── reports/templates/         # HTML / CSS of the zone, area and hexagon reports
+├── scripts/                   # pipeline steps: download, build, train, explain, validate, select sites
 ├── src/gapmap/                # the Python package
 └── tests/                     # pytest unit tests
 ```
@@ -236,7 +320,8 @@ python scripts/combine_ookla.py --type fixed --year 2023
 # only to re-aggregate already downloaded tiles at another resolution (no download):
 # python scripts/regrid_ookla.py --res 7 [--year 2025]
 
-# 3) cell sites (free token from opencellid.org; copy .env.example to .env)
+# 3) cell sites (free token from opencellid.org; copy .env.example to .env –
+#    optional keys there: ESRI_API_KEY, GOOGLE_STREETVIEW_KEY, GOOGLE_MAPS_EMBED_KEY)
 python scripts/download_opencellid.py
 
 # 4) population (put the WorldPop GeoTIFF in data/raw/worldpop/, see data/README.md)
@@ -271,8 +356,9 @@ python scripts/compare_signals.py                      # optional (~5 min): own 
 # 7) run the app
 uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
 ```
-> Zone reports open at `http://127.0.0.1:8000/report/zone/1` (or "Open report" in the zone panel);
-> use **Download PDF** or the browser's **Print → Save as PDF**. Direct PDF rendering
+> Reports open at `http://127.0.0.1:8000/report/zone/1` (also `/report/hex/<h3>`,
+> `/report/province/<name>`, `/report/district/<key>`); the **Stats PDF** button in a card downloads
+> the PDF, or use the browser's **Print → Save as PDF**. Direct PDF rendering
 > (`/report/zone/1.pdf`) needs WeasyPrint with the Pango library. On Windows install
 > [MSYS2](https://www.msys2.org/) to `C:\msys64` and run `pacman -S mingw-w64-ucrt-x86_64-pango`
 > in its shell; the app finds `C:\msys64\ucrt64\bin` by itself (or set `WEASYPRINT_DLL_DIRECTORIES`).
@@ -302,6 +388,11 @@ uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8
 | [Meta Relative Wealth Index](https://data.humdata.org/dataset/76f2a2ea-ba50-40f5-b79c-db95d668b843) | Relative wealth (layer, under test) | CC BY-NC 4.0 |
 | [BTK](https://www.btk.gov.tr) and [TÜİK](https://data.tuik.gov.tr) | Validation only (province / region statistics) | public statistics |
 
+Map services used by the web app (loaded by the browser, nothing stored): CARTO Positron basemap,
+AWS Terrain Tiles (relief, physical colours, 3D), Esri World Imagery (with a key) or EOxCloudless
+Sentinel-2 2025 (satellite), Google Maps Embed / Street View (with keys). Their terms are in
+[Attribution](#attribution).
+
 Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non-commercial.
 
 ## Roadmap
@@ -320,7 +411,8 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] Forward validation on 2026 measurements of 2025 blind spots
 - [x] Own sparse tests and earlier years (2023–2024) as features (forward ROC-AUC 0.69 → 0.76)
 - [ ] EDA notebook with charts and maps (`notebooks/01_eda.ipynb`)
-- [ ] Compare with XGBoost / Random Forest baselines
+- [x] XGBoost / CatBoost compared (and stacked for the speed regression); IPW, Empirical Bayes, kriging,
+      8-quarter panel and P10–P90 intervals tested, not adopted
 - [x] Validation against BTK / TÜİK province figures (81 provinces, Spearman: consistent, not confirmed)
 - [x] Web app: zoom-dependent hex map (status, gap bands), expansion zones, SHAP reasons in the click panel
 - [x] Web app redesign: overview KPIs and 2026 check, rich hex panel (reasons, comparison with all hexes,
@@ -344,6 +436,11 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
       band, a new site compared with upgrading a nearby existing 4G site, and a microwave / fibre
       backhaul line-of-sight check. No speeds and no costs; tower positions are estimates
       (`src/gapmap/rf.py`, assumptions in `configs/config.yaml` → `rf`)
+- [x] App: floating panel with coverage filters, province focus and a map key; physical (elevation) and
+      night-light backgrounds; outline style on imagery; selection cards for hexagons, zones, districts
+      and provinces with one-page Stats PDFs; Street View viewer at the nearest panorama
+- [x] Coverage scenario profiles 4.5G (800 + 1800 MHz) and 5G (700 MHz, 3.5 GHz with 3GPP TR 38.901)
+- [x] First-visit introduction and a glossary of the map's terms
 - [ ] Final report and demo
 
 ## Team
@@ -356,7 +453,7 @@ Programme: Samsung Innovation Campus (SIC) 20 – AI Capstone, Group 1.
 
 ## Attribution
 Speedtest® by Ookla® Global Fixed and Mobile Network Performance Maps. Ookla trademarks used under
-license and reprinted with permission. Map data © OpenStreetMap contributors. Cell data © OpenCelliD.
+license and reprinted with permission. Map data © OpenStreetMap contributors; basemap © CARTO. Cell data © OpenCelliD.
 Building footprints © Overture Maps Foundation. Built-up height / volume © European Commission, JRC
 (GHSL). Night lights: Earth Observation Group, Payne Institute, Colorado School of Mines (VNL V2).
 Relative Wealth Index © Meta Data for Good (Chi et al., 2022).
@@ -366,6 +463,7 @@ Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Communi
 ArcGIS Location Platform API key under Esri's terms – tiles are loaded by the browser, not stored. Without
 a key: EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus
 Sentinel data 2025), CC BY-NC-SA 4.0.
+Street View imagery © Google, shown through the Maps Embed API (keys required, see above).
 
 ## License
 Code: [MIT](LICENSE). The code licence does not change the licences of the datasets above –
