@@ -22,7 +22,7 @@ from .webdata import CATEGORIES, MapData, aggregate, area_outline, hex_detail
 from .zone_report import CAT_LABELS, COLOURS, GROUP_LABELS, SWATCH, zone_cells
 
 # coarse colours of the web map (gap-weighted share of people per cell, index.html SEQ / BINS)
-SEQ = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"]
+SEQ = ["#ebe3fc", "#ceb6fc", "#a97cf0", "#8044cb", "#531d8d"]
 BINS = [0.05, 0.15, 0.30, 0.50]
 SEQ_LABELS = ["< 5%", "5–15%", "15–30%", "30–50%", "≥ 50%"]
 STATUS_ORDER = ["underserved", "high", "medium", "low", "served", "sparse"]

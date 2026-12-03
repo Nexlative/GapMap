@@ -43,7 +43,7 @@ A short **introduction** opens on the first visit: what the map shows (with live
 ![Introduction dialog](docs/img/app/intro.jpg)
 
 **Colours.** Red = measured below 10 Mb/s (*underserved*), grey = measured at 10 Mb/s or more
-(*served*). Blue = hexagons with fewer than 5 tests, by **gap band**: dark = top 10% of the gap
+(*served*). Purple = hexagons with fewer than 5 tests, by **gap band**: dark = top 10% of the gap
 score (*high gap*), mid = next 20%, light = the other 70%. Grey outlines = *sparse* hexagons
 (≤ 15 people, not ranked). Black numbered outlines = the 50 expansion zones. The map adapts to
 the zoom: country summary cells (res 5) → res 6 → res 7 → single res-8 hexagons (~0.74 km²)

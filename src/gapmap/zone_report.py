@@ -19,7 +19,7 @@ from .reasons import LABELS
 from .webdata import CATEGORIES, CONTEXT, MapData
 
 # same colours as the web map (validated palette, see CLAUDE.md)
-COLOURS = {"served": "#c8c8c4", "underserved": "#dc3c3d", "high": "#0f4a96", "medium": "#257de0", "low": "#6aabf1",
+COLOURS = {"served": "#c8c8c4", "underserved": "#e0362c", "high": "#611ba7", "medium": "#955be3", "low": "#c09aff",
            "sparse": "#9b9b97"}
 # sparse hexes are drawn as an outline, not a fill: any pale fill was within ΔE 5 of the served grey
 # (validator, Dec 2026), so the encoding is "no fill" instead of another colour

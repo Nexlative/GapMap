@@ -18,9 +18,9 @@ import h3
 import numpy as np
 
 TILE = 512
-# (r, g, b, alpha) as in the 2D map (CAT colours, fill alpha 150 served / 190 others)
-FILL = {"served": (200, 200, 196, 150), "underserved": (220, 60, 61, 190), "high": (15, 74, 150, 190),
-        "medium": (37, 125, 224, 190), "low": (106, 171, 241, 190), "sparse": (250, 250, 248, 40)}
+# (r, g, b, alpha) as in the 2D map (CAT colours, fill alpha 150 served / 240 others)
+FILL = {"served": (200, 200, 196, 150), "underserved": (224, 54, 44, 240), "high": (97, 27, 167, 240),
+        "medium": (149, 91, 227, 240), "low": (192, 154, 255, 240), "sparse": (250, 250, 248, 40)}
 SPARSE_LINE = (155, 155, 151, 255)
 EDGE = (255, 255, 255, 200)
 DOT = {**FILL, "sparse": (155, 155, 151, 60)}            # sparse as a faint dot of its outline colour
