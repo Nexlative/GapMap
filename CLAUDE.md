@@ -488,6 +488,14 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     basemap's own layers – ids recorded at style load). Hexes use the outline style on every
     background except Map (`outlineMode`). High-gap `#0f4a96` outlines on the navy are the weakest
     contrast (≈ 2.2:1) – readable as 2–3 px lines but worth knowing.
+    **Night lights zoomed in (user feedback 3 Dec 2026: "looks very bad when zoomed in", branch
+    `fix/night-lights-zoom`):** source maxzoom 9 + `raster-resampling: nearest` drew hard ~460 m
+    squares. Now tiles go to zoom 11 (MapLibre scales them up linearly beyond); `tiles.py` keeps the
+    nearest pixel while a raster pixel is < 2 tile pixels (zoom ≤ 9, lone lit villages stay crisp) and
+    from zoom 10 blurs the log radiance (Gaussian σ 0.6 px, `log_smooth`, ~0.5 s once, done in the
+    start-up warm-up) and interpolates bilinearly, incl. the country mask (soft coast). Road centre
+    lines come back on night lights from zoom 12 as dark lines (`NIGHT_ROAD`, no casings), so a city
+    is not one shapeless glow.
   - **Selection clearing + zoom-aware selection (user feedback 2 Dec 2026, branch
     `feature/selection-clear`):** a click on an empty part of the map (deck `onClick` with nothing
     picked in 2D; in 3D a click on an uninhabited hex, `selectHex(..., emptyClears)`) or Escape

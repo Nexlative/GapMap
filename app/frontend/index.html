@@ -693,7 +693,7 @@ function renderMapKey() {
   if (state.background === "night") parts.push(`<b>Night lights ${state.summary?.night_year ?? ""}</b>
     <span class="elev-key" style="background:linear-gradient(90deg, ${NIGHT_RAMP})"></span>
     <span class="elev-lbl"><span>0.3</span><span>3</span><span>30</span><span>300 nW/cm²/sr</span></span>
-    VIIRS annual average (Earth Observation Group, Payne Institute), drawn only inside Türkiye. A dark village is not necessarily offline.`);
+    VIIRS annual average (Earth Observation Group, Payne Institute), drawn only inside Türkiye; one pixel is about 500 m, smoothed when zoomed in. A dark village is not necessarily offline.`);
   if (state.background === "satellite" && imagery) parts.push(`<b>Satellite</b><p>${esc(imagery.note)}</p>`);
   if (state.view3d) parts.push(`<b>3D terrain</b><p>Tilt and turn: right-drag or Ctrl + drag, or the compass. Heights ×${TERRAIN_EXAGGERATION}, relief always on. Hexes are images draped on the terrain; point layers and hover info are 2D only.</p>`);
   k.innerHTML = parts.join(`<div style="height:7px"></div>`);
@@ -1341,11 +1341,13 @@ map.on("style.load", () => {
     setBackground();
     refreshLayers();
   });
-  map.addSource("night", { type: "raster", tileSize: 256, maxzoom: 9, bounds: [25.49, 35.70, 45.0, 42.21],
+  // tiles to zoom 11 (smooth from zoom 10, src/gapmap/tiles.py), MapLibre scales them up smoothly
+  // beyond; before: maxzoom 9 + nearest resampling = hard ~460 m squares when zoomed in
+  map.addSource("night", { type: "raster", tileSize: 256, maxzoom: 11, bounds: [25.49, 35.70, 45.0, 42.21],
     tiles: [`${API}/api/tiles/nightlights/{z}/{x}/{y}.png`],
     attribution: "Night lights: VIIRS VNL, Earth Observation Group, Payne Institute for Public Policy" });
   map.addLayer({ id: "night", type: "raster", source: "night", layout: { visibility: "none" },
-    paint: { "raster-resampling": "nearest" } }, bgBelow);
+    paint: { "raster-resampling": "linear" } }, bgBelow);
   // 3D terrain view: MapLibre terrain from the same open DEM tiles (own source, as MapLibre advises
   // for terrain + hillshade). deck.gl layers do not follow the terrain (they stay a flat sheet at sea
   // level), so in 3D the hexes come as raster tiles from the API (src/gapmap/hextiles.py), which
@@ -1465,6 +1467,10 @@ function setRelief() {
 // On physical / satellite / night lights the basemap's white roads would dominate (and on the dark
 // night raster they look like lit streets), so roads, bridges and buildings are hidden there.
 const ROAD_LAYER = /^(tunnel|road|bridge|building|aeroway)/;
+// Exception: on night lights the road centre lines come back from zoom 12 as DARK lines (no casings),
+// so a zoomed-in city is not one shapeless glow (user feedback, Dec 2026); dark, they cannot be
+// mistaken for lit streets.
+const NIGHT_ROAD = id => /^(tunnel|road|bridge)_/.test(id) && !/case/.test(id);
 // Basemap paint per background: physical = atlas-blue water; night = a dark basemap, so the night
 // raster (clipped to Türkiye by the API) has no light frame around it, with light labels.
 // Neighbouring countries stay a dark grey (no night-light data there), Türkiye's unlit land is the
@@ -1476,6 +1482,7 @@ const BASEMAP_PAINT = {
     : l.type === "fill" ? { "fill-color": "rgba(0, 0, 0, 0)" }
     : l.id === "waterway" ? { "line-color": "#1f2a3a" }
     : l.id.startsWith("boundary") ? { "line-color": l.id === "boundary_country_inner" ? "#5a606e" : "#3a3f4c" }
+    : l.type === "line" && NIGHT_ROAD(l.id) ? { "line-color": "rgba(8, 10, 18, 0.6)", "line-opacity": ["interpolate", ["linear"], ["zoom"], 11.5, 0, 12.5, 1] }
     : l.type === "symbol" ? { "text-color": "#ecece8", "text-halo-color": "rgba(12, 14, 22, 0.9)" } : null,
 };
 const basemapOriginal = new Map();
@@ -1499,7 +1506,8 @@ function setBackground() {
   for (const id of ["physical", "satellite", "night"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", state.background === id ? "visible" : "none");
   setBasemapPaint();
   for (const l of map.getStyle()?.layers || []) {
-    if (l.type !== "symbol" && ROAD_LAYER.test(l.id)) map.setLayoutProperty(l.id, "visibility", state.background === "map" ? "visible" : "none");
+    if (l.type !== "symbol" && ROAD_LAYER.test(l.id))
+      map.setLayoutProperty(l.id, "visibility", state.background === "map" || (state.background === "night" && NIGHT_ROAD(l.id)) ? "visible" : "none");
   }
   setRelief();                     // the 3D shadow layer depends on the background
 }

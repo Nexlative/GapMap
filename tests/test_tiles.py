@@ -21,7 +21,7 @@ def test_colourise_ramp():
 def test_tiles_inside_and_outside_the_raster():
     data = np.zeros((40, 80), np.float32)
     data[20, 40] = 500.0                                    # one bright pixel near (39.9 N, 35.0 E)
-    nl = NightLights(data, west=34.0, north=40.0, res_deg=0.025)
+    nl = NightLights(data, west=34.0, north=40.0, res_deg=0.025)      # pixel ~1.1 tile pixels at z6: nearest
     assert nl.bounds == (34.0, 39.0, 36.0, 40.0)
     assert nl.rgba(6, 0, 0) is None                          # far away
     a = nl.rgba(6, 38, 24)                                   # covers 33.75–39.4 E, 36.6–40.98 N
@@ -62,3 +62,28 @@ def test_from_tif_with_a_clip_polygon(tmp_path):
     nl = NightLights.from_tif(tif, clip=clip)
     assert nl.mask is not None and 0.45 < nl.mask.mean() < 0.6     # about the western half (all_touched)
     assert NightLights.from_tif(tif).mask is None
+
+
+def test_close_zoom_tiles_are_smooth():
+    data = np.zeros((40, 80), np.float32)
+    data[19:22, 29:32] = 500.0                               # a bright 3 x 3 block around 34.76 E, 39.49 N
+    mask = np.zeros((40, 80), bool)
+    mask[:, :40] = True                                      # "inside" = west of 35.0 E
+    nl = NightLights(data, west=34.0, north=40.0, res_deg=0.025, mask=mask)
+    # zoom 8: a raster pixel is ~4.6 tile pixels -> blurred + interpolated; the light fades out gradually
+    a = nl.rgba(8, 152, 97).astype(int)
+    lon, lat = tile_lonlat(8, 152, 97)
+    row = int(np.argmin(abs(lat - 39.4875)))                 # through the bright pixel centre
+    lum = a[row, :, :3].sum(-1)
+    peak = int(np.argmax(lum))
+    assert abs(lon[peak] - 34.7625) < 0.01 and lum[peak] > 600
+    edge = int(np.argmin(abs(lon - (34.7625 - 0.05))))       # 2 raster pixels west of the centre
+    assert len(set(lum[edge:peak + 1])) >= 8                 # a gradient, not flat squares
+    assert all(np.diff(lum[edge:peak + 1]) >= 0)             # brightening towards the block
+    # the mask edge (35.0 E) is soft: some pixels are partly transparent
+    alpha = a[row, :, 3]
+    assert ((alpha > 0) & (alpha < 255)).any()
+    assert alpha[lon > 35.02].max() == 0 and alpha[(lon > 34.05) & (lon < 34.98)].min() == 255
+    # zoomed out (z 6) the same raster is drawn with the nearest pixel: hard mask edge
+    b = nl.rgba(6, 38, 24)
+    assert set(np.unique(b[..., 3])) <= {0, 255}
