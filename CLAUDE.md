@@ -376,13 +376,22 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   Hover tooltips, selection outline, province search, links `?hex=<h3>` / `?zone=<rank>`.
   API: `/api/summary` (country, provinces with bbox, zones), `/api/hex/{h3}` (+ context with
   percentiles, risk_pct, reasons with SHAP, neighbourhood, later-year measurement).
-- **Colours (validated with the dataviz skill's validate_palette.js in headless Edge – no Node
-  on this machine – against basemap land #fafaf8):** served `#c8c8c4` (receding neutral),
-  measured underserved `#dc3c3d` (status red), unmeasured risk bands one blue ordinal ramp
-  low `#6aabf1` / medium `#257de0` / high `#0f4a96`; coarse view blue sequential
-  `#cce3fd → #0e3d7e`; zones and selection = ink `#191919` outline with white halo. Rejected:
-  orange zone outline (too close to the red, ΔE 12) and violet (merges with blue under CVD),
-  served grey `#b4b4b4` (too close to low-risk blue). **Sparse** = outline, not fill: grey `#9b9b97`
+- **Colours (validated with the dataviz skill's palette validator – `validate_palette.py` runs in
+  the venv with `PYTHONIOENCODING=utf-8`; no Node on this machine – against basemap land #fafaf8,
+  checked on the colours AS DRAWN, i.e. blended with their alpha):** served `#c8c8c4` (receding
+  neutral, alpha 150), measured underserved `#e0362c` (status red), unmeasured gap bands one
+  **violet** ordinal ramp low `#c09aff` / medium `#955be3` / high `#611ba7`, fill alpha 240 (2D map
+  and 3D tiles); coarse view violet sequential `#ebe3fc → #ceb6fc → #a97cf0 → #8044cb → #531d8d`;
+  link / accent colour `#8044cb` (5.8:1 on white, same as the old blue); zones and selection = ink
+  `#191919` outline with white halo. **Violet replaced blue (user, 4 Dec 2026, branch
+  `feature/vivid-colours`: "hex colours too similar, grey + dark + blue looks dull"):** the old blue
+  ramp (low `#6aabf1` / medium `#257de0` / high `#0f4a96`, alpha 190, red `#dc3c3d`) was only
+  ΔE 11.3 low vs medium as drawn – below the normal-vision floor of 15, so the complaint was
+  measurable. Violet at alpha 240: worst all-pairs ΔE 16.1 (incl. red and grey), CVD ≥ 13.1. A
+  brighter blue at alpha 240 also passed (17.0) but looked almost unchanged; indigo (H 280) passed
+  too. Checked on Map / Physical / Satellite / Night / 3D and in the PDF reports. Rejected earlier:
+  orange zone outline (too close to the red, ΔE 12), served grey `#b4b4b4` (too close to the low
+  band). **Sparse** = outline, not fill: grey `#9b9b97`
   1.2 px line (2.67:1 vs basemap) on a near-transparent fill (#fafaf8 @ 40, keeps it clickable).
   Every pale fill tested (8 warm neutrals at alpha 150/190) was within ΔE 1–5 of the served grey as
   drawn (#ddddd9), far below the validator's normal-vision floor of 15. Legend / report swatch =
@@ -512,8 +521,11 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     `#ecece8` with a dark halo); Türkiye's unlit land is the raster's darker navy. Original paint
     is saved on first change and restored on other backgrounds (`setBasemapPaint`, only the
     basemap's own layers – ids recorded at style load). Hexes use the outline style on every
-    background except Map (`outlineMode`). High-gap `#0f4a96` outlines on the navy are the weakest
-    contrast (≈ 2.2:1) – readable as 2–3 px lines but worth knowing.
+    background except Map (`outlineMode`). High-gap outlines on the navy are the weakest
+    contrast: violet `#611ba7` 1.84:1 (old blue `#0f4a96` 2.02:1) – readable as 2–3 px lines but
+    worth knowing. A night-only ramp (bright = high) was tried and dropped: its brightest step was
+    within CVD ΔE 3.2 of the served grey, so it would also need a night grey + legend (not done,
+    feature freeze). The "High gap" filter isolates the band on any background.
     **Night lights zoomed in (user feedback 3 Dec 2026: "looks very bad when zoomed in", branch
     `fix/night-lights-zoom`):** source maxzoom 9 + `raster-resampling: nearest` drew hard ~460 m
     squares. Now tiles go to zoom 11 (MapLibre scales them up linearly beyond); `tiles.py` keeps the

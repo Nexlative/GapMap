@@ -11,12 +11,15 @@
   <script src="https://unpkg.com/deck.gl@9.1.14/dist.min.js"></script>
   <style>
     /* Colours: validated with the dataviz palette validator against the basemap land (#fafaf8).
-       Gap bands = one blue ordinal ramp (model estimate); measured underserved = status red
-       (a measured fact); served = receding neutral; outlines = ink. */
+       Gap bands = one violet ordinal ramp (model estimate); measured underserved = status red
+       (a measured fact); served = receding neutral; outlines = ink. Violet replaced blue in Dec 2026
+       (user: too similar and dull): the blue bands, drawn at alpha 190, were only ΔE 11.3 apart (low vs
+       medium, below the floor of 15); violet at alpha 240 gives ΔE ≥ 16.1 (all pairs incl. red and
+       grey) and CVD ΔE ≥ 13.1. */
     :root {
       --surface: #ffffff; --plane: #f6f6f4; --ink: #191919; --ink-2: #5f5f5f; --line: #e7e7e5;
-      --c-served: #c8c8c4; --c-under: #dc3c3d; --c-low: #6aabf1; --c-medium: #257de0; --c-high: #0f4a96;
-      --c-uninh: #ececea; --accent: #1b64be; --warn-bg: #fff6df; --warn-line: #d99a00;
+      --c-served: #c8c8c4; --c-under: #e0362c; --c-low: #c09aff; --c-medium: #955be3; --c-high: #611ba7;
+      --c-uninh: #ececea; --accent: #8044cb; --warn-bg: #fff6df; --warn-line: #d99a00;
       --radius: 10px; --side: 360px; --gap: 12px; --insp: 380px;
     }
     * { box-sizing: border-box; }
@@ -403,16 +406,16 @@ const imageryReady = fetch(`${API}/api/imagery`).then(r => r.ok ? r.json() : nul
 // ---------- colours & labels ----------------------------------------------------------------
 const CAT = {   // map category: measured status, or gap band of an unmeasured hex
   served:      { hex: "#c8c8c4", label: "Served",            short: "measured ≥ 10 Mb/s", long: "Measured ≥ 10 Mb/s" },
-  underserved: { hex: "#dc3c3d", label: "Underserved",       short: "measured < 10 Mb/s", long: "Measured < 10 Mb/s" },
-  high:        { hex: "#0f4a96", label: "High gap",         short: "top 10% gap score", long: "Unmeasured · top 10% gap score" },
-  medium:      { hex: "#257de0", label: "Medium gap",       short: "next 20%", long: "Unmeasured · next 20%" },
-  low:         { hex: "#6aabf1", label: "Low gap",          short: "other 70%", long: "Unmeasured · remaining 70%" },
+  underserved: { hex: "#e0362c", label: "Underserved",       short: "measured < 10 Mb/s", long: "Measured < 10 Mb/s" },
+  high:        { hex: "#611ba7", label: "High gap",         short: "top 10% gap score", long: "Unmeasured · top 10% gap score" },
+  medium:      { hex: "#955be3", label: "Medium gap",       short: "next 20%", long: "Unmeasured · next 20%" },
+  low:         { hex: "#c09aff", label: "Low gap",          short: "other 70%", long: "Unmeasured · remaining 70%" },
   // sparse = drawn as an outline, not a fill: every pale fill tested was within ΔE 5 of the served
   // grey on the map (palette validator, Dec 2026), so the encoding is "no fill" instead
   sparse:      { hex: "#9b9b97", label: "Sparse",            short: "≤ 15 people, not ranked", long: "≤ 15 people, almost empty around · not ranked", outline: true },
 };
 const CAT_ORDER = ["underserved", "high", "medium", "low", "served", "sparse"];
-const SEQ = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"];   // coarse: gap-weighted share
+const SEQ = ["#ebe3fc", "#ceb6fc", "#a97cf0", "#8044cb", "#531d8d"];   // coarse: gap-weighted share
 const BINS = [0.05, 0.15, 0.30, 0.50];
 const SEQ_LABELS = ["< 5%", "5–15%", "15–30%", "30–50%", "≥ 50%"];
 const INK = [25, 25, 25], WHITE = [255, 255, 255];
@@ -598,7 +601,7 @@ function legendHtml() {
     h += `<div class="seqrow">${SEQ.map((col, i) => `<span><i style="background:${col}"></i>${SEQ_LABELS[i]}</span>`).join("")}</div>
       <p class="note">Zoomed out: share of gap-weighted people per cell (fainter = fewer people). Pick a filter to see the hexes of one category.</p>`;
   } else {
-    h += `<p class="note">Blue = <b>gap score</b>${ti("gap_score")} of hexes with &lt; 5 speed tests (darker = larger likely gap below 10 Mb/s). Red and grey = measured. Outlined = sparse, not ranked.</p>`;
+    h += `<p class="note">Purple = <b>gap score</b>${ti("gap_score")} of hexes with &lt; 5 speed tests (darker = larger likely gap below 10 Mb/s). Red and grey = measured. Outlined = sparse, not ranked.</p>`;
   }
   return h;
 }
@@ -878,7 +881,7 @@ function introHtml() {
       ${key("high", "no reliable measurement, top 10% gap score")}${key("medium", "next 20% gap score")}
       ${key("low", "the other 70%")}${key("sparse", "outline only: ≤ 15 people, not ranked")}
       <div class="key"><span class="zkey"></span><span><b>Numbered outlines</b> – the 50 expansion zones</span></div>
-      <div class="key"><span class="sw" style="background:linear-gradient(90deg,#cce3fd,#0e3d7e)"></span><span><b>Zoomed out</b> – share of gap-weighted people per cell</span></div>
+      <div class="key"><span class="sw" style="background:linear-gradient(90deg,#ebe3fc,#531d8d)"></span><span><b>Zoomed out</b> – share of gap-weighted people per cell</span></div>
     </div>
     <h3>How to use it</h3>
     <ul>
@@ -1529,7 +1532,7 @@ const coarseAlpha = p => Math.max(30, Math.min(175, 30 + 36 * Math.log10(Math.ma
 const coarseRgb = d => rgb(SEQ[BINS.filter(b => d.risk_share >= b).length]);
 const coarseColor = d => [...coarseRgb(d), coarseAlpha(d.people)];
 const fineColor = d => d.category === "sparse" ? [250, 250, 248, 40]
-  : [...rgb((CAT[d.category] || CAT.low).hex), d.category === "served" ? 150 : 190];
+  : [...rgb((CAT[d.category] || CAT.low).hex), d.category === "served" ? 150 : 240];
 const SPARSE_LINE = [...rgb(CAT.sparse.hex), 255];
 const fineLine = d => d.category === "sparse" ? SPARSE_LINE : [255, 255, 255, 200];
 // On the satellite background the hexes are drawn as coloured outlines over a faint tint, so the
@@ -1590,7 +1593,7 @@ function buildHexLayer() {
 }
 
 // Selected zone: dim everything outside it ("spotlight") instead of tinting the zone itself,
-// which made the blue hexes inside look muddy. Mask = world polygon with the zone as a hole.
+// which made the gap hexes inside look muddy. Mask = world polygon with the zone as a hole.
 const WORLD = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
 function zoneMask(feature) {
   const g = feature.geometry;
