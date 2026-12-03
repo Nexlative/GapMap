@@ -39,6 +39,36 @@
                 width: 30px; height: 30px; cursor: pointer; font-size: 16px; color: var(--ink-2); flex: none; }
     .icon-btn:hover { background: var(--plane); }
     #side header .icon-btn { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.25); color: #fff; }
+    #side header .hbtns { margin-left: auto; display: flex; gap: 6px; } #side header .hbtns .icon-btn { margin-left: 0; }
+    #help { font-weight: 700; font-size: 15px; }
+    /* glossary: a small "i" after a term opens its one-sentence definition (hover, focus or tap) */
+    .ti { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 4px;
+          border-radius: 50%; border: 1px solid #a9a9a5; color: #6b6b67; font: italic 700 9.5px/1 Georgia, serif;
+          vertical-align: 1px; cursor: help; user-select: none; flex: none; }
+    .ti:hover, .ti:focus { border-color: var(--ink); color: var(--ink); outline: none; background: var(--plane); }
+    #gloss { position: fixed; z-index: 40; max-width: 300px; background: var(--ink); color: #fff; border-radius: 8px;
+             padding: 8px 11px; font: 12.5px/1.45 system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.25); pointer-events: none; }
+    #gloss b { display: block; margin-bottom: 2px; }
+    /* first-visit introduction (again with the ? button in the panel header) */
+    #intro { position: fixed; inset: 0; z-index: 35; background: rgba(20, 20, 20, .5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+    #intro .card { width: min(720px, 100%); max-height: min(860px, 94vh); background: var(--surface); border-radius: 14px; overflow: hidden;
+                   display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+    #intro header { background: var(--ink); color: #fff; padding: 16px 20px 14px; }
+    #intro header h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; color: #fff; text-transform: none; }
+    #intro header p { margin: 5px 0 0; color: #d9d9d5; font-size: 13.5px; line-height: 1.45; }
+    #intro .body { overflow-y: auto; padding: 6px 20px 8px; font-size: 13.5px; line-height: 1.5; }
+    #intro h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
+    #intro .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; }
+    #intro .key { display: flex; gap: 8px; align-items: baseline; } #intro .key .sw { flex: none; transform: translateY(1px); }
+    #intro ul { margin: 0; padding-left: 18px; } #intro li { margin: 3px 0; }
+    #intro dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; }
+    #intro dt { font-weight: 650; } #intro dd { margin: 0; color: #3a3a38; }
+    #intro footer { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); }
+    #intro footer .note { flex: 1; margin: 0; }
+    #intro footer .btn { margin: 0; background: var(--ink); color: #fff; border-color: var(--ink); padding: 8px 18px; }
+    .zkey { display: inline-block; width: 14px; height: 12px; border: 2px solid var(--ink); border-radius: 3px; flex: none; transform: translateY(1px); }
+    @media (max-width: 720px) { #intro { padding: 0; } #intro .card { max-height: 100%; height: 100%; border-radius: 0; }
+                                #intro .cols, #intro dl { grid-template-columns: 1fr; } }
     #expand { position: absolute; top: var(--gap); left: var(--gap); z-index: 10; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
     .search { padding: 10px 14px 8px; position: relative; }
     .search input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--plane); }
@@ -54,7 +84,7 @@
                    border-bottom: 2px solid transparent; cursor: pointer; }
     .tabs button.on { color: var(--ink); border-bottom-color: var(--ink); }
     .tabs button:disabled { opacity: .4; cursor: default; }
-    .pane { overflow-y: auto; padding: 12px 14px 16px; flex: 1 1 auto; min-height: 0; }
+    .pane { overflow-y: auto; overflow-x: hidden; padding: 12px 14px 16px; flex: 1 1 auto; min-height: 0; }
     h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 16px 0 7px;
          display: flex; align-items: baseline; gap: 6px; }
     h2 .pill { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11px; color: var(--ink-2);
@@ -270,7 +300,8 @@
       <h1>GapMap Türkiye</h1>
       <p>Fixed broadband · Ookla 2025 · 10 Mb/s target (ITU / UN 2030)</p>
     </div>
-    <button class="icon-btn" id="collapse" title="Hide panel" aria-label="Hide panel">‹</button>
+    <div class="hbtns"><button class="icon-btn" id="help" title="How to read this map" aria-label="How to read this map">?</button>
+      <button class="icon-btn" id="collapse" title="Hide panel" aria-label="Hide panel">‹</button></div>
   </header>
   <div class="search">
     <input id="q" type="search" placeholder="Search a province, district, village, school… or lat, lon" autocomplete="off"
@@ -299,6 +330,17 @@
   <footer id="insp-foot"></footer>
 </aside>
 <div id="status" hidden></div>
+<div id="gloss" hidden role="tooltip"></div>
+<div id="intro" hidden role="dialog" aria-modal="true" aria-labelledby="intro-title">
+  <div class="card">
+    <header><h2 id="intro-title">Welcome to GapMap Türkiye</h2>
+      <p>Where in Türkiye is fixed broadband likely to be slower than <b>10 Mb/s</b> – the ITU / UN target for 2030 –
+        and where would new infrastructure reach the most people?</p></header>
+    <div class="body" id="intro-body"></div>
+    <footer><p class="note">Estimates from open data, a planning aid – not a count of people below 10 Mb/s. Open this again with
+      the <b>?</b> button in the panel.</p><button class="btn" id="intro-close">Start exploring</button></footer>
+  </div>
+</div>
 <div id="sv" hidden role="dialog" aria-modal="true" aria-label="Street View">
   <div class="card">
     <header><div class="t"><b id="sv-title">Street View</b><div id="sv-meta"></div></div>
@@ -535,7 +577,7 @@ function legendHtml() {
     `<button data-filter="${k}" class="${f === k ? "on" : ""}" role="radio" aria-checked="${f === k}">${label}</button>`).join("")}</div>`;
   h += `<div class="legend"><div class="row cap"><span>Click a row to show / hide it</span><span class="val">hexes · people</span></div>`
     + CAT_ORDER.map(k => `<div class="row toggle ${state.hidden.has(k) ? "off" : ""}" data-cat="${k}" title="${esc(CAT[k].long)} – click to show / hide">
-        ${catSwatch(k)}<span class="lbl"><b>${esc(CAT[k].label)}</b> <span class="muted">· ${esc(CAT[k].short)}</span></span>
+        ${catSwatch(k)}<span class="lbl"><b>${esc(CAT[k].label)}</b>${ti(k)} <span class="muted">· ${esc(CAT[k].short)}</span></span>
         <span class="val">${c ? `${num(c[k].hexes)} · ${big(c[k].people)}` : ""}</span></div>`).join("") + `</div>`;
   if (!state.hexesOn) h += `<p class="note">Hexes are hidden – switch them on in the bar above the map.</p>`;
   else if (rasterHexes()) h += `<p class="note">Zoomed out: each dot is one res-8 hex of the categories shown. Zoom in to click single hexes.</p>`;
@@ -543,7 +585,7 @@ function legendHtml() {
     h += `<div class="seqrow">${SEQ.map((col, i) => `<span><i style="background:${col}"></i>${SEQ_LABELS[i]}</span>`).join("")}</div>
       <p class="note">Zoomed out: share of gap-weighted people per cell (fainter = fewer people). Pick a filter to see the hexes of one category.</p>`;
   } else {
-    h += `<p class="note">Blue = <b>gap score</b> of hexes with &lt; 5 speed tests (darker = larger likely gap below 10 Mb/s). Red and grey = measured. Outlined = sparse, not ranked.</p>`;
+    h += `<p class="note">Blue = <b>gap score</b>${ti("gap_score")} of hexes with &lt; 5 speed tests (darker = larger likely gap below 10 Mb/s). Red and grey = measured. Outlined = sparse, not ranked.</p>`;
   }
   return h;
 }
@@ -553,10 +595,10 @@ function renderOverview() {
   if (!s) return;
   const c = s.categories, unmeasured = c.high.people + c.medium.people + c.low.people;
   let html = `<div class="tiles">
-      <div class="tile" title="People in hexes with ≥ 5 fixed speed tests in 2025"><div class="v">${pct(s.measured_share)}</div><div class="l">people with reliable speed data</div></div>
-      <div class="tile" title="People in inhabited hexes with fewer than 5 tests (sparse hexes not counted)"><div class="v">${big(unmeasured)}</div><div class="l">people without enough tests</div></div>
-      <div class="tile" title="People in unmeasured hexes of the high gap band (top 10% gap score)"><div class="v">${big(c.high.people)}</div><div class="l">people in high-gap hexes</div></div>
-      <div class="tile" title="Greedy maximal coverage on people × gap score"><div class="v">${s.zones.length}</div><div class="l">expansion zones</div></div>
+      <div class="tile" title="People in hexes with ≥ 5 fixed speed tests in 2025"><div class="v">${pct(s.measured_share)}</div><div class="l">people with reliable speed data${ti("measured")}</div></div>
+      <div class="tile" title="People in inhabited hexes with fewer than 5 tests (sparse hexes not counted)"><div class="v">${big(unmeasured)}</div><div class="l">people without enough tests${ti("unmeasured")}</div></div>
+      <div class="tile" title="People in unmeasured hexes of the high gap band (top 10% gap score)"><div class="v">${big(c.high.people)}</div><div class="l">people in high-gap hexes${ti("high")}</div></div>
+      <div class="tile" title="Greedy maximal coverage on people × gap score"><div class="v">${s.zones.length}</div><div class="l">expansion zones${ti("zone")}</div></div>
     </div>
     <h2>Coverage <span class="pill" id="cov-res">${resPill()}</span></h2>
     <div id="legend">${legendHtml()}</div>
@@ -736,6 +778,100 @@ function renderZones() {
 // banner"): chips, title and location in the header; key numbers and details in the body; at the
 // foot one stats PDF (or the A4 report when WeasyPrint is missing) and one Street View button.
 const insp = document.getElementById("insp");
+// ---------- glossary and introduction (user feedback, 3 Dec 2026: terms such as "gap score" are not
+// clear at first sight). ONE set of definitions, used by the "i" popovers next to the terms and by the
+// introduction's term list.
+const GLOSSARY = {
+  hexagon:     ["Hexagon", "The map's unit: Türkiye is split into about 979,000 hexagons of 0.74 km² each (H3 resolution 8)."],
+  measured:    ["Measured", "A hexagon with at least 5 fixed-broadband speed tests in 2025 (Ookla open data). Its speed is the test-weighted mean download."],
+  unmeasured:  ["Not enough tests", "An inhabited hexagon with fewer than 5 speed tests in 2025. Its speed is unknown, so the model gives it a gap score instead."],
+  served:      ["Served", "Measured, with a mean download speed of at least 10 Mb/s."],
+  underserved: ["Underserved", "Measured, with a mean download speed below 10 Mb/s (the ITU / UN 2030 target)."],
+  gap_score:   ["Gap score", "For hexagons with too few tests: a 0–1 score from a machine-learning model of how likely the place is to be below 10 Mb/s, compared with the other places. It ranks places; it is not a probability."],
+  chance:      ["Chance below 10 Mb/s", "The gap score turned into a probability, learned on hexagons that had too few tests one year and were measured the next. Read it as: the chance this hexagon measures below 10 Mb/s once it gets enough tests."],
+  high:        ["High gap", "The top 10% of unmeasured hexagons by gap score."],     // + the forward check, see glossaryFromSummary
+  medium:      ["Medium gap", "The next 20% of unmeasured hexagons by gap score."],
+  low:         ["Low gap", "The remaining 70% of unmeasured hexagons: a slow connection is least likely here."],
+  sparse:      ["Sparse", "An unmeasured hexagon with 15 people or fewer and under 100 with its neighbours. It keeps a gap score but is not ranked and not in the zones."],
+  gap_weighted:["Gap-weighted people", "People × gap score (1 for a measured slow hexagon, 0 for a measured fast one). A score for ranking areas, not a head count."],
+  zone:        ["Expansion zone", "An area of about 270 km² (seven res-6 cells) chosen to cover the most gap-weighted people; 50 zones, ranked. Treat them as regional priorities, not exact sites."],
+};
+function glossaryFromSummary(s) {      // the check numbers come from the data, not from this file
+  const v = s?.validation, b = v?.bands;
+  if (b?.high != null && b?.low != null)
+    GLOSSARY.high[1] = `The top 10% of unmeasured hexagons by gap score. In the ${v.year} check, ${pct(b.high)} of them really were below 10 Mb/s once measured (low gap: ${pct(b.low)}).`;
+}
+const ti = key => `<span class="ti" data-term="${key}" tabindex="0" role="button" aria-label="What does ${esc(GLOSSARY[key][0])} mean?">i</span>`;
+const glossEl = document.getElementById("gloss");
+function showGloss(el) {
+  const g = GLOSSARY[el.dataset.term];
+  if (!g) return;
+  glossEl.innerHTML = `<b>${esc(g[0])}</b>${esc(g[1])}`; glossEl.hidden = false;
+  const r = el.getBoundingClientRect(), w = glossEl.offsetWidth, h = glossEl.offsetHeight;
+  let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), y = r.bottom + 8;
+  if (y + h > innerHeight - 8) y = r.top - h - 8;
+  glossEl.style.left = `${x}px`; glossEl.style.top = `${Math.max(8, y)}px`;
+}
+const hideGloss = () => { glossEl.hidden = true; };
+document.addEventListener("mouseover", e => { const el = e.target.closest?.(".ti"); if (el) showGloss(el); });
+document.addEventListener("mouseout", e => { if (e.target.closest?.(".ti")) hideGloss(); });
+document.addEventListener("focusin", e => { const el = e.target.closest?.(".ti"); el ? showGloss(el) : hideGloss(); });
+// capture phase: a tap on the "i" shows the definition and does NOT toggle the legend row around it
+document.addEventListener("click", e => {
+  const el = e.target.closest?.(".ti");
+  if (el) { e.stopPropagation(); e.preventDefault(); glossEl.hidden ? showGloss(el) : hideGloss(); } else hideGloss();
+}, true);
+document.addEventListener("scroll", hideGloss, true);
+
+const INTRO_KEY = "gapmap.intro.v1";
+const introEl = document.getElementById("intro");
+function introHtml() {
+  const c = state.summary?.categories;
+  const inhabited = c ? Object.values(c).reduce((s, x) => s + x.hexes, 0) : null;
+  const measured = c ? c.served.hexes + c.underserved.hexes : null;
+  const key = (k, text) => `<div class="key">${catSwatch(k)}<span><b>${esc(CAT[k].label)}</b> – ${text}</span></div>`;
+  return `<h3>What the map shows</h3>
+    <p style="margin:0">Türkiye is split into small hexagons of 0.74 km²${inhabited ? ` (${num(inhabited)} of them have people)` : ""}.
+      ${measured ? `${num(measured)} hexagons` : "Some hexagons"} have enough fixed-broadband speed tests (Ookla 2025) to be <b>measured</b>.
+      For the rest, a model estimates how likely a slow connection is – the <b>gap score</b> – from population, roads,
+      distance to cities, mobile cells, nearby measurements and earlier tests.</p>
+    <h3>Colours</h3>
+    <div class="cols">
+      ${key("underserved", "measured below 10 Mb/s")}${key("served", "measured at 10 Mb/s or more")}
+      ${key("high", "no reliable measurement, top 10% gap score")}${key("medium", "next 20% gap score")}
+      ${key("low", "the other 70%")}${key("sparse", "outline only: ≤ 15 people, not ranked")}
+      <div class="key"><span class="zkey"></span><span><b>Numbered outlines</b> – the 50 expansion zones</span></div>
+      <div class="key"><span class="sw" style="background:linear-gradient(90deg,#cce3fd,#0e3d7e)"></span><span><b>Zoomed out</b> – share of gap-weighted people per cell</span></div>
+    </div>
+    <h3>How to use it</h3>
+    <ul>
+      <li><b>Click</b> a hexagon, a zone or a province: a card shows the facts, the main reasons for the score, a one-page <b>Stats PDF</b> and <b>Street View</b>.</li>
+      <li><b>Search</b> any province, district, village, school or coordinates in the panel.</li>
+      <li><b>Coverage</b> buttons filter the map (e.g. only high gap); the bar above the map switches the background (satellite, night lights, relief), the hexes and <b>3D</b>.</li>
+      <li>In a hexagon's card, <b>Coverage scenario</b> estimates what one 4G / 5G site there could reach (illustrative, no costs).</li>
+      <li>The small <span class="ti" tabindex="-1" style="cursor:default">i</span> next to a term explains it.</li>
+    </ul>
+    <h3>Terms</h3>
+    <dl>${["measured", "unmeasured", "gap_score", "chance", "high", "sparse", "gap_weighted", "zone"].map(k => `<dt>${esc(GLOSSARY[k][0])}</dt><dd>${esc(GLOSSARY[k][1])}</dd>`).join("")}</dl>`;
+}
+function openIntro() {
+  document.getElementById("intro-body").innerHTML = introHtml();
+  introEl.hidden = false; document.getElementById("intro-close").focus();
+}
+function closeIntro() {
+  introEl.hidden = true; hideGloss();
+  try { localStorage.setItem(INTRO_KEY, "seen"); } catch (e) { /* private mode */ }
+}
+function maybeShowIntro() {           // first visit only; ?intro=1 forces it, ?intro=0 skips it (screenshots)
+  const q = QS.get("intro");
+  let seen = false;
+  try { seen = localStorage.getItem(INTRO_KEY) === "seen"; } catch (e) { /* private mode */ }
+  if (q === "1" || (!seen && q !== "0")) openIntro();
+}
+document.getElementById("intro-close").onclick = closeIntro;
+document.getElementById("help").onclick = openIntro;
+introEl.onclick = e => { if (e.target === introEl) closeIntro(); };
+
 const tile = (v, l, tip = "") => `<div class="tile"${tip ? ` title="${esc(tip)}"` : ""}><div class="v">${v}</div><div class="l">${l}</div></div>`;
 const chipCat = cat => `<span class="chip"><span class="sw" style="${swStyle(cat)}"></span>${esc(CAT[cat].label)}</span>`;
 function openInspector({ key, chips = "", title, sub = "", body, report = null, look = null, primary = null }) {
@@ -789,13 +925,13 @@ async function selectHex(h3id, fly = false, emptyClears = false, at = null, how 
   const sub = `${where}<br><span class="mono">H3 res 8 · ${esc(d.h3)}</span> · ${locTxt(d.lat, d.lon)}`;
   const chips = chipCat(d.category) + (d.zone_rank ? `<button class="chip" id="go-zone" title="Show the expansion zone">Zone #${d.zone_rank}</button>` : "");
   const people = tile(num(d.population), "people (WorldPop 2025)"), tests = tile(num(d.fixed_tests), "fixed speed tests in 2025");
-  const chance = tile(d.p_slow_cal != null ? `≈ ${pct(d.p_slow_cal)}` : "–", "chance below 10 Mb/s once measured",
+  const chance = tile(d.p_slow_cal != null ? `≈ ${pct(d.p_slow_cal)}` : "–", `chance below 10 Mb/s once measured${ti("chance")}`,
     "The gap score calibrated on hexes that got measured a year later (2024 → 2025)");
   let html = `<div class="tiles">`;
   if (measured) html += tile(`${mbps(d.fixed_download_kbps)} <small>Mb/s</small>`, "measured mean download") + tests + people
     + tile(d.zone_rank ? "#" + d.zone_rank : "–", "expansion zone");
-  else if (d.status === "sparse") html += people + tests + tile(d.p_underserved.toFixed(2), "gap score (not ranked)") + chance;
-  else html += tile(d.p_underserved.toFixed(2), `gap score · top ${Math.max(1, Math.ceil(100 * (1 - d.risk_pct)))}%`, `Higher than ${pct(d.risk_pct)} of unmeasured hexes`)
+  else if (d.status === "sparse") html += people + tests + tile(d.p_underserved.toFixed(2), `gap score (not ranked)${ti("gap_score")}`) + chance;
+  else html += tile(d.p_underserved.toFixed(2), `gap score · top ${Math.max(1, Math.ceil(100 * (1 - d.risk_pct)))}%${ti("gap_score")}`, `Higher than ${pct(d.risk_pct)} of unmeasured hexes`)
     + chance + people + tests;
   html += `</div>`;
   if (measured) {
@@ -987,7 +1123,7 @@ function selectCoarse(o, res) {
   const [lat, lon] = h3.cellToLatLng(o.h3);
   const { foot } = openInspector({ key: "cell:" + o.h3, chips: `<span class="chip">Summary cell</span><span class="chip">H3 res ${res}</span>`,
     title: "Area overview", sub: `${locTxt(lat, lon)} · sums the res-8 hexes inside`,
-    body: `<div class="tiles">${tile(pct(o.risk_share), "gap-weighted share of people")}${tile(num(o.people), "people in this cell")}
+    body: `<div class="tiles">${tile(pct(o.risk_share), `gap-weighted share of people${ti("gap_weighted")}`)}${tile(num(o.people), "people in this cell")}
         ${tile(big(o.unmeasured_people), "people unmeasured")}${tile(big(o.high_risk_people), "people in high-gap hexes")}</div>
       <p class="note">${num(o.underserved_hexes)} hex${o.underserved_hexes === 1 ? " was" : "es were"} measured below 10 Mb/s here. Zoom in to click single hexes and see their reasons, stats PDF and Street View.</p>`,
     primary: `<button class="btn primary" id="insp-zoom">Zoom in to single hexes</button>` });
@@ -1005,7 +1141,7 @@ function selectZone(rank, fly = false) {
     chips: `<span class="chip">Expansion zone</span><span class="chip">Rank ${p.rank} of ${state.zones.features.length}</span>`,
     title: `Zone #${p.rank} <small>${esc(p.province)}</small>`,
     sub: `A res-6 cell and its neighbours (~270 km²)${p.look?.name ? ` · most people near ${esc(p.look.name)}` : ""}<br>${locTxt(p.lat, p.lon)}`,
-    body: `<div class="tiles">${tile(num(p.risk_weighted_people), "gap-weighted people (ranking score)", "People × gap score; industrial / airport / military land discounted")}
+    body: `<div class="tiles">${tile(num(p.risk_weighted_people), `gap-weighted people (ranking score)${ti("gap_weighted")}`, "People × gap score; industrial / airport / military land discounted")}
         ${tile(big(p.people_in_zone), "people in the zone")}${tile(big(p.unmeasured_people_in_zone), "in unmeasured hexes")}
         ${tile(num(p.underserved_hexes_in_zone), "hexes measured below 10 Mb/s")}</div>
       ${p.special_landuse_hexes_in_zone ? `<div class="warn">${p.special_landuse_hexes_in_zone} ${p.special_landuse_hexes_in_zone === 1 ? "hex in this zone is" : "hexes in this zone are"} at least half industrial / airport / military land; their people are discounted.</div>` : ""}
@@ -1030,7 +1166,7 @@ function showArea(p, kind) {
     chips: `<span class="chip">${kind}</span>`,
     title: `${esc(p.name)}${kind === "District" ? ` <small>${esc(p.province)}</small>` : ""}`,
     sub: `${num(p.people)} people in inhabited hexes${kind === "District" ? ` · <a class="link" id="go-prov">${esc(p.province)} province</a>` : ""}`,
-    body: `<div class="tiles">${tile(pct(p.risk_share, 1), "gap-weighted share of people")}${tile(big(p.unmeasured_people), "people unmeasured")}
+    body: `<div class="tiles">${tile(pct(p.risk_share, 1), `gap-weighted share of people${ti("gap_weighted")}`)}${tile(big(p.unmeasured_people), "people unmeasured")}
         ${tile(big(p.high_risk_people), "people in high-gap hexes")}${third}</div>
       <p class="note">${kind === "Province" ? `${num(p.underserved_hexes)} ${p.underserved_hexes === 1 ? "hex was" : "hexes were"} measured below 10 Mb/s in 2025. ` : ""}The outline follows the res-8 hexes of the ${kind === "Province" ? "province" : "district"} (boundaries: geoBoundaries ${kind === "Province" ? "ADM1" : "ADM2"}, from OpenStreetMap). Zoom in and click hexes for details.
         The stats PDF has a map, the people by status${kind === "Province" ? ", the districts" : ""}, the expansion zones and the unmeasured hexes with the largest gap.</p>`,
@@ -1623,7 +1759,9 @@ async function loadMeta() {
                                       fetch(`${API}/api/sites`).then(r => r.ok ? r.json() : null)]);
     state.summary = s; state.zones = z;
     if (s.rf_profiles) state.simProfiles = s.rf_profiles;
+    glossaryFromSummary(s);
     renderOverview(); renderZones(); renderQuickbar(); redraw();
+    maybeShowIntro();
     // shareable selection: ?hex=<h3 id> or ?zone=<rank> (the map view itself is in the #hash)
     const qs = new URLSearchParams(location.search);
     if (qs.get("zone")) selectZone(+qs.get("zone"));
@@ -1637,6 +1775,7 @@ let timer = null;
 map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(() => { loadHexes(); if (state.layers.services) loadPoints(); }, 200); });
 map.on("zoomend", () => { redraw(); if (state.layers.telecom || state.layers.services) refreshLayers(); });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !introEl.hidden) { closeIntro(); return; }
   if (e.key === "Escape" && !svEl.hidden) { closeStreetView(); return; }     // the viewer first, the selection stays
   if (e.key === "Escape" && document.activeElement !== qEl) clearSelection();
 });

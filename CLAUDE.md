@@ -542,6 +542,16 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     panorama is > 25 m away, plus distance, photo month and copyright; "Open in Google Maps" link;
     "no panorama within 10 km" message. Escape closes the viewer first. Without both keys
     (`/api/summary` → `streetview_viewer`) the button opens the Google Maps link as before.
+  - **Introduction + glossary (user, 3 Dec 2026: "gap score" etc. not clear at first sight; branch
+    `feature/intro-glossary`):** one `GLOSSARY` object in index.html (13 terms, one sentence each; the
+    high-band sentence takes the forward-check shares from `/api/summary` → `validation`). Used by
+    (1) a first-visit dialog (`#intro`: what the map shows with live hex counts, colour key, how to
+    use it, terms; closing stores `gapmap.intro.v1` = seen in localStorage; **?** button in the panel
+    header reopens it; Escape closes it first) and (2) small "i" marks (`ti(key)`) after terms in the
+    legend, the overview tiles and the card tiles: hover / focus / tap shows `#gloss`; a click on an
+    "i" is caught in the capture phase, so it never toggles the legend row around it. `?intro=1`
+    forces the dialog, **`?intro=0` skips it – headless scripts with a fresh profile need it**, or
+    the dialog covers the map. `.pane` has overflow-x hidden (a 1 px overflow showed a scrollbar).
   - **Load speed (user, 3 Dec 2026: "site çok yavaş mı", branch `feature/app-load-speed`):** the data
     used to load on the FIRST request (`get_data` lru_cache) and took ~24 s, so the first page after
     a server start waited that long. Cause: pandas 3 stores h3 ids as Arrow strings; per-row Python
