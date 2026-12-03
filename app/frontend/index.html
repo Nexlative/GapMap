@@ -699,6 +699,9 @@ const SVC = { school: { letter: "S", label: "School" }, hospital: { letter: "H",
 const RADIO = { GSM: "2G (GSM)", UMTS: "3G (UMTS)", LTE: "4G (LTE)", NR: "5G (NR)" };
 const SERVICE_ZOOM = 10;     // services are fetched for the view only from this zoom (~50 k points in Türkiye)
 const TELECOM_ZOOM = 8;      // masts / exchanges (8 k points, loaded once) are drawn from this zoom
+// below these zooms services / masts are small rings without a letter: at city zoom 10–12 a
+// lettered disc per school and pharmacy covered whole districts (user feedback, Dec 2026)
+const SERVICE_LETTER_ZOOM = 13, TELECOM_LETTER_ZOOM = 11;
 const TEL = { comm_mast: { letter: "M", label: "Communication mast" }, telecom: { letter: "E", label: "Telephone exchange" } };
 const OPERATORS = ["Turkcell", "Vodafone", "Türk Telekom"];
 const BACKGROUNDS = { map: "Map", physical: "Physical", satellite: "Satellite", night: "Night lights" };
@@ -722,7 +725,7 @@ function layersHtml() {
       : row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)"))
     + `<div class="opacity-row" style="margin-top:6px"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
     + `<details class="info"><summary>About these layers</summary><p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
-    + (lte ? ` 4G sites group the cells of one base station (eNodeB) from Mozilla Location Service (2014–24) and OpenCelliD; the circle shows how far its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
+    + (lte ? ` 4G sites group the cells of one base station (eNodeB) from Mozilla Location Service (2014–24) and OpenCelliD; pointing at a site shows a circle as wide as its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
     + ` Masts, exchanges and services come from OpenStreetMap and are only partly mapped (about a third of schools). None of these layers is a coverage map.</p></details>`;
 }
 function cellsGap() {
@@ -1595,8 +1598,11 @@ const lookDot = () => {
 };
 
 function overlayLayers() {
-  // `under` layers go below the basemap labels (interleaved), so place names stay on top
-  const under = [], top = [];
+  // `under` layers go below the basemap labels (interleaved), so place names stay on top;
+  // `points` (cells, sites, masts, services) go above the roads and buildings – under them the
+  // streets cut the dots and discs apart at city zoom (user feedback, Dec 2026) – and still below
+  // the place and street names
+  const under = [], top = [], points = [];
   const near = map.getZoom() >= LABEL_ZOOM;
   const sel = state.view3d ? null : selectionShape();
   if (sel?.mode === "spot") {    // zone / province / district: dim the rest
@@ -1619,36 +1625,42 @@ function overlayLayers() {
   const z = map.getZoom();
   if (state.layers.cells && state.points.cells) {
     const r = z < 7 ? 1.1 : z < 9 ? 2 : 3.5;
-    under.push(new deck.ScatterplotLayer({ id: "cells", data: state.points.cells, pickable: true, onClick: toHex,
+    points.push(new deck.ScatterplotLayer({ id: "cells", data: state.points.cells, pickable: true, onClick: toHex,
       getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: r, getFillColor: [...INK, z < 7 ? 110 : 230],
       stroked: z >= 7, lineWidthUnits: "pixels", getLineWidth: 1.2, getLineColor: [...WHITE, 230],
       updateTriggers: { getRadius: r, getFillColor: z < 7 } }));
   }
   if (state.layers.lte && state.points.lte) {
     const lte = state.opHidden.size ? state.points.lte.filter(d => !state.opHidden.has(d.operator)) : state.points.lte;
-    // approximate area: a ring as wide as the spread of the site's cell estimates (>= 300 m);
-    // no fill - hundreds of overlapping city sites stacked a fill up to solid black
-    if (z >= 9) under.push(new deck.ScatterplotLayer({ id: "lte-area", data: lte, pickable: false, filled: false,
+    // approximate area: a ring as wide as the spread of the site's cell estimates (>= 300 m), only
+    // for the site under the pointer – one ring per site drew a tangle of arcs over every city
+    const ring = state.lteHover && !state.opHidden.has(state.lteHover.operator) ? [state.lteHover] : [];
+    points.push(new deck.ScatterplotLayer({ id: "lte-area", data: ring, pickable: false, filled: true,
       getPosition: d => [d.lon, d.lat], radiusUnits: "meters", getRadius: d => Math.max(300, 1000 * d.spread_km),
-      stroked: true, lineWidthUnits: "pixels", getLineWidth: 0.8, getLineColor: [...INK, 80] }));
-    under.push(new deck.ScatterplotLayer({ id: "lte-site", data: lte, pickable: true, onClick: toHex,
+      getFillColor: [...INK, 18], stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...INK, 200] }));
+    points.push(new deck.ScatterplotLayer({ id: "lte-site", data: lte, pickable: true, onClick: toHex,
+      onHover: ({ object }) => { if ((object || null) !== state.lteHover) { state.lteHover = object || null; redraw(); } },
       getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: z < 8 ? 0.9 : 2, getFillColor: [...INK, 210],
       updateTriggers: { getRadius: z < 8 } }));
   }
   if (state.layers.telecom && state.points.telecom && z >= TELECOM_ZOOM) {
-    under.push(new deck.ScatterplotLayer({ id: "telecom", data: state.points.telecom, pickable: true, onClick: toHex,
-      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: 6.5, getFillColor: [...WHITE, 245],
-      stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...INK, 255] }));
-    under.push(new deck.TextLayer({ id: "telecom-letter", data: state.points.telecom, pickable: false,
+    const big = z >= TELECOM_LETTER_ZOOM;
+    points.push(new deck.ScatterplotLayer({ id: "telecom", data: state.points.telecom, pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: big ? 6.5 : 3, getFillColor: [...WHITE, 245],
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: big ? 1.5 : 1.2, getLineColor: [...INK, 255],
+      updateTriggers: { getRadius: big, getLineWidth: big } }));
+    if (big) points.push(new deck.TextLayer({ id: "telecom-letter", data: state.points.telecom, pickable: false,
       getPosition: d => [d.lon, d.lat], getText: d => TEL[d.cat]?.letter || "?", getSize: 8.5, fontWeight: 700,
       getColor: [...INK, 255], fontSettings: { sdf: true }, characterSet: "ME?" }));
   }
   if (state.layers.services && state.points.services && z >= SERVICE_ZOOM) {
     const svc = state.svcHidden.size ? state.points.services.filter(d => !state.svcHidden.has(d.cat)) : state.points.services;
-    under.push(new deck.ScatterplotLayer({ id: "services", data: svc, pickable: true, onClick: toHex,
-      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: 6.5, getFillColor: [...WHITE, 245],
-      stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...INK, 255] }));
-    under.push(new deck.TextLayer({ id: "services-letter", data: svc, pickable: false,
+    const big = z >= SERVICE_LETTER_ZOOM;
+    points.push(new deck.ScatterplotLayer({ id: "services", data: svc, pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: big ? 6.5 : 3, getFillColor: [...WHITE, 245],
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: big ? 1.5 : 1.2, getLineColor: [...INK, 255],
+      updateTriggers: { getRadius: big, getLineWidth: big } }));
+    if (big) points.push(new deck.TextLayer({ id: "services-letter", data: svc, pickable: false,
       getPosition: d => [d.lon, d.lat], getText: d => SVC[d.cat]?.letter || "?", getSize: 8.5, fontWeight: 700,
       getColor: [...INK, 255], fontSettings: { sdf: true }, characterSet: "SHCP?" }));
   }
@@ -1693,7 +1705,7 @@ function overlayLayers() {
       radiusUnits: "pixels", getRadius: 6, getFillColor: [...INK, 255], stroked: true, lineWidthUnits: "pixels",
       getLineWidth: 3, getLineColor: [...WHITE, 255] }));
   }
-  return { under, top };
+  return { under, top, points };
 }
 
 function simLayer() {
@@ -1711,12 +1723,13 @@ function redraw() {
   if (state.view3d) { overlay.setProps({ layers: [] }); return; }
   const beforeId = state.labelLayerId;
   const below = l => (beforeId ? l.clone({ beforeId }) : l);
-  const { under, top } = overlayLayers();
+  const { under, top, points } = overlayLayers();
   // the selection outline sits above the streets (still below the place names)
   const named = l => (/^sel(-halo)?$/.test(l.id) && state.nameLayerId ? l.clone({ beforeId: state.nameLayerId }) : below(l));
   // a coverage scenario replaces the gap hexes (its orange ramp must not sit next to the red)
   const base = state.sim ? simLayer() : state.hexesOn && !rasterHexes() ? hexLayer : null;
-  overlay.setProps({ layers: [base && below(base), ...under.map(named), ...top].filter(Boolean) });
+  const aboveRoads = l => (state.nameLayerId ? l.clone({ beforeId: state.nameLayerId }) : below(l));
+  overlay.setProps({ layers: [base && below(base), ...under.map(named), ...points.map(aboveRoads), ...top].filter(Boolean) });
 }
 
 async function loadHexes() {
