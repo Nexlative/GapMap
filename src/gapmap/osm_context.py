@@ -20,6 +20,9 @@ from .osm_features import KM_PER_DEG, ROAD_CLASS, densify
 
 POI_CATS = ("school", "kindergarten", "university", "hospital", "clinic", "pharmacy")
 PLACE_CATS = ("city", "town", "village", "hamlet")
+# mahalle points (place=suburb / quarter / neighbourhood): stored as cat "neighbourhood" for the search;
+# NOT in PLACE_CATS, so "nearest place" in the panel and reports stays a settlement
+NEIGHBOURHOOD_PLACES = ("suburb", "quarter", "neighbourhood")
 # tags that may form an area we need (POI polygons, lakes) – everything else is not assembled
 AREA_TAGS = [("amenity", v) for v in ("school", "kindergarten", "university", "college", "hospital",
                                       "clinic", "doctors", "pharmacy")] + \
@@ -76,7 +79,7 @@ def _ele(tags) -> float:
 
 def read_osm_context(pbf_path, step_km: float = 0.2) -> dict[str, pd.DataFrame]:
     """One pass over the OSM file. Returns
-    points: cat, name, lat, lon, ele  (POI_CATS, PLACE_CATS, 'peak', 'bridge', 'lake')
+    points: cat, name, lat, lon, ele  (POI_CATS, PLACE_CATS, 'neighbourhood', 'peak', 'bridge', 'lake')
     river / stream / lake_shore: lat, lon, name (samples along the lines)."""
     import osmium
     import shapely
@@ -107,6 +110,8 @@ def read_osm_context(pbf_path, step_km: float = 0.2) -> dict[str, pd.DataFrame]:
                     pts.append((cat, name, obj.location.lat, obj.location.lon, np.nan))
                 elif place in PLACE_CATS and name:
                     pts.append((place, name, obj.location.lat, obj.location.lon, np.nan))
+                elif place in NEIGHBOURHOOD_PLACES and name:
+                    pts.append(("neighbourhood", name, obj.location.lat, obj.location.lon, np.nan))
                 elif tags.get("natural") in ("peak", "volcano"):
                     pts.append(("peak", name, obj.location.lat, obj.location.lon, _ele(tags)))
             elif obj.is_way():

@@ -50,7 +50,7 @@ the zoom: country summary cells (res 5) → res 6 → res 7 → single res-8 hex
 from zoom 9.
 
 ### Find the gaps
-**Coverage filter** – All / Underserved / High gap / All gaps / Served. Zoomed out, a filter shows every res-8 hexagon of the chosen categories as a dot, e.g. all 20,388 high-gap hexagons in Türkiye. Legend rows switch single categories on and off and show hexagons · people per category. **Province focus** flies to a province and opens its card. **Search** (offline, no geocoding service): 81 provinces, 973 districts, villages and hamlets from OpenStreetMap, named schools / hospitals / universities, `lat, lon` and H3 ids – Turkish letters optional.
+**Coverage filter** – All / Underserved / High gap / All gaps / Served. Zoomed out, a filter shows every res-8 hexagon of the chosen categories as a dot, e.g. all 20,388 high-gap hexagons in Türkiye. Legend rows switch single categories on and off and show hexagons · people per category. **Province focus** flies to a province and opens its card. **Search** (offline, no geocoding service): 81 provinces, 973 districts, villages, hamlets and neighbourhoods (mahalle) from OpenStreetMap, named schools / hospitals / universities, `lat, lon` and H3 ids – Turkish letters and "Mahallesi" optional; add the district or province to narrow a common name down (`Fırat Siverek`).
 
 ![High-gap filter at country zoom](docs/img/app/filter_high.jpg)
 

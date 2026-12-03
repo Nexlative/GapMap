@@ -14,9 +14,12 @@ def _index():
                  {"name": "Ankara", "people": 5_800_000, "bbox": [30.8, 38.6, 34.1, 40.7]}]
     districts = [{"key": "sanliurfa/siverek", "name": "Siverek", "province": "Şanlıurfa", "people": 277_000,
                   "bbox": [38.9, 37.2, 39.8, 38.0]}]
-    pts = pd.DataFrame({"cat": ["town", "school", "village", "peak", "village"],
-                        "name": ["Siverek", "Siverek Lisesi", "Kızılcaören", "Siverek Tepe", ""],
-                        "lat": [37.75, 37.75, 39.93, 37.7, 39.9], "lon": [39.32, 39.32, 32.85, 39.3, 32.8]})
+    pts = pd.DataFrame({"cat": ["town", "school", "village", "peak", "village", "neighbourhood", "village",
+                                "neighbourhood"],
+                        "name": ["Siverek", "Siverek Lisesi", "Kızılcaören", "Siverek Tepe", "", "Fırat Mahallesi",
+                                 "Fırat", "Kızılcaören"],
+                        "lat": [37.75, 37.75, 39.93, 37.7, 39.9, 37.751, 39.93, 39.931],
+                        "lon": [39.32, 39.32, 32.85, 39.3, 32.8, 39.321, 32.85, 32.851]})
     return build_index(fine, provinces, districts, pts)
 
 
@@ -27,7 +30,7 @@ def test_fold_ignores_turkish_letters_case_and_punctuation():
 
 def test_ranking_and_types():
     idx = _index()
-    assert set(idx["type"]) == {"province", "district", "town", "school", "village"}   # no peaks, no unnamed
+    assert set(idx["type"]) == {"province", "district", "town", "school", "village", "neighbourhood"}  # no peaks
     r = search(idx, "siverek")
     assert [x["type"] for x in r] == ["district", "town", "school"]
     assert r[0]["key"] == "sanliurfa/siverek" and r[0]["bbox"] == [38.9, 37.2, 39.8, 38.0]
@@ -47,3 +50,17 @@ def test_coordinates_and_h3_ids():
     cell = h3.latlng_to_cell(37.0, 35.3, 8)
     r = search(idx, cell.upper())
     assert r[0]["type"] == "hex" and r[0]["key"] == cell
+
+
+def test_neighbourhoods_suffix_and_place_qualifier():
+    idx = _index()
+    r = search(idx, "firat mah.")                         # "Mah." / "Mahallesi" ignored on both sides
+    assert {x["name"] for x in r[:2]} == {"Fırat", "Fırat Mahallesi"}
+    assert r[0]["name"] == "Fırat"                         # same match and rank -> more people first
+    for q in ("fırat siverek", "siverek fırat", "Fırat Mahallesi Şanlıurfa"):
+        top = search(idx, q)[0]
+        assert top["name"] == "Fırat Mahallesi" and top["type"] == "neighbourhood", q
+        assert top["sub"] == "Neighbourhood · Siverek, Şanlıurfa"
+    # a village and the mahalle it became, mapped at the same spot -> one entry
+    assert [x["name"] for x in search(idx, "kizilcaoren")] == ["Kızılcaören"]
+    assert search(idx, "siverek")[0]["type"] == "district"   # qualifier logic leaves plain queries alone
