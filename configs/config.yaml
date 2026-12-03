@@ -161,6 +161,12 @@ signals:
 explain:
   max_hexes: 20000          # SHAP reasons for this many highest-priority unmeasured hexes (+ all underserved)
   n_reasons: 3              # reasons per hex shown in the map panel and PDF report
+  n_down: 2                 # factors that lower the gap score most (map panel)
+  # reasons compare a hex with a typical unmeasured hex: interventional TreeSHAP against this many
+  # random unmeasured hexes (reasons.BlindSpotExplainer; 300 -> reason 1 stable for 93% of hexes)
+  background_size: 300
+  background_seed: 0
+  workers: 8                # processes for scripts/explain_zones.py
 
 siting:
   budget_sites: 50          # number of new sites to recommend

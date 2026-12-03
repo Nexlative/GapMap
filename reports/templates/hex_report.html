@@ -93,9 +93,9 @@
   {% if d.share_special >= 0.10 %}<div class="warn" style="padding:1.2mm 3mm;margin-top:2mm"><b>{{ d.share_special|pct }} industrial, airport, military or port land</b> (OSM): WorldPop can count those buildings as homes – read the numbers with care.</div>{% endif %}
 
   {% if r.reasons %}
-  <h2>Why the model sees a gap here <span style="text-transform:none;letter-spacing:0;font-weight:400">· SHAP, log-odds above an average measured hexagon</span></h2>
+  <h2>Why the gap score is {{ "lower" if r.reasons_lower else "higher" }} here <span style="text-transform:none;letter-spacing:0;font-weight:400">· SHAP, log-odds {{ "below" if r.reasons_lower else "above" }} a typical unmeasured hexagon</span></h2>
   <table class="reasons">
-    {% for x in r.reasons %}<tr><td>{{ x.text }}<div class="bar"><i style="width:{{ 100 * x.share }}%"></i></div></td><td class="n">+{{ '%.2f'|format(x.shap) }}</td></tr>{% endfor %}
+    {% for x in r.reasons %}<tr><td>{{ x.text }}{% if x.ref %} <span class="muted">({{ x.ref }})</span>{% endif %}<div class="bar"><i style="width:{{ 100 * x.share }}%"></i></div></td><td class="n">{{ '%+.2f'|format(x.shap) }}</td></tr>{% endfor %}
   </table>
   {% endif %}
 

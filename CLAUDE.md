@@ -68,7 +68,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Features | `python scripts/build_features.py` (~3 min; needs the quarterly 2023/2024 files for sparse priors) | `data/processed/features_r{res}.parquet` |
 | Regression | `python scripts/train_model.py` (~3 min: LightGBM + XGBoost + CatBoost stack, incl. 2024 → 2025 calibration backtest) | `predictions.parquet`, `cv_report.csv`, `models/` (+ `regression_calibration.json`, `regression_stack.json`) |
 | Classifier | `python scripts/train_classifier.py` (after train_model; ~1 min incl. the 2024 → 2025 calibration backtest) | updates `predictions.parquet` (+ `models/classifier_calibration.json`) |
-| SHAP reasons | `python scripts/explain_zones.py` | `reasons.parquet` |
+| SHAP reasons | `python scripts/explain_zones.py` (~5–7 min, 8 processes) | `reasons.parquet`, `models/reasons_background.json` |
 | OSM special land use (needs `data/raw/osm/turkey-latest.osm.pbf`) | `python scripts/build_landuse.py` (~3 min) | `osm_landuse_areas.parquet`, `landuse_r{res}.parquet` |
 | OSM infrastructure (after build_landuse) | `python scripts/build_osm_features.py` (~6 min, cached) | `osm_points_*.parquet`, `osm_features_r{res}.parquet` → re-run build_features |
 | OSM hex context (panel / report; not a model feature) | `python scripts/build_osm_context.py` (~4 min, cached) | `osm_context_{points,river,stream,lake_shore}.parquet`, `osm_context_r{res}.parquet` |
@@ -338,6 +338,32 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   nothing read them; `--res 7` rebuilds them). Main outputs have no suffix (res 8 is the config
   resolution; `features_r8.parquet` is the main feature table, keep it). Raw downloads whose outputs are
   cached (MLS 1.6 GB, VIIRS gz, GHSL, SEGE PDF, OSM pbf) were kept on purpose (user, 3 Dec 2026).
+
+- **Reasons vs a typical blind spot (3 Dec 2026, branch `feature/reasons-blind-spot`, user: "açıklamaları
+  daha iyi yapabiliriz").** Old reasons = LightGBM's built-in TreeSHAP, whose baseline is the training
+  data (measured, mostly urban hexes) → "settlement" / "no test" for nearly every blind spot. Now
+  `reasons.BlindSpotExplainer` = interventional TreeSHAP (shap package) against a fixed random sample of
+  300 unmeasured hexes (`explain.background_size` / `background_seed`, saved with their medians in
+  `models/reasons_background.json`): "why is this hex's gap score higher than a typical unmeasured
+  hex's?". Background size: reason 1 agreed 88 / 93 / 94% between two random samples of 100 / 300 / 600
+  rows (~30 / 85 / 170 ms per hex). explain_zones.py: 21,578 hexes in ~5–7 min (8 processes). Reason 1:
+  neighbours 79.5%, own few tests 9.1%, earlier tests 4.6%, settlement 2.5% (was 7.3%; on random
+  non-top unmeasured hexes 45.7% → 15.6%); reason 2: settlement 18.7%, main road 16.8%, Türk Telekom
+  distance 10.3%, earlier tests 9.4%, secondary road 9.3% (was settlement 67.7%). Changes in the text:
+  the neighbour sentence describes the ring whose features carry the SHAP (ring 5 did for 89% of hexes
+  whose sentence showed ring 2); settlement and neighbour reasons show "typical unmeasured hex: …"
+  (`reasons.reference`); top 2 factors that LOWER the score (`down1..2`); OpenCelliD named in the
+  cell-distance labels. **No median next to single features:** with it 21% of reasons 2 and 33% of
+  reasons 3 read as contradictions ("main road 3.0 km, typical 4.4 km" raising the score) – SHAP compares
+  with every background hex, and the model's response to road / OpenCelliD distances is step-shaped or
+  flat (partial dependence: main road 0.6 km → 3 km jumps, then flat; cell distances noisy). Grouping
+  the cell / province features did not help (28% → 27%). These directions are a model limitation for
+  the report, not a display bug. Web app: reasons for EVERY unmeasured / sparse / underserved hex on
+  demand (`webdata.hex_reasons`, ~0.13 s, cached; model features of 342,684 hexes in memory, explainer
+  built in the start-up warm-up, ~3 s shap import); factors < 0.05 log-odds hidden; when the score is
+  below the typical one (`reasons_shift` < 0) the card leads with "Why the gap score is lower here".
+  Panel and batch file agree (200/200 reason 1). All 50 zone reports still 2 pages, 109 hex reports
+  (longest texts, land-use warnings) 1 page in WeasyPrint.
 
 **Web app:** `src/gapmap/webdata.py` (data layer, tested in `tests/test_webdata.py`),
 `app/backend/main.py`, `app/frontend/index.html` (single file, no build step – keep it that way).
