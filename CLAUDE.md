@@ -589,9 +589,13 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     road / building / boundary layer) instead of `labelLayerId` (`waterway_label`, below all roads):
     at city zoom the streets were drawn over it and cut it into dashes. Hex fills stay below roads.
   - Layers: "4G sites" = `lte_sites.parquet` (40,724 shown; 2,259 with cell spread > 10 km left
-    out, `LTE_MAX_SPREAD_KM`; 64% last seen before 2021), drawn as rings of radius max(spread,
-    300 m) from zoom 9 plus a dot, with operator toggles. Filled circles stacked to solid black in
-    cities, so the rings have no fill. "Masts and telephone exchanges" = OSM comm_mast + telecom
+    out, `LTE_MAX_SPREAD_KM`; 64% last seen before 2021), drawn as dots with operator toggles; the
+    approximate-area ring (radius max(spread, 300 m)) is drawn only for the site under the pointer
+    (one ring per site drew a tangle of arcs over cities, user feedback 3 Dec 2026).
+    **Point layers sit above roads and buildings** (deck `beforeId` = `state.nameLayerId`, still
+    below place / street names): under `labelLayerId` the streets cut the dots and discs apart at
+    city zoom (user feedback 3 Dec 2026, branch `fix/point-layers-readable`). Services are small
+    rings below zoom 13 and lettered discs from 13 (`SERVICE_LETTER_ZOOM`), masts / exchanges from 11. "Masts and telephone exchanges" = OSM comm_mast + telecom
     (8,460), white discs M / E from zoom 8.
   - "The speed model agrees" note in the panel for high-band hexes whose raw stack prediction is
     below 10 Mb/s (5,227 hexes, user decision 2 Dec 2026: panel marker only, status logic and bands
