@@ -53,7 +53,10 @@ TELECOM_CATS = ["comm_mast", "telecom"]
 # LTE sites (scripts/build_towers.py): eNodeB groups of MLS + OpenCelliD cells. Sites whose cells
 # lie farther than this from the site centre are left out (mixed-up eNodeB ids, 5% of sites).
 LTE_MAX_SPREAD_KM = 10.0
-POINT_LAYERS = ("cells", "services", "telecom", "lte")
+# 2G / 3G / 5G of the "Base stations" layer: cells grouped per operator in ~400 m squares
+# (towers.cell_groups -> cell_groups.parquet); point layer name -> radio
+GROUP_LAYERS = {"gsm": "GSM", "umts": "UMTS", "nr": "NR"}
+POINT_LAYERS = ("cells", "services", "telecom", "lte", *GROUP_LAYERS)
 EAST_LON = 36.0                 # "east of 36° E" in the cell-layer note (OpenCelliD coverage check)
 
 
@@ -77,6 +80,7 @@ class MapData:
     telecom: pd.DataFrame | None = None                  # OSM masts / exchanges (lon, lat, cat, name)
     lte: pd.DataFrame | None = None                      # LTE sites (lon, lat, operator, spread_km, n_cells, year)
     lte_dropped: int = 0                                 # LTE sites left out (spread > LTE_MAX_SPREAD_KM)
+    cell_groups: pd.DataFrame | None = None              # GSM / UMTS / NR groups (radio, lon, lat, operator, n_cells, year)
     districts: list | None = None                        # district summaries (district_summaries)
     # forward check of "high band AND predicted speed < 10 Mb/s" (scripts/compare_labelling.py)
     agree_check: dict | None = None
@@ -256,6 +260,9 @@ def point_table(data: MapData, layer: str) -> pd.DataFrame | None:
         return data.telecom
     if layer == "lte":
         return data.lte
+    if layer in GROUP_LAYERS and data.cell_groups is not None:
+        g = data.cell_groups
+        return g.loc[g["radio"] == GROUP_LAYERS[layer], ["lon", "lat", "operator", "n_cells", "year"]]
     return None
 
 
@@ -278,6 +285,17 @@ def load_lte(inter) -> tuple[pd.DataFrame | None, int]:
     out = d.loc[keep, ["lon", "lat", "operator", "spread_km", "n_cells"]].copy()
     out["year"] = pd.to_datetime(d.loc[keep, "updated"], unit="s").dt.year
     return out.reset_index(drop=True), int((~keep).sum())
+
+
+def load_cell_groups(inter) -> pd.DataFrame | None:
+    """2G / 3G / 5G cell groups for the base-station layer (scripts/build_towers.py)."""
+    path = inter / "cell_groups.parquet"
+    if not path.exists():
+        return None
+    d = pd.read_parquet(path)
+    out = d[["radio", "lon", "lat", "operator", "n_cells"]].copy()
+    out["year"] = pd.to_datetime(d["updated"], unit="s").dt.year
+    return out.reset_index(drop=True)
 
 
 def district_summaries(fine: pd.DataFrame) -> list[dict]:
@@ -394,8 +412,16 @@ def summary(data: MapData) -> dict:
     if data.lte is not None:
         lte = {"n": len(data.lte), "dropped": data.lte_dropped, "max_spread_km": LTE_MAX_SPREAD_KM,
                "share_before_2021": round(float((data.lte["year"] < 2021).mean()), 4)}
+    groups = None
+    if data.cell_groups is not None:
+        # per layer: points, cells behind them, share last seen before 2021 (MLS is 2014-24)
+        g = data.cell_groups
+        groups = {k: {"n": int((g["radio"] == r).sum()), "cells": int(g.loc[g["radio"] == r, "n_cells"].sum()),
+                      "share_before_2021": round(float((g.loc[g["radio"] == r, "year"] < 2021).mean()), 4)
+                      if (g["radio"] == r).any() else None}
+                  for k, r in GROUP_LAYERS.items()}
     return {"people": round(people), "hexes": len(f), "categories": cats, "provinces": provinces,
-            "zones": zones, "validation": data.validation, "cells": cells, "lte": lte,
+            "zones": zones, "validation": data.validation, "cells": cells, "lte": lte, "cell_groups": groups,
             "speed_agrees_hexes": int(f["speed_agrees"].sum()), "agree_check": data.agree_check,
             "measured_share": (cats["served"]["people"] + cats["underserved"]["people"]) / people if people else 0.0}
 
@@ -465,6 +491,7 @@ def load(cfg: dict) -> MapData:
     data.cells = load_cells(inter)
     data.telecom = load_telecom(inter)
     data.lte, data.lte_dropped = load_lte(inter)
+    data.cell_groups = load_cell_groups(inter)
     data.districts = district_summaries(fine)
     data.area_cells = load_area_cells(d_path)
     data.agree_check = load_agree_check(proc)

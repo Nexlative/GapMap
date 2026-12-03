@@ -83,7 +83,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Overture buildings (layer, not a feature yet) | `python scripts/build_buildings.py` (~8 min, DuckDB on S3) | `buildings_r{res}.parquet` (n_buildings, building_m2, n_buildings_osm) |
 | GHSL + Meta RWI (layer, not a feature yet) | `python scripts/download_ghsl_rwi.py` → `python scripts/build_ghsl_rwi.py` (~4 min) | `ghsl_r{res}.parquet`, `rwi_r{res}.parquet` |
 | VIIRS night lights (layer, not a feature yet; EOG file by hand in `data/raw/viirs/`) | `python scripts/build_viirs.py` (~1.5 min) | `viirs_tur_<year>.tif`, `viirs_r{res}.parquet` |
-| Cell registry (MLS + OpenCelliD; layer) | `python scripts/build_towers.py` (~1.5 min; MLS archive in `data/raw/mls/`) | `mls_tur.parquet`, `cells_registry.parquet`, `lte_sites.parquet` |
+| Cell registry (MLS + OpenCelliD; layer) | `python scripts/build_towers.py` (~1.5 min; MLS archive in `data/raw/mls/`) | `mls_tur.parquet`, `cells_registry.parquet`, `lte_sites.parquet`, `cell_groups.parquet` |
 | OSM power / rail / motorway / telecom / public (layer) | `python scripts/build_osm_infra.py` (~3 min, cached) | `osm_infra_*.parquet`, `osm_infra_r{res}.parquet` |
 | Districts (ADM2) | `python scripts/build_districts.py` (~10 s) | `districts_r{res}.parquet` (h3, district_key, district, district_province) |
 | District check vs TÜİK / SEGE-2022 | `python scripts/validate_districts.py` | `validation_districts{,_corr,_tiers}.csv` |
@@ -595,7 +595,18 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     **Point layers sit above roads and buildings** (deck `beforeId` = `state.nameLayerId`, still
     below place / street names): under `labelLayerId` the streets cut the dots and discs apart at
     city zoom (user feedback 3 Dec 2026, branch `fix/point-layers-readable`). Services are small
-    rings below zoom 13 and lettered discs from 13 (`SERVICE_LETTER_ZOOM`), masts / exchanges from 11. "Masts and telephone exchanges" = OSM comm_mast + telecom
+    rings below zoom 13 and lettered discs from 13 (`SERVICE_LETTER_ZOOM`), masts / exchanges from 11.
+    **Base stations by technology (user choice 3 Dec 2026, branch `feature/sites-by-technology`):**
+    the "Mobile cells (OpenCelliD)" and "4G sites" rows are one layer `stations` (old `cells` / `lte`
+    keys in links and saved settings map to it) with 2G / 3G / 4G / 5G toggles (`state.techHidden`,
+    2G / 3G hidden by default) and the operator toggles. 4G = `lte_sites` (eNodeB, loaded once);
+    2G / 3G / 5G = `cell_groups.parquet` (`towers.cell_groups`, written by build_towers.py: cells of one
+    operator and radio in the same 0.004° square, sample-weighted position; 64,834 GSM / 143,939 UMTS /
+    30 NR points from 119,232 / 450,872 / 35 cells; 63% / 97% last seen before 2021), API layers
+    `gsm` / `umts` (bbox, from zoom 10) and `nr`. Marks: 2G grey dot, 3G ring, 4G ink dot, 5G ink disc
+    with "5G". **4.5G cannot be shown:** carrier aggregation is a site configuration, no cell database
+    records it (said in the layer note). 5G: OpenCelliD (downloaded 30 Nov 2026) has 41 NR cells,
+    35 after the registry merge – mostly İstanbul, Kayseri / Nevşehir, Muğla. "Masts and telephone exchanges" = OSM comm_mast + telecom
     (8,460), white discs M / E from zoom 8.
   - "The speed model agrees" note in the panel for high-band hexes whose raw stack prediction is
     below 10 Mb/s (5,227 hexes, user decision 2 Dec 2026: panel marker only, status logic and bands
