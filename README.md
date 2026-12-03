@@ -444,10 +444,10 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [ ] Final report and demo
 
 ## Team
-| Name | GitHub | Role |
-|---|---|---|
-| Yağız Sedat Metin | [@Nexlative](https://github.com/Nexlative) | _to be agreed_ |
-| Burak Evren | – | _to be agreed_ |
+| Name | GitHub |
+|---|---|
+| Yağız Sedat Metin | [@Nexlative](https://github.com/Nexlative) |
+| Burak Evren | [@brkevrn](https://github.com/brkevrn) |
 
 Programme: Samsung Innovation Campus (SIC) 20 – AI Capstone, Group 1.
 
