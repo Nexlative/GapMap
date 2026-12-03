@@ -333,10 +333,11 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   (below the national level) – reads oddly, worth a look.
   Plausible but not externally validated;
   Antalya #2 is driven by 31 measured underserved hexes – worth a look.
-- Leftovers from the res-8 experiment: `cv_report_r8.csv`, `cv_report_classifier_r8.csv`,
-  `models/lgbm_fixed_r8.txt`, `models/lgbm_fixed_slow_r8.txt` are byte-identical to the main
-  outputs; `predictions_r8.parquet` differs (older, stale). Main outputs have no suffix now that
-  res 8 is the config resolution (`features_r8.parquet` is the main feature table, keep it).
+- Leftovers of the res-7 / res-8 experiments (`*_r7` features / grid / population / Ookla tables,
+  `predictions_r8.parquet`, `cv_report*_r8.csv`, `models/*_r8.txt`) were deleted on 3 Dec 2026 (75 MB;
+  nothing read them; `--res 7` rebuilds them). Main outputs have no suffix (res 8 is the config
+  resolution; `features_r8.parquet` is the main feature table, keep it). Raw downloads whose outputs are
+  cached (MLS 1.6 GB, VIIRS gz, GHSL, SEGE PDF, OSM pbf) were kept on purpose (user, 3 Dec 2026).
 
 **Web app:** `src/gapmap/webdata.py` (data layer, tested in `tests/test_webdata.py`),
 `app/backend/main.py`, `app/frontend/index.html` (single file, no build step – keep it that way).
