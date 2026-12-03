@@ -307,7 +307,7 @@
       <button class="icon-btn" id="collapse" title="Hide panel" aria-label="Hide panel">‹</button></div>
   </header>
   <div class="search">
-    <input id="q" type="search" placeholder="Search a province, district, village, school… or lat, lon" autocomplete="off"
+    <input id="q" type="search" placeholder="Search a place, neighbourhood, school… or lat, lon" autocomplete="off"
            aria-label="Search places" aria-controls="results" />
     <div id="results" role="listbox" hidden></div>
   </div>
@@ -850,7 +850,7 @@ function introHtml() {
     <h3>How to use it</h3>
     <ul>
       <li><b>Click</b> a hexagon, a zone or a province: a card shows the facts, the main reasons for the score, a one-page <b>Stats PDF</b> and <b>Street View</b>.</li>
-      <li><b>Search</b> any province, district, village, school or coordinates in the panel.</li>
+      <li><b>Search</b> any province, district, village, neighbourhood (mahalle), school or coordinates in the panel – add the district to narrow it down ("Fırat Siverek").</li>
       <li><b>Coverage</b> buttons filter the map (e.g. only high gap); the bar above the map switches the background (satellite, night lights, relief), the hexes and <b>3D</b>.</li>
       <li>In a hexagon's card, <b>Coverage scenario</b> estimates what one 4G / 5G site there could reach (illustrative, no costs).</li>
       <li>The small <span class="ti" tabindex="-1" style="cursor:default">i</span> next to a term explains it.</li>
@@ -1199,7 +1199,7 @@ function renderHits(q) {
   if (!q) return;
   resEl.innerHTML = hits.length ? hits.map((h, i) => `<div class="res${i === hitOn ? " on" : ""}" role="option" data-i="${i}">
       <span>${esc(h.name)}</span><span class="s">${esc(h.sub)}</span>${h.people != null && PLACE_TYPES.has(h.type) ? `<span class="p">${big(h.people)} people</span>` : ""}</div>`).join("")
-    : `<div class="none">No match. Try another spelling, a district name, or "lat, lon".</div>`;
+    : `<div class="none">No match. Try another spelling, add the district ("Fırat Siverek"), or "lat, lon".</div>`;
   resEl.querySelectorAll(".res").forEach(x => x.onmousedown = e => { e.preventDefault(); pick(hits[+x.dataset.i]); });
 }
 async function runSearch() {

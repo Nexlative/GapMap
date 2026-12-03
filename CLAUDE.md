@@ -402,6 +402,16 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     policy). Index: 81 provinces, 973 districts, OSM city / town / village / hamlet, named
     universities / hospitals / schools, plus "lat, lon" and H3 ids. Matching folds Turkish letters.
     Ranking: exact > prefix > word prefix > substring, then type, then people. About 20 ms per query.
+    **Neighbourhoods (user, 3 Dec 2026, branch `feature/search-neighbourhoods`):** OSM place=suburb /
+    quarter / neighbourhood nodes are kept as cat `neighbourhood` in `osm_context_points.parquet`
+    (`osm_context.NEIGHBOURHOOD_PLACES`; NOT in `PLACE_CATS`, so "Near <place>" and the reports are
+    unchanged; `build_osm_context.py --reread` re-reads the pbf, ~3.5 min). Turkey OSM (Dec 2026): 23,309 named
+    such nodes (suburb 10,845, neighbourhood 11,790, quarter 674); admin_level=8 mahalle / köy
+    boundaries (13,848 relations) are not used. Search: villages and mahalle share a type rank (many
+    former villages are mahalle since 2012), a trailing "Mahallesi" / "Mah." is ignored on both sides,
+    "<name> <district|province>" in either order narrows a common name (matched against the result's
+    district / province line), and the same name within one res-6 cell is listed once. No people
+    count is shown for mahalle (the node's hex is not the mahalle).
   - Districts: `districts_r8.parquet` is joined into the fine table (`district`, `district_key`).
     The panel header shows "District · Province"; the district link opens a district view
     (`/api/district/{key}`, same numbers as the province view). Province and district views draw

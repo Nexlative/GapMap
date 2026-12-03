@@ -1,12 +1,17 @@
 """Place search for the web map, offline (no geocoding service is called).
 
 Entries: provinces and districts (with a bounding box and summary numbers), OSM places
-(city / town / village / hamlet), named universities, hospitals and schools, plus two direct
-forms: "lat, lon" coordinates and an H3 cell id. Matching ignores case, Turkish letters
-(ı/i, ş/s, ğ/g, ç/c, ö/o, ü/u) and punctuation, so "sanliurfa" finds Şanlıurfa.
+(city / town / village / hamlet, and mahalle = place=suburb / quarter / neighbourhood), named
+universities, hospitals and schools, plus two direct forms: "lat, lon" coordinates and an H3 cell
+id. Matching ignores case, Turkish letters (ı/i, ş/s, ğ/g, ç/c, ö/o, ü/u) and punctuation, so
+"sanliurfa" finds Şanlıurfa, and a trailing "Mahallesi" / "Mah." on either side ("Fırat Mah." finds
+"Fırat Mahallesi"). A query may name the district or province before or after the place:
+"fırat siverek" / "siverek fırat" finds the Fırat neighbourhood of Siverek.
 
 Ranking: whole-name match > name starts with the query > a word starts with it > contains it;
-then by type (province, district, city, town, village, hamlet, services) and by people.
+then by type (province, district, city, town, village or neighbourhood, hamlet, services) and by
+people. The same name twice in one place (a village node and a mahalle node of a former village)
+is shown once.
 """
 from __future__ import annotations
 
@@ -18,8 +23,12 @@ import pandas as pd
 
 from .districts import tr_lower
 
-TYPE_ORDER = ["province", "district", "city", "town", "village", "hamlet", "university", "hospital", "school"]
-PLACE_CATS = ["city", "town", "village", "hamlet"]
+# villages and mahalle rank alike (many former villages are mahalle now); then by people
+TYPE_RANK = {"province": 0, "district": 1, "city": 2, "town": 3, "village": 4, "neighbourhood": 4, "hamlet": 5,
+             "university": 6, "hospital": 7, "school": 8}
+PLACE_CATS = ["city", "town", "village", "hamlet", "neighbourhood"]
+MAHALLE_SUFFIX = re.compile(r"(?: (?:mahallesi|mahalle|mah|mh))+$")
+DEDUP_RES = 6                                                      # same name within one res-6 cell = one entry
 NAMED_SERVICES = ["university", "hospital", "school"]
 COORD = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
 
@@ -28,6 +37,11 @@ def fold(s) -> str:
     """Lower case, Turkish letters to ASCII, anything but letters / digits / spaces removed."""
     s = tr_lower(str(s)).translate(str.maketrans("çğıöşüâîû", "cgiosuaiu"))
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", s)).strip()
+
+
+def core(folded: str) -> str:
+    """A folded name without a trailing "mahallesi" / "mah" (kept when nothing else is left)."""
+    return MAHALLE_SUFFIX.sub("", folded) or folded
 
 
 def build_index(fine: pd.DataFrame, provinces: list[dict], districts: list[dict] | None,
@@ -55,17 +69,22 @@ def build_index(fine: pd.DataFrame, provinces: list[dict], districts: list[dict]
         p["sub"] = [_where(c, d, pr) for c, d, pr in zip(p["cat"], dist, prov)]
         p = p.rename(columns={"cat": "type"})
         p["key"] = p["h3"]
-        out = pd.concat([out, p[["type", "name", "sub", "lat", "lon", "people", "key"]]], ignore_index=True)
+        p["near"] = [h3.cell_to_parent(c, DEDUP_RES) for c in p["h3"]]
+        out = pd.concat([out, p[["type", "name", "sub", "lat", "lon", "people", "key", "near"]]], ignore_index=True)
     if "bbox" not in out:
         out["bbox"] = None
-    out["folded"] = [fold(n) for n in out["name"]]
-    out["type_rank"] = out["type"].map({t: i for i, t in enumerate(TYPE_ORDER)}).fillna(len(TYPE_ORDER))
+    if "near" not in out:
+        out["near"] = None
+    out["near"] = out["near"].fillna(out["type"] + ":" + out["key"].astype(str))
+    out["folded"] = [core(fold(n)) for n in out["name"]]
+    out["sub_folded"] = [fold(s) for s in out["sub"]]
+    out["type_rank"] = out["type"].map(TYPE_RANK).fillna(len(TYPE_RANK))
     return out.reset_index(drop=True)
 
 
 def _where(cat: str, district, province) -> str:
-    label = {"city": "City", "town": "Town", "village": "Village", "hamlet": "Hamlet", "university": "University",
-             "hospital": "Hospital", "school": "School"}.get(cat, cat)
+    label = {"city": "City", "town": "Town", "village": "Village", "hamlet": "Hamlet", "neighbourhood": "Neighbourhood",
+             "university": "University", "hospital": "Hospital", "school": "School"}.get(cat, cat)
     place = ", ".join(str(x) for x in (district, province) if isinstance(x, str) and x)
     return f"{label} · {place}" if place else label
 
@@ -78,20 +97,39 @@ def search(index: pd.DataFrame, query: str, limit: int = 8, res: int = 8) -> lis
     direct = _direct(q, res)
     if direct:
         return direct
-    fq = fold(q)
+    fq = core(fold(q))
     if len(fq) < 2:
         return []
-    names = index["folded"]
+    score = _score(index["folded"], fq)
+    # "<name> <district / province>" or the other way round: the name part matches the name, the
+    # place part a word of the result's district / province line
+    words = fq.split()
+    for k in range(1, len(words)):
+        for name_part, place_part in ((words[:k], words[k:]), (words[k:], words[:k])):
+            name_q, place_q = core(" ".join(name_part)), " ".join(place_part)
+            if len(name_q) < 2 or len(place_q) < 2:
+                continue
+            ok = index["sub_folded"].str.contains(r"(?:^| )" + re.escape(place_q), regex=True).to_numpy()
+            if not ok.any():
+                continue
+            s2 = np.full(len(index), -1)
+            s2[ok] = _score(index["folded"][ok], name_q)
+            score = np.where(score < 0, s2, np.where(s2 < 0, score, np.minimum(score, s2)))
+    hit = index[score >= 0].assign(score=score[score >= 0])
+    hit = hit.sort_values(["score", "type_rank", "people"], ascending=[True, True, False])
+    # the same place mapped twice (a town node and a village node, a village and the mahalle it
+    # became) -> keep the first
+    hit = hit.drop_duplicates(["folded", "sub"]).drop_duplicates(["folded", "near"]).head(limit)
+    return [_result(r) for r in hit.itertuples(index=False)]
+
+
+def _score(names: pd.Series, fq: str) -> np.ndarray:
+    """0 whole name, 1 name starts with fq, 2 a word starts with it, 3 contains it, -1 no match."""
     exact = names == fq
     starts = names.str.startswith(fq)
     word = names.str.contains(r"(?:^| )" + re.escape(fq), regex=True)
     contains = names.str.contains(fq, regex=False)
-    score = np.select([exact, starts, word, contains], [0, 1, 2, 3], default=-1)
-    hit = index[score >= 0].assign(score=score[score >= 0])
-    hit = hit.sort_values(["score", "type_rank", "people"], ascending=[True, True, False])
-    # the same place mapped twice (e.g. a town node and a village node) -> keep the first
-    hit = hit.drop_duplicates(["folded", "sub"]).head(limit)
-    return [_result(r) for r in hit.itertuples(index=False)]
+    return np.select([exact, starts, word, contains], [0, 1, 2, 3], default=-1)
 
 
 def _result(r) -> dict:
