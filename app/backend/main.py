@@ -11,7 +11,7 @@ Endpoints
   GET /api/imagery                        satellite background source (Esri with ESRI_API_KEY, else EOX)
   GET /api/streetview?lat=&lon=          nearest Google Street View panorama (+ embed URL) for the point
   GET /api/sites                          expansion zones as GeoJSON outlines
-  GET /api/points?layer=cells|services|telecom|lte   map points (optional bbox)
+  GET /api/points?layer=cells|services|telecom|lte|gsm|umts|nr   map points (optional bbox)
   GET /api/search?q=...                   places, districts, provinces, coordinates, H3 ids (offline)
   GET /api/district/{key}                 district summary + outline (key e.g. sanliurfa/siverek)
   GET /api/province/{name}                province summary + outline
@@ -208,7 +208,8 @@ def hex_detail(h3_id: str):
 @app.get("/api/points")
 def points(layer: str, bbox: str | None = None):
     """Point layer of the map: 'cells' (OpenCelliD, estimated positions), 'services' (OSM schools /
-    health), 'telecom' (OSM masts / exchanges) or 'lte' (LTE sites from MLS + OpenCelliD)."""
+    health), 'telecom' (OSM masts / exchanges), 'lte' (LTE sites from MLS + OpenCelliD) or
+    'gsm' / 'umts' / 'nr' (2G / 3G / 5G cells grouped per operator in ~400 m squares)."""
     if layer not in webdata.POINT_LAYERS:
         raise HTTPException(400, f"layer must be one of {list(webdata.POINT_LAYERS)}")
     box = _parse_bbox(bbox)

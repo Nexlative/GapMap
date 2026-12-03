@@ -179,7 +179,6 @@
     /* layer switches; point markers mirror the map: cell = ink dot, service = white disc with a letter */
     .layer-row { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; cursor: pointer; }
     .layer-row .muted { margin-left: auto; font-size: 12px; text-align: right; }
-    .mk-cell { width: 7px; height: 7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px var(--line); flex: none; margin: 0 2.5px; }
     .mk-svc { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1.5px solid var(--ink); flex: none;
               font-size: 9px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
     .mk-relief { width: 12px; height: 12px; border-radius: 3px; flex: none; background: linear-gradient(135deg, #fff 0%, #b9b9b5 100%); border: 1px solid var(--line); }
@@ -187,8 +186,12 @@
     .svc-key span { display: inline-flex; gap: 5px; align-items: center; }
     .svc-key .svc-tog { cursor: pointer; user-select: none; }
     .svc-key .svc-tog.off { opacity: .35; }
-    .mk-lte { width: 14px; height: 14px; border-radius: 50%; background: rgba(25,25,25,.10); border: 1px solid rgba(25,25,25,.55); flex: none; position: relative; }
-    .mk-lte::after { content: ""; position: absolute; left: 4.5px; top: 4.5px; width: 3px; height: 3px; border-radius: 50%; background: var(--ink); }
+    /* base-station technologies: 2G grey dot, 3G ring, 4G ink dot, 5G ink tag */
+    .mk-t { flex: none; border-radius: 50%; box-sizing: border-box; }
+    .mk-2g { width: 6px; height: 6px; background: #8a8a86; }
+    .mk-3g { width: 8px; height: 8px; border: 1.5px solid var(--ink); }
+    .mk-4g { width: 7px; height: 7px; background: var(--ink); }
+    .mk-5g { border-radius: 6px; background: var(--ink); color: #fff; font-size: 8px; font-weight: 700; line-height: 11px; padding: 0 3px; }
     .elev-key { display: block; height: 8px; border-radius: 2px; border: 1px solid var(--line); margin-top: 2px; }
     .elev-lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-2); margin: 1px 0 4px; }
     .opacity-row { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 6px; }
@@ -498,8 +501,9 @@ const catSwatch = k => `<span class="sw" style="${swStyle(k)}"></span>`;
 
 // ---------- state ---------------------------------------------------------------------------
 const state = { summary: null, zones: null, res: null, items: [], hidden: new Set(), selected: null, labelLayerId: null,
-                layers: { zones: true, cells: false, services: false, telecom: false, lte: false, relief: false },
-                points: { cells: null, services: null, telecom: null, lte: null }, svcHidden: new Set(), opHidden: new Set(),
+                layers: { zones: true, stations: false, services: false, telecom: false, relief: false },
+                points: { services: null, telecom: null, lte: null, nr: null, gsm: null, umts: null },
+                svcHidden: new Set(), opHidden: new Set(), techHidden: new Set(["2G", "3G"]),
                 background: "map", hexOpacity: 1, hexesOn: true, layersOpen: false, pin: null, view3d: false, hexTileUrl: null,
                 sim: null, simProfile: "lte800", simProfiles: { lte800: "4G macro, 800 MHz" } };      // the full list comes with /api/summary
 // The map settings (layers, background, hex opacity, hidden categories) are kept in this browser
@@ -509,6 +513,8 @@ try {
   const s = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
   if (s) {
     for (const k in s.layers || {}) if (k in state.layers) state.layers[k] = !!s.layers[k];
+    if (s.layers?.cells || s.layers?.lte) state.layers.stations = true;     // the two old cell layers (before Dec 2026)
+    if (Array.isArray(s.techHidden)) state.techHidden = new Set(s.techHidden);
     if (["map", "physical", "satellite", "night"].includes(s.background)) state.background = s.background;
     if (s.hexOpacity >= 0.1 && s.hexOpacity <= 1) state.hexOpacity = s.hexOpacity;
     if (s.hexesOn === false) state.hexesOn = false;
@@ -519,14 +525,15 @@ try {
 function saveSettings() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({ layers: state.layers, background: state.background, hexOpacity: state.hexOpacity, hexesOn: state.hexesOn, layersOpen: state.layersOpen,
-      hidden: [...state.hidden], svcHidden: [...state.svcHidden], opHidden: [...state.opHidden] }));
+      hidden: [...state.hidden], svcHidden: [...state.svcHidden], opHidden: [...state.opHidden], techHidden: [...state.techHidden] }));
   } catch (e) { /* ignore */ }
 }
-// optional ?layers=cells,services,telecom,lte,relief (and "-zones" to hide the zones) and
+// optional ?layers=stations,services,telecom,relief (and "-zones" to hide the zones; the old names
+// cells / lte open the base stations) and
 // ?bg=satellite|night, e.g. for a demo link or a headless screenshot
 const QS = new URLSearchParams(location.search);
 for (const k of (QS.get("layers") || "").split(",").filter(Boolean)) {
-  const off = k.startsWith("-"), key = k.replace(/^-/, "");
+  const off = k.startsWith("-"), key = k.replace(/^-/, "").replace(/^(cells|lte)$/, "stations");
   if (key in state.layers) state.layers[key] = !off;
 }
 if (["map", "physical", "satellite", "night"].includes(QS.get("bg"))) state.background = QS.get("bg");
@@ -704,6 +711,14 @@ const TELECOM_ZOOM = 8;      // masts / exchanges (8 k points, loaded once) are 
 const SERVICE_LETTER_ZOOM = 13, TELECOM_LETTER_ZOOM = 11;
 const TEL = { comm_mast: { letter: "M", label: "Communication mast" }, telecom: { letter: "E", label: "Telephone exchange" } };
 const OPERATORS = ["Turkcell", "Vodafone", "Türk Telekom"];
+// Base stations (user feedback, Dec 2026: one layer by technology). 4G = LTE eNodeB sites and 5G =
+// NR cell groups, loaded once; 2G / 3G = cell groups (~400 m), many and mostly old, so only for the
+// view from GROUP_ZOOM. 4.5G (carrier aggregation) is not in any cell database - see the layer note.
+const TECH = { "2G": { layer: "gsm", radio: "GSM" }, "3G": { layer: "umts", radio: "UMTS" },
+               "4G": { layer: "lte", radio: "LTE" }, "5G": { layer: "nr", radio: "NR" } };
+const GROUP_ZOOM = 10;
+const techOn = t => state.layers.stations && !state.techHidden.has(t);
+const bboxQuery = () => { const b = map.getBounds(); return `&bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(",")}`; };
 const BACKGROUNDS = { map: "Map", physical: "Physical", satellite: "Satellite", night: "Night lights" };
 function layersHtml() {
   const L = state.layers, row = (key, marker, label, hint = "") =>
@@ -712,11 +727,15 @@ function layersHtml() {
   const z = map.getZoom();
   const svcHint = L.services && z < SERVICE_ZOOM ? "zoom in to see" : L.services ? n("services", "in view") : "";
   const telHint = L.telecom && z < TELECOM_ZOOM ? "zoom in to see" : L.telecom ? n("telecom", "in Türkiye") : "";
-  const lte = state.summary?.lte;
+  const lte = state.summary?.lte, grp = state.summary?.cell_groups;
+  const techCount = t => t === "4G" ? (lte ? num(lte.n) : "") : grp?.[TECH[t].layer] ? num(grp[TECH[t].layer].n) : "";
+  const techMark = t => t === "5G" ? `<span class="mk-t mk-5g">5G</span>` : `<span class="mk-t mk-${t.toLowerCase()}"></span>`;
+  const lowTech = ["2G", "3G"].filter(techOn);
+  const stHint = !L.stations ? "" : lowTech.length && z < GROUP_ZOOM ? `${lowTech.join(" / ")}: zoom in` : "";
   return row("zones", `<span class="sw" style="background:#fff;box-shadow:inset 0 0 0 2px var(--ink)"></span>`, "Recommended expansion zones")
-    + row("cells", `<span class="mk-cell"></span>`, "Mobile cells (OpenCelliD)", L.cells ? n("cells", "in Türkiye") : "")
-    + row("lte", `<span class="mk-lte"></span>`, "4G sites, approximate area", L.lte ? n("lte", "sites") : "")
-    + (L.lte ? `<div class="svc-key">${OPERATORS.map(o => `<span class="svc-tog op-tog${state.opHidden.has(o) ? " off" : ""}" data-op="${esc(o)}" title="Click to show / hide">${esc(o)}</span>`).join("")}</div>` : "")
+    + row("stations", `<span class="mk-t mk-4g" style="margin:0 3.5px"></span>`, "Base stations (mobile)", stHint)
+    + (L.stations ? `<div class="svc-key">${Object.keys(TECH).map(t => `<span class="svc-tog tech-tog${state.techHidden.has(t) ? " off" : ""}" data-tech="${t}" title="Click to show / hide">${techMark(t)}${t}${techCount(t) ? ` <span class="muted">${techCount(t)}</span>` : ""}</span>`).join("")}</div>` : "")
+    + (L.stations ? `<div class="svc-key">${OPERATORS.map(o => `<span class="svc-tog op-tog${state.opHidden.has(o) ? " off" : ""}" data-op="${esc(o)}" title="Click to show / hide">${esc(o)}</span>`).join("")}</div>` : "")
     + row("telecom", `<span class="mk-svc">M</span>`, "Masts and telephone exchanges", telHint)
     + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies", svcHint)
     + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
@@ -724,8 +743,11 @@ function layersHtml() {
       ? `<label class="layer-row"><input type="checkbox" checked disabled/><span class="mk-relief"></span><span>Terrain relief (hillshade)</span><span class="muted">always on ${state.view3d ? "in 3D" : "with Physical"}</span></label>`
       : row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)"))
     + `<div class="opacity-row" style="margin-top:6px"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
-    + `<details class="info"><summary>About these layers</summary><p class="note">OpenCelliD cell positions are estimated from crowd-sourced phone measurements and the data is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
-    + (lte ? ` 4G sites group the cells of one base station (eNodeB) from Mozilla Location Service (2014–24) and OpenCelliD; pointing at a site shows a circle as wide as its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
+    + `<details class="info"><summary>About these layers</summary><p class="note">Base stations come from crowd-sourced phone measurements (Mozilla Location Service 2014–24 and OpenCelliD): a point is where phones saw the cells, not the antenna, often hundreds of metres off. OpenCelliD is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
+    + (lte ? ` <b>4G</b> = the cells of one base station (eNodeB); pointing at a site shows a circle as wide as its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
+    + (grp?.gsm ? ` <b>2G / 3G</b> = the cells of one operator within about 400 m drawn as one point, from zoom ${GROUP_ZOOM}; ${pct(grp.gsm.share_before_2021)} / ${pct(grp.umts.share_before_2021)} were last seen before 2021 and may be switched off.` : "")
+    + (grp?.nr ? ` <b>5G</b> started in Türkiye on 1 April 2026; only ${num(grp.nr.cells)} 5G cells have been reported to OpenCelliD so far, so this is far from all 5G sites.` : "")
+    + ` <b>4.5G</b> (LTE-Advanced) is how 4G sites combine their frequency bands (carrier aggregation); cell databases do not record it, so it cannot be shown separately.`
     + ` Masts, exchanges and services come from OpenStreetMap and are only partly mapped (about a third of schools). None of these layers is a coverage map.</p></details>`;
 }
 function cellsGap() {
@@ -745,6 +767,11 @@ function bindLayers() {
     const k = t.dataset.svc;
     state.svcHidden.has(k) ? state.svcHidden.delete(k) : state.svcHidden.add(k);
     saveSettings(); refreshLayers(); redraw();
+  });
+  document.querySelectorAll("#layers .tech-tog").forEach(t => t.onclick = () => {
+    const k = t.dataset.tech;
+    state.techHidden.has(k) ? state.techHidden.delete(k) : state.techHidden.add(k);
+    saveSettings(); loadPoints();
   });
   document.querySelectorAll("#layers .op-tog").forEach(t => t.onclick = () => {
     const k = t.dataset.op;
@@ -1506,7 +1533,10 @@ function tooltip({ object, layer }) {
   if (layer.id.startsWith("hex-8")) return { html: `<b>${esc(CAT[object.category]?.label)}</b><br>${num(object.population)} people · click for details`, style };
   if (layer.id.startsWith("hex-")) return { html: `<b>${pct(object.risk_share)}</b> gap-weighted share<br>${big(object.people)} people`, style };
   if (layer.id === "zones") return { html: `<b>Expansion zone #${object.properties.rank}</b><br>${esc(object.properties.province)}`, style };
-  if (layer.id === "cells") return { html: `<b>${esc(object.operator)}</b> · ${esc(RADIO[object.radio] || object.radio)} cell<br><span style="color:#5f5f5f">Estimated position (OpenCelliD, ${num(object.samples)} samples)</span>`, style };
+  if (layer.id.startsWith("st-")) {
+    const t = layer.id.slice(3).toUpperCase(), c = object.n_cells;
+    return { html: `<b>${esc(object.operator)}</b> · ${esc(RADIO[TECH[t].radio])} · ${num(c)} cell${c === 1 ? "" : "s"}<br><span style="color:#5f5f5f">Estimated position${t === "5G" ? "" : ", cells within ~400 m"} · last seen ${object.year}</span>`, style };
+  }
   if (layer.id === "services") return { html: `<b>${esc(SVC[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
   if (layer.id === "telecom") return { html: `<b>${esc(TEL[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
   if (layer.id.startsWith("lte")) return { html: `<b>${esc(object.operator)}</b> · 4G site (${num(object.n_cells)} cell${object.n_cells === 1 ? "" : "s"})<br><span style="color:#5f5f5f">Approximate: cells spread ${object.spread_km < 1 ? Math.round(object.spread_km * 1000) + " m" : object.spread_km.toFixed(1) + " km"} · last seen ${object.year}</span>`, style };
@@ -1623,25 +1653,40 @@ function overlayLayers() {
   // point layers: a click on a point opens the res-8 hex under it (when single hexes are shown)
   const toHex = ({ object }) => { if (object && state.res === 8) selectHex(h3.latLngToCell(object.lat, object.lon, 8), false, false, [object.lon, object.lat], "picked on the map"); };
   const z = map.getZoom();
-  if (state.layers.cells && state.points.cells) {
-    const r = z < 7 ? 1.1 : z < 9 ? 2 : 3.5;
-    points.push(new deck.ScatterplotLayer({ id: "cells", data: state.points.cells, pickable: true, onClick: toHex,
-      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: r, getFillColor: [...INK, z < 7 ? 110 : 230],
-      stroked: z >= 7, lineWidthUnits: "pixels", getLineWidth: 1.2, getLineColor: [...WHITE, 230],
-      updateTriggers: { getRadius: r, getFillColor: z < 7 } }));
+  // base stations by technology; operator toggles apply to all
+  const byOp = a => state.opHidden.size ? a.filter(d => !state.opHidden.has(d.operator)) : a;
+  if (techOn("2G") && state.points.gsm && z >= GROUP_ZOOM) {
+    points.push(new deck.ScatterplotLayer({ id: "st-2g", data: byOp(state.points.gsm), pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: z < 12 ? 1.8 : 2.6, getFillColor: [138, 138, 134, 230],
+      updateTriggers: { getRadius: z < 12 } }));
   }
-  if (state.layers.lte && state.points.lte) {
-    const lte = state.opHidden.size ? state.points.lte.filter(d => !state.opHidden.has(d.operator)) : state.points.lte;
+  if (techOn("3G") && state.points.umts && z >= GROUP_ZOOM) {
+    points.push(new deck.ScatterplotLayer({ id: "st-3g", data: byOp(state.points.umts), pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: z < 12 ? 2.6 : 3.4, filled: true, getFillColor: [...WHITE, 160],
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.2, getLineColor: [...INK, 210], updateTriggers: { getRadius: z < 12 } }));
+  }
+  if (techOn("4G") && state.points.lte) {
+    const lte = byOp(state.points.lte);
     // approximate area: a ring as wide as the spread of the site's cell estimates (>= 300 m), only
     // for the site under the pointer – one ring per site drew a tangle of arcs over every city
     const ring = state.lteHover && !state.opHidden.has(state.lteHover.operator) ? [state.lteHover] : [];
     points.push(new deck.ScatterplotLayer({ id: "lte-area", data: ring, pickable: false, filled: true,
       getPosition: d => [d.lon, d.lat], radiusUnits: "meters", getRadius: d => Math.max(300, 1000 * d.spread_km),
       getFillColor: [...INK, 18], stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...INK, 200] }));
+    const r = z < 8 ? 0.9 : z < 12 ? 2 : 3;
     points.push(new deck.ScatterplotLayer({ id: "lte-site", data: lte, pickable: true, onClick: toHex,
       onHover: ({ object }) => { if ((object || null) !== state.lteHover) { state.lteHover = object || null; redraw(); } },
-      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: z < 8 ? 0.9 : 2, getFillColor: [...INK, 210],
-      updateTriggers: { getRadius: z < 8 } }));
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: r, getFillColor: [...INK, 210],
+      stroked: z >= 12, lineWidthUnits: "pixels", getLineWidth: 1, getLineColor: [...WHITE, 220],
+      updateTriggers: { getRadius: r } }));
+  }
+  if (techOn("5G") && state.points.nr) {
+    const nr = byOp(state.points.nr), big = z >= 9;
+    points.push(new deck.ScatterplotLayer({ id: "st-5g", data: nr, pickable: true, onClick: toHex,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: big ? 8.5 : 4, getFillColor: [...INK, 255],
+      stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...WHITE, 255], updateTriggers: { getRadius: big } }));
+    if (big) points.push(new deck.TextLayer({ id: "st-5g-label", data: nr, pickable: false, getPosition: d => [d.lon, d.lat],
+      getText: () => "5G", getSize: 8.5, fontWeight: 700, getColor: [...WHITE, 255], fontSettings: { sdf: true }, characterSet: "5G" }));
   }
   if (state.layers.telecom && state.points.telecom && z >= TELECOM_ZOOM) {
     const big = z >= TELECOM_LETTER_ZOOM;
@@ -1765,11 +1810,11 @@ async function loadHexes() {
 const pointCtrl = {};
 async function loadPoints() {
   const jobs = [];
-  for (const k of ["cells", "lte", "telecom"]) if (state.layers[k] && !state.points[k]) jobs.push([k, ""]);
-  if (state.layers.services && map.getZoom() >= SERVICE_ZOOM) {
-    const b = map.getBounds();
-    jobs.push(["services", `&bbox=${[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(",")}`]);
-  }
+  for (const t of ["4G", "5G"]) if (techOn(t) && !state.points[TECH[t].layer]) jobs.push([TECH[t].layer, ""]);
+  if (state.layers.telecom && !state.points.telecom) jobs.push(["telecom", ""]);
+  const z = map.getZoom();
+  if (state.layers.services && z >= SERVICE_ZOOM) jobs.push(["services", bboxQuery()]);
+  for (const t of ["2G", "3G"]) if (techOn(t) && z >= GROUP_ZOOM) jobs.push([TECH[t].layer, bboxQuery()]);
   for (const [layer, q] of jobs) {
     if (pointCtrl[layer]) pointCtrl[layer].abort();
     pointCtrl[layer] = new AbortController();
@@ -1778,7 +1823,7 @@ async function loadPoints() {
       if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
       state.points[layer] = (await r.json()).items;
     } catch (e) {
-      if (e.name !== "AbortError") showStatus(`${{ cells: "Mobile cells", lte: "4G sites", telecom: "Masts", services: "Services" }[layer]}: ${e.message}`);
+      if (e.name !== "AbortError") showStatus(`${{ lte: "4G sites", nr: "5G cells", gsm: "2G cells", umts: "3G cells", telecom: "Masts", services: "Services" }[layer]}: ${e.message}`);
       continue;
     }
   }
@@ -1805,8 +1850,8 @@ async function loadMeta() {
 }
 
 let timer = null;
-map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(() => { loadHexes(); if (state.layers.services) loadPoints(); }, 200); });
-map.on("zoomend", () => { redraw(); if (state.layers.telecom || state.layers.services) refreshLayers(); });
+map.on("moveend", () => { clearTimeout(timer); timer = setTimeout(() => { loadHexes(); if (state.layers.services || techOn("2G") || techOn("3G")) loadPoints(); }, 200); });
+map.on("zoomend", () => { redraw(); if (state.layers.telecom || state.layers.services || state.layers.stations) refreshLayers(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !introEl.hidden) { closeIntro(); return; }
   if (e.key === "Escape" && !svEl.hidden) { closeStreetView(); return; }     // the viewer first, the selection stays
@@ -1815,7 +1860,7 @@ document.addEventListener("keydown", e => {
 // start right away: waiting for the map "load" event would also wait for every basemap tile
 loadHexes();
 loadMeta();
-if (["cells", "services", "telecom", "lte"].some(k => state.layers[k])) loadPoints();
+if (["stations", "services", "telecom"].some(k => state.layers[k])) loadPoints();
 </script>
 </body>
 </html>

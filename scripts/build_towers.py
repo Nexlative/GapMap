@@ -3,7 +3,8 @@
 Usage:  python scripts/build_towers.py [--res 8]
 Needs:  data/raw/mls/MLS-full-cell-export-final.csv.gz (data/README.md), data/interim/opencellid_tur.parquet
 Writes: data/interim/mls_tur.parquet (cache of the MLS scan), cells_registry.parquet (one row per cell),
-        lte_sites.parquet (LTE cells grouped by eNodeB, with position spread)
+        lte_sites.parquet (LTE cells grouped by eNodeB, with position spread),
+        cell_groups.parquet (GSM / UMTS / NR cells grouped per operator in ~400 m squares; map layer)
 The model's cell features still come from opencellid_tur.parquet; registry-based candidates are
 tested in the feature-test step (CLAUDE.md).
 """
@@ -14,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from gapmap.config import load_config, resolution_args
-from gapmap.towers import lte_sites, merge_sources, read_mls
+from gapmap.towers import cell_groups, lte_sites, merge_sources, read_mls
 
 
 def in_grid(df: pd.DataFrame, res: int, cells: set) -> np.ndarray:
@@ -49,6 +50,8 @@ def main() -> None:
 
     sites = lte_sites(reg)
     sites.to_parquet(inter / "lte_sites.parquet", index=False)
+    groups = cell_groups(reg)
+    groups.to_parquet(inter / "cell_groups.parquet", index=False)
 
     print("\nCells by operator × radio:")
     print(pd.crosstab(reg["operator"], reg["radio"], margins=True).to_string())
@@ -65,7 +68,9 @@ def main() -> None:
           f"cells per site median {sites['n_cells'].median():.0f}; position spread median "
           f"{sites['spread_km'].median():.2f} km, 90th pct {sites['spread_km'].quantile(0.9):.2f} km; "
           f"east of 36° E {(sites['lon'] >= 36).mean():.1%}")
-    print(f"-> cells_registry.parquet, lte_sites.parquet ({time.time() - t0:.0f} s)")
+    print("Cell groups (map layer, ~400 m squares):", groups["radio"].value_counts().to_dict(),
+          "from cells:", groups.groupby("radio")["n_cells"].sum().to_dict())
+    print(f"-> cells_registry.parquet, lte_sites.parquet, cell_groups.parquet ({time.time() - t0:.0f} s)")
 
 
 if __name__ == "__main__":

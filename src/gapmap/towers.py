@@ -9,6 +9,8 @@ off (more along highways). So:
   estimate) as a position uncertainty. One mast carrying several operators or 2G / 3G / 4G still
   appears once per operator and technology; GSM / UMTS cells are not grouped (no site id in the
   cell id). Never present these counts as "towers".
+- `cell_groups` = GSM / UMTS / NR cells of one operator whose estimates fall into the same
+  ~0.004° grid square (~400 m): a map layer only (fewer, less stacked points), not a site estimate.
 MLS final export (2014–2024): CC0. OpenCelliD: CC BY-SA 4.0.
 Adapted from Burak Evren's GapMap-Turkiye (src/gapmap/opencellid.py, MIT): MLS streaming and the
 eNodeB grouping; site positions here are sample-weighted means as in his version.
@@ -89,3 +91,28 @@ def lte_sites(registry: pd.DataFrame) -> pd.DataFrame:
     s["lon"] = s["lon"].round(5)
     s["spread_km"] = s["spread_km"].round(3)
     return s[["operator", "enb", "lat", "lon", "n_cells", "samples", "spread_km", "updated", "n_sources"]]
+
+
+GROUP_GRID_DEG = 0.004          # ~440 m north-south, ~350 m east-west in Turkey
+
+
+def cell_groups(registry: pd.DataFrame, radios=("GSM", "UMTS", "NR"),
+                grid_deg: float = GROUP_GRID_DEG) -> pd.DataFrame:
+    """Cells of one operator and radio in the same grid square -> one point (sample-weighted
+    position, number of cells, newest `updated`, sources). For the map's 2G / 3G / 5G layers."""
+    cols = ["radio", "operator", "lat", "lon", "n_cells", "samples", "updated", "source"]
+    d = registry[registry["radio"].isin(radios)].copy()
+    if d.empty:
+        return pd.DataFrame(columns=cols)
+    d["gx"] = np.floor(d["lon"] / grid_deg).astype("int64")
+    d["gy"] = np.floor(d["lat"] / grid_deg).astype("int64")
+    d["w"] = np.maximum(d["samples"].fillna(0).astype(float), 1.0)
+    d["wlat"] = d["lat"] * d["w"]
+    d["wlon"] = d["lon"] * d["w"]
+    g = d.groupby(["radio", "operator", "gx", "gy"])
+    s = g.agg(wsum=("w", "sum"), wlat=("wlat", "sum"), wlon=("wlon", "sum"), n_cells=("cell", "size"),
+              samples=("samples", "sum"), updated=("updated", "max"),
+              source=("source", lambda x: " + ".join(sorted(set(x))))).reset_index()
+    s["lat"] = (s["wlat"] / s["wsum"]).round(5)
+    s["lon"] = (s["wlon"] / s["wsum"]).round(5)
+    return s[cols]

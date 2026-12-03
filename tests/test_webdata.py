@@ -285,6 +285,26 @@ def test_telecom_lte_layers_search_and_district_routes(client, tmp_path):
     assert j["count"] == 1 and j["items"][0]["year"] == 2025                      # 250 km spread dropped
     assert client.get("/api/summary").json()["lte"]["dropped"] == 1
 
+    # 2G / 3G / 5G groups of the base-station layer
+    from gapmap.towers import cell_groups
+    reg = pd.DataFrame({"radio": ["GSM", "GSM", "GSM", "UMTS", "NR", "LTE"],
+                        "operator": ["Turkcell", "Turkcell", "Vodafone", "Turkcell", "Turkcell", "Turkcell"],
+                        "cell": [1, 2, 3, 4, 5, 6], "lat": [39.9001, 39.9003, 39.9001, 39.9, 39.9, 39.9],
+                        "lon": [32.8001, 32.8003, 32.8001, 32.8, 32.8, 32.8], "samples": [1, 3, 1, 1, 1, 1],
+                        "updated": [1500000000, 1780000000, 1500000000, 1500000000, 1780000000, 1780000000],
+                        "source": ["MLS", "OpenCelliD", "MLS", "MLS", "OpenCelliD", "MLS"]})
+    g = cell_groups(reg)
+    assert len(g) == 4 and "LTE" not in set(g["radio"])                          # 2 Turkcell GSM cells -> 1 point
+    tg = g[(g["radio"] == "GSM") & (g["operator"] == "Turkcell")].iloc[0]
+    assert tg["n_cells"] == 2 and tg["source"] == "MLS + OpenCelliD" and abs(tg["lat"] - 39.90025) < 1e-6
+    g.to_parquet(tmp_path / "cell_groups.parquet")
+    data.cell_groups = webdata.load_cell_groups(tmp_path)
+    j = client.get("/api/points?layer=gsm").json()
+    assert j["count"] == 2 and {x["year"] for x in j["items"]} == {2017, 2026}
+    assert client.get("/api/points?layer=nr").json()["count"] == 1
+    data.cache.clear()
+    assert client.get("/api/summary").json()["cell_groups"]["gsm"] == {"n": 2, "cells": 3, "share_before_2021": 0.5}
+
     data.districts = [{"key": "ankara/cankaya", "name": "Çankaya", "province": "Ankara", "people": 360,
                        "bbox": [32.8, 39.9, 32.9, 40.0]}]
     data.search_index = build_index(data.fine, webdata.summary(data)["provinces"], data.districts, None)
