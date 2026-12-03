@@ -261,7 +261,10 @@
     body.insp-open #quickbar, body.insp-open #status { left: calc((100% + var(--side) - var(--insp)) / 2); }
     body.insp-open.collapsed #quickbar, body.insp-open.collapsed #status { left: calc((100% - var(--insp) - var(--gap)) / 2); }
     @media (max-width: 1420px) { body.insp-open #quickbar .res, body.insp-open #quickbar .res + .sep { display: none; } }
-    .deck-tooltip { font: 12.5px/1.4 system-ui, sans-serif !important; }
+    /* hover tooltip (our own: deck.gl's built-in one vanished ~50 ms after it appeared in the interleaved
+       overlay – the hover highlight repaints the map and deck clears its tooltip without picking again) */
+    #tip { position: fixed; z-index: 20; pointer-events: none; max-width: 280px; background: #fff; color: var(--ink);
+           border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.18); padding: 7px 10px; font: 12.5px/1.4 system-ui, sans-serif; }
     /* Street View viewer: the nearest panorama (server lookup) in a Maps Embed iframe */
     #sv { position: fixed; inset: 0; z-index: 30; background: rgba(20, 20, 20, .55); display: flex; align-items: center; justify-content: center; }
     #sv .card { width: min(1180px, 94vw); height: min(760px, 88vh); background: var(--surface); border-radius: 14px; overflow: hidden;
@@ -341,6 +344,7 @@
       the <b>?</b> button in the panel.</p><button class="btn" id="intro-close">Start exploring</button></footer>
   </div>
 </div>
+<div id="tip" hidden></div>
 <div id="sv" hidden role="dialog" aria-modal="true" aria-label="Street View">
   <div class="card">
     <header><div class="t"><b id="sv-title">Street View</b><div id="sv-meta"></div></div>
@@ -1239,10 +1243,25 @@ const map = new maplibregl.Map({
   center: [35.2, 39.0], zoom: 5.3, minZoom: 4, maxZoom: 18, hash: true,   // URL #zoom/lat/lon = shareable view
   attributionControl: { customAttribution: "Speedtest® by Ookla® open data · WorldPop · OpenCelliD · © CARTO" },
 });
-const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], getTooltip: tooltip,
+const tipEl = document.getElementById("tip");
+function hideTip() { tipEl.hidden = true; }
+function showTip(info) {             // deck onHover: info.x / info.y are relative to the map canvas
+  const t = info && info.picked !== false && info.object ? tooltip(info) : null;
+  if (!t) { hideTip(); return; }
+  tipEl.innerHTML = t.html; tipEl.hidden = false;
+  const r = map.getCanvasContainer().getBoundingClientRect();
+  const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  let x = r.left + info.x + 14, y = r.top + info.y + 14;
+  if (x + w > innerWidth - 8) x = r.left + info.x - w - 14;          // flip at the right / bottom edge
+  if (y + h > innerHeight - 8) y = r.top + info.y - h - 14;
+  tipEl.style.left = `${Math.max(8, x)}px`; tipEl.style.top = `${Math.max(8, y)}px`;
+}
+const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], onHover: showTip,
   // 2D: a click with nothing picked (no hex, zone or point) clears the selection; 3D has its own handler
   onClick: info => { if (!info.object && !state.view3d && !rasterHexes()) clearSelection(); } });
 map.addControl(overlay);
+map.on("movestart", hideTip);
+map.getCanvasContainer().addEventListener("mouseleave", hideTip);
 map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "bottom-right");   // the inspector card is top right
 map.on("style.load", () => {
   state.basemapIds = new Set(map.getStyle().layers.map(l => l.id));      // before our own layers
@@ -1348,6 +1367,7 @@ const TERRAIN_EXAGGERATION = 1.5;
 const hexTileUrl = () => `${API}/api/tiles/hexes/{z}/{x}/{y}.png?hide=${[...state.hidden].sort().join(",")}`
   + (outlineMode() ? "&style=outline" : "") + (rasterHexes() ? "&emph=1" : "");
 function set3d(fly) {
+  hideTip();                           // no deck picking in 3D
   if (!map.getSource("dem3d")) return;
   const on = state.view3d;
   map.setTerrain(on ? { source: "dem3d", exaggeration: TERRAIN_EXAGGERATION } : null);
@@ -1479,7 +1499,7 @@ const outlineWidth = () => Math.max(1, Math.min(3, (map.getZoom() - 8) / 2 + 1))
 
 function tooltip({ object, layer }) {
   if (!object || !layer) return null;
-  const style = { background: "#fff", color: "#191919", borderRadius: "8px", boxShadow: "0 2px 10px rgba(0,0,0,.18)", padding: "7px 10px" };
+  const style = null;                  // kept so every branch below reads the same; #tip has the styling
   if (layer.id.startsWith("hex-8")) return { html: `<b>${esc(CAT[object.category]?.label)}</b><br>${num(object.population)} people · click for details`, style };
   if (layer.id.startsWith("hex-")) return { html: `<b>${pct(object.risk_share)}</b> gap-weighted share<br>${big(object.people)} people`, style };
   if (layer.id === "zones") return { html: `<b>Expansion zone #${object.properties.rank}</b><br>${esc(object.properties.province)}`, style };
