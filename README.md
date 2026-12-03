@@ -55,7 +55,7 @@ from zoom 9.
 ![High-gap filter at country zoom](docs/img/app/filter_high.jpg)
 
 ### Click a hexagon
-The **card** shows the nearest place, district and province, the gap score and its rank, the **calibrated chance** that the hexagon measures below 10 Mb/s once it gets enough tests, people (WorldPop 2025) and speed tests. Below: **why the model sees a gap here** (top SHAP reasons in plain language, e.g. *"Measured hexes within ~4 km: mean 5.6 Mb/s, 100% of 8 tests below 10 Mb/s"*), its 2026 measurement if it got one, **what is around** (schools, hospitals, health centres, pharmacies mapped in OSM, rivers, lakes, peaks, bridges, terrain), the hexagon compared with all inhabited hexagons, and its neighbourhood. Measured hexagons show their measured speed on a scale against 10 Mb/s. **Stats PDF** = one A4 page; **Street View** opens the nearest Google panorama to the clicked point in the app.
+The **card** shows the nearest place, district and province, the gap score and its rank, the **calibrated chance** that the hexagon measures below 10 Mb/s once it gets enough tests, people (WorldPop 2025) and speed tests. Below: **why the gap score is higher (or lower) here** – the top SHAP reasons in plain language compared with a typical unmeasured hexagon, e.g. *"Measured hexes within ~4 km: mean 16.6 Mb/s, 24% of 408 tests below 10 Mb/s (typical unmeasured hex: 27.8 Mb/s, 1% below 10 Mb/s)"*, plus what lowers the score; every inhabited hexagon gets them, its 2026 measurement if it got one, **what is around** (schools, hospitals, health centres, pharmacies mapped in OSM, rivers, lakes, peaks, bridges, terrain), the hexagon compared with all inhabited hexagons, and its neighbourhood. Measured hexagons show their measured speed on a scale against 10 Mb/s. **Stats PDF** = one A4 page; **Street View** opens the nearest Google panorama to the clicked point in the app.
 
 ![Hexagon card](docs/img/app/hex_card.jpg)
 
@@ -275,7 +275,7 @@ flowchart LR
 | 3. Labels | `underserved` (< 10 Mb/s), `served`, or `unmeasured` (too few tests) | `src/gapmap/labels.py` |
 | 4. Features | Distance to nearest site (any / 4G / 5G / per operator), sites within 5 km, population, roads, special land use, own sparse tests and earlier-year speed | `src/gapmap/features.py`, `src/gapmap/signals.py` |
 | 5. Model | LightGBM "below 10 Mb/s" classifier (gap score) + LightGBM / XGBoost / CatBoost speed stack, validated with **spatial block cross-validation** and a forward test | `src/gapmap/model.py`, `src/gapmap/methods.py` |
-| 6. Explain | LightGBM TreeSHAP → top-3 reasons in plain language | `src/gapmap/reasons.py` |
+| 6. Explain | Interventional TreeSHAP against a sample of unmeasured hexagons → top-3 reasons and what lowers the score, in plain language | `src/gapmap/reasons.py` |
 | 7. Siting | Greedy maximal-coverage algorithm (≥ 63% of optimum guaranteed) | `src/gapmap/siting.py` |
 | 8. App | REST API, interactive map, search, PDF reports, Street View, coverage scenario | `app/`, `src/gapmap/webdata.py`, `zone_report.py`, `stats_report.py`, `search.py`, `streetview.py`, `rf.py` |
 
@@ -333,7 +333,7 @@ python scripts/build_features.py                       # -> data/processed/featu
 # 6) models, reasons and expansion zones
 python scripts/train_model.py                          # regression -> predictions.parquet, cv_report.csv
 python scripts/train_classifier.py                     # gap score + gap band -> predictions.parquet
-python scripts/explain_zones.py                        # SHAP reasons -> reasons.parquet
+python scripts/explain_zones.py                        # SHAP reasons -> reasons.parquet, models/reasons_background.json (~5-7 min)
 python scripts/build_landuse.py                        # OSM industrial/airport/military areas -> landuse_r8.parquet
 python scripts/build_osm_features.py                   # OSM roads -> osm_features_r8.parquet
 python scripts/download_dem.py                         # optional: Copernicus DEM GLO-90 (~460 MB), terrain is

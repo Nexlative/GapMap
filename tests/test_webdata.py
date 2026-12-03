@@ -66,7 +66,8 @@ def test_hex_detail_hides_predicted_speed_and_finds_zone():
     data = webdata.MapData(fine=fine, reasons=reasons, sites=sites)
     d = webdata.hex_detail(data, unm)
     assert "pred_download_kbps" not in d
-    assert d["reasons"] == [{"text": "Distance to nearest city: 48 km", "feature": "dist_city_km", "shap": 0.7}]
+    assert d["reasons"] == [{"text": "Distance to nearest city: 48 km", "feature": "dist_city_km", "shap": 0.7, "ref": None}]
+    assert d["reasons_down"] == [] and d["reasons_shift"] is None
     assert d["zone_rank"] == 1 and d["fixed_download_kbps"] is None
     assert webdata.hex_detail(data, "8800000000fffff") is None
     # neighbourhood: 2 rings = 18 hexes; the toy grid has 6 other cells (1 of them uninhabited)

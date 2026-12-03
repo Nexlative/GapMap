@@ -60,7 +60,7 @@
     {% for r in z.reasons %}<tr><td>{{ r.label }}<div class="bar"><i style="width:{{ 100 * r.share }}%"></i></div></td>
       <td class="n">{{ r.hexes|num }} of {{ z.explained|num }} hexes ({{ r.share|pct }})</td></tr>{% endfor %}
   </table>
-  <p class="note">From SHAP explanations of the classifier for the zone's measured-slow and highest-priority unmeasured hexes. "Small settlement / sparse road network" combines population and road length, which carry the same signal.</p>
+  <p class="note">From SHAP explanations of the classifier (compared with a typical unmeasured hexagon) for the zone's measured-slow and highest-priority unmeasured hexes. "Small settlement / sparse road network" combines population and road length, which carry the same signal.</p>
   {% else %}<p class="note">No SHAP explanations for hexes in this zone.</p>{% endif %}
 
   <div class="page-break"></div>

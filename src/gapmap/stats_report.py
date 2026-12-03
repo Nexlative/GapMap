@@ -168,9 +168,12 @@ def hex_report_data(data: MapData, h3_id: str) -> dict | None:
         return None
     d["context"] = [c for c in d["context"] if c["feature"] not in HEX_REPORT_SKIP]
     labels = GROUP_LABELS
-    maxs = max([r["shap"] or 0 for r in d["reasons"]] + [1e-9])
-    reasons = [{"text": r["text"], "group": labels.get(r.get("feature") or "", ""),
-                "shap": r["shap"] or 0.0, "share": (r["shap"] or 0.0) / maxs} for r in d["reasons"]]
+    # score below a typical unmeasured hex: the factors that keep it low are the explanation
+    lower = d.get("reasons_shift") is not None and d["reasons_shift"] < 0
+    shown = d.get("reasons_down", []) if lower else d["reasons"]
+    maxs = max([abs(r["shap"] or 0) for r in shown] + [1e-9])
+    reasons = [{"text": r["text"], "ref": r.get("ref"), "group": labels.get(r.get("feature") or "", ""),
+                "shap": r["shap"] or 0.0, "share": abs(r["shap"] or 0.0) / maxs} for r in shown]
     nb = d["neighbourhood"]["counts"]
     nb_rows = [{"label": SHORT[k],
                 "style": "background:#ecece8" if k == "uninhabited" else SWATCH[k], "n": nb[k]}
@@ -178,7 +181,7 @@ def hex_report_data(data: MapData, h3_id: str) -> dict | None:
     kbps = d.get("fixed_download_kbps") or 0.0
     speed_pos = min(100.0, max(0.0, 100 * math.log10(max(kbps / 1000, 1.0)) / 3))   # log 1–1000 Mb/s, as in the panel
     return {"d": d, "generated": dt.date.today().isoformat(), "svg": hex_svg(data, h3_id), "speed_pos": speed_pos,
-            "measured": d["status"] in ("served", "underserved"), "reasons": reasons,
+            "measured": d["status"] in ("served", "underserved"), "reasons": reasons, "reasons_lower": lower,
             "neighbourhood": nb_rows, "nb_k": d["neighbourhood"]["k"],
             "band_label": CAT_LABELS.get(d["category"], d["category"]), "colour": COLOURS.get(d["category"]),
             "swatch": SWATCH.get(d["category"]), "validation": data.validation, "rings": HEX_MAP_RINGS}

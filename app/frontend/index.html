@@ -156,6 +156,8 @@
     .warn { background: var(--warn-bg); border-left: 3px solid var(--warn-line); padding: 8px 10px; margin-top: 10px; font-size: 13px; border-radius: 4px; }
     .reason { margin-bottom: 9px; }
     .reason .t { font-size: 13px; }
+    .reason .ref { font-size: 11.5px; color: var(--ink-2); margin-top: 1px; }
+    h3.sub { font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 12px 0 6px; }
     .reason .bar-track { margin-top: 4px; height: 7px; }
     .arow { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--line); }
     .arow .val { text-align: right; font-weight: 600; }
@@ -828,6 +830,7 @@ const GLOSSARY = {
   low:         ["Low gap", "The remaining 70% of unmeasured hexagons: a slow connection is least likely here."],
   sparse:      ["Sparse", "An unmeasured hexagon with 15 people or fewer and under 100 with its neighbours. It keeps a gap score but is not ranked and not in the zones."],
   gap_weighted:["Gap-weighted people", "People × gap score (1 for a measured slow hexagon, 0 for a measured fast one). A score for ranking areas, not a head count."],
+  reasons:     ["Reasons", "The factors that move this hexagon's gap score most, compared with a typical unmeasured hexagon (SHAP values of the model). Settlement and neighbour lines also show the typical values. They explain the model, not the cause of a slow line; cell positions come from OpenCelliD and are estimates."],
   zone:        ["Expansion zone", "An area of about 270 km² (seven res-6 cells) chosen to cover the most gap-weighted people; 50 zones, ranked. Treat them as regional priorities, not exact sites."],
 };
 function glossaryFromSummary(s) {      // the check numbers come from the data, not from this file
@@ -999,13 +1002,21 @@ async function selectHex(h3id, fly = false, emptyClears = false, at = null, how 
     html += `<div class="warn"><b>${pct(d.share_special)} of this hex is ${esc(LANDUSE[d.landuse_class] || "special land use")}</b> (OpenStreetMap).
       WorldPop can count factory or terminal buildings as homes and connections here are often business lines, so these numbers are less reliable. Expansion zones discount this share.</div>`;
   }
-  if (d.reasons.length) {
-    const maxs = Math.max(...d.reasons.map(x => x.shap || 0));
-    html += `<h2>Why the model sees a gap here</h2>` + d.reasons.map(x => `<div class="reason"><div class="t">${esc(x.text)}</div>
-        <div class="bar-track" title="Contribution to the gap score (log-odds): +${(x.shap || 0).toFixed(2)}"><div class="bar-fill" style="width:${100 * (x.shap || 0) / maxs}%;background:var(--c-medium)"></div></div></div>`).join("")
-      + `<p class="note">Bar = how strongly each factor raises the gap score compared with an average measured hex (SHAP).</p>`;
-  } else if (!measured) {
-    html += `<p class="note">Reasons are computed for the 20,000 highest-priority unmeasured hexes and all measured slow hexes.</p>`;
+  if (d.reasons.length || (d.reasons_down || []).length) {
+    // one scale for both lists: bar = |SHAP| (log-odds) relative to the largest factor of this hex
+    const down = d.reasons_down || [], maxs = Math.max(...[...d.reasons, ...down].map(x => Math.abs(x.shap || 0)), 1e-9);
+    const item = (x, col, sign) => `<div class="reason"><div class="t">${esc(x.text)}</div>${x.ref ? `<div class="ref">${esc(x.ref)}</div>` : ""}
+        <div class="bar-track" title="Contribution to the gap score (log-odds): ${sign}${Math.abs(x.shap || 0).toFixed(2)}"><div class="bar-fill" style="width:${100 * Math.abs(x.shap || 0) / maxs}%;background:${col}"></div></div></div>`;
+    const upHtml = d.reasons.map(x => item(x, "var(--c-medium)", "+")).join(""), downHtml = down.map(x => item(x, "#b4b4b0", "−")).join("");
+    if (d.reasons_shift != null && d.reasons_shift < 0) {
+      // score below a typical unmeasured hex: what keeps it low is the main story
+      html += `<h2>Why the gap score is lower here${ti("reasons")}</h2>` + downHtml;
+      if (upHtml) html += `<h3 class="sub">What raises it</h3>` + upHtml;
+    } else {
+      if (upHtml) html += `<h2>Why the gap score is higher here${ti("reasons")}</h2>` + upHtml;
+      if (downHtml) html += `<h3 class="sub">What lowers it</h3>` + downHtml;
+    }
+    html += `<p class="note">Compared with a typical unmeasured hex (SHAP): bars show how much each factor moves this hex's gap score up or down.</p>`;
   }
   if (d.around) html += aroundHtml(d.around);
   if (d.context.length) {

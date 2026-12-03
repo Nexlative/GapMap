@@ -73,7 +73,8 @@ def get_data() -> webdata.MapData:
 
 
 def _warm_up():
-    """Background start-up work: the data first (every page needs it), then what the first 3D view
+    """Background start-up work: the data first (every page needs it), then the SHAP explainer of the
+    click card, then what the first 3D view
     (hex tile boundaries, ~1.8 s) and the first night-light tile (country mask, ~1.9 s; blurred raster
     for the close zooms, ~0.5 s) would wait for."""
     try:
@@ -82,6 +83,12 @@ def _warm_up():
         log.warning("GapMap data not loaded at start-up: %s", e)
         return
     t = time.perf_counter()
+    try:
+        data = get_data()
+        if data.model_X is not None and len(data.model_X):
+            webdata.hex_reasons(data, data.model_X.index[0])   # shap import + explainer (~3 s) before the first click
+    except Exception as e:
+        log.warning("GapMap reasons warm-up failed: %s", e)
     try:
         _hex_tiles()._prepare()
         nl = _night_lights()

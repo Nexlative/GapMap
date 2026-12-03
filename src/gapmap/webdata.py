@@ -11,7 +11,10 @@ people below 10 Mb/s.
 """
 from __future__ import annotations
 
+import json
+import threading
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import h3
 import numpy as np
@@ -19,6 +22,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from . import h3int
+from .config import REPO_ROOT
 from .around import TERRAIN, hex_around, load_around, load_osm_points
 from .districts import norm_province
 
@@ -64,7 +68,11 @@ EAST_LON = 36.0                 # "east of 36° E" in the cell-layer note (OpenC
 class MapData:
     fine: pd.DataFrame                                   # inhabited analysis-resolution hexes
     coarse: dict[int, pd.DataFrame] = field(default_factory=dict)
-    reasons: pd.DataFrame | None = None                  # indexed by h3
+    reasons: pd.DataFrame | None = None                  # indexed by h3 (explain_zones.py; zone reports)
+    # on-demand reasons for any clicked hex (reasons.BlindSpotExplainer): model features of the hexes
+    # that get reasons (unmeasured, sparse, underserved), indexed by h3, and (model file, background file)
+    model_X: pd.DataFrame | None = None
+    explain_files: tuple[Path, Path] | None = None
     sites: pd.DataFrame | None = None
     resolution: int = 8
     coverage_k: int = 1
@@ -93,6 +101,23 @@ class MapData:
 
     def __post_init__(self):
         self._index = dict(zip(self.fine["h3"].tolist(), range(len(self.fine))))
+        self._explainer = None
+        self._explainer_lock = threading.Lock()
+
+    @property
+    def explainer(self):
+        """reasons.BlindSpotExplainer, built on first use (~3 s for the shap import; the server's
+        start-up warm-up does it in the background)."""
+        if self._explainer is None and self.explain_files is not None:
+            with self._explainer_lock:
+                if self._explainer is None:
+                    import lightgbm as lgb
+
+                    from .reasons import BlindSpotExplainer
+                    model, bg = self.explain_files
+                    booster = lgb.Booster(model_str=model.read_text(encoding="utf-8"))
+                    self._explainer = BlindSpotExplainer.load(booster, bg)
+        return self._explainer
 
 
 def hex_risk(status: pd.Series, p: pd.Series) -> np.ndarray:
@@ -203,6 +228,42 @@ def neighbourhood(data: MapData, h3_id: str, k: int = 2) -> dict:
     return {"k": k, "counts": counts}
 
 
+REASON_STATUSES = ("unmeasured", "sparse", "underserved")     # hexes whose gap score is explained
+REASON_MIN_SHAP = 0.05        # smaller contributions (log-odds) are not shown as reasons: noise next to 0.5–3
+
+
+def _reason_items(r, prefix: str, n: int) -> list[dict]:
+    return [{"text": r[f"{prefix}{j}"], "feature": r.get(f"{prefix}{j}_feature"), "shap": _clean(r.get(f"{prefix}{j}_shap")),
+             "ref": r.get(f"{prefix}{j}_ref") if isinstance(r.get(f"{prefix}{j}_ref"), str) else None}
+            for j in range(1, n + 1) if isinstance(r.get(f"{prefix}{j}"), str)
+            and abs(r.get(f"{prefix}{j}_shap") or 0) >= REASON_MIN_SHAP]
+
+
+def hex_reasons(data: MapData, h3_id: str, k: int = 3, k_down: int = 2) -> tuple[list[dict], list[dict], float | None]:
+    """Why the gap score is higher than a typical unmeasured hex's (top k SHAP reasons), what lowers it
+    (top k_down), each with the typical value, and the total shift (log-odds; < 0 = score below the
+    typical one). Computed on demand (~0.1 s, cached) when the explainer files exist, else read from
+    reasons.parquet (top-priority hexes only, no shift)."""
+    key = ("reasons", h3_id)
+    if key in data.cache:
+        return data.cache[key]
+    out: tuple[list[dict], list[dict], float | None] = ([], [], None)
+    if data.model_X is not None and data.explain_files is not None and h3_id in data.model_X.index:
+        from .reasons import top_reasons
+        ex = data.explainer
+        X = data.model_X.loc[[h3_id], ex.features]
+        c = ex.contributions(X)
+        r = top_reasons(X, c, k, typical=ex.typical, k_down=k_down).iloc[0]
+        out = (_reason_items(r, "reason", k), _reason_items(r, "down", k_down),
+               float(c[ex.features].to_numpy().sum()))
+    elif data.reasons is not None and h3_id in data.reasons.index:
+        r = data.reasons.loc[h3_id]
+        out = (_reason_items(r, "reason", k), _reason_items(r, "down", k_down), None)
+    if len(data.cache) < 20_000:
+        data.cache[key] = out
+    return out
+
+
 def hex_detail(data: MapData, h3_id: str) -> dict | None:
     """Everything the click panel shows for one analysis-resolution hex."""
     i = data._index.get(h3_id)
@@ -216,12 +277,7 @@ def hex_detail(data: MapData, h3_id: str) -> dict | None:
     out["context"] = [{"feature": c, "label": lab, "unit": unit, "value": _clean(row[c]),
                        "pct": _clean(row[f"pct_{c}"])}
                       for c, (lab, unit) in CONTEXT.items() if c in data.fine.columns]
-    out["reasons"] = []
-    if data.reasons is not None and h3_id in data.reasons.index:
-        r = data.reasons.loc[h3_id]
-        out["reasons"] = [{"text": r[f"reason{j}"], "feature": r.get(f"reason{j}_feature"),
-                           "shap": _clean(r.get(f"reason{j}_shap"))}
-                          for j in (1, 2, 3) if f"reason{j}" in r and isinstance(r[f"reason{j}"], str)]
+    out["reasons"], out["reasons_down"], out["reasons_shift"] = hex_reasons(data, h3_id)
     out["neighbourhood"] = neighbourhood(data, h3_id)
     out["later"] = None
     if data.later is not None and h3_id in data.later.index:
@@ -497,6 +553,16 @@ def load(cfg: dict) -> MapData:
     data.agree_check = load_agree_check(proc)
     if (proc / "reasons.parquet").exists():
         data.reasons = pd.read_parquet(proc / "reasons.parquet").set_index("h3")
+    model = REPO_ROOT / "models" / f"lgbm_{cfg['model']['target']}_slow.txt"
+    bg = REPO_ROOT / "models" / "reasons_background.json"         # scripts/explain_zones.py
+    if model.exists() and bg.exists():
+        from .reasons import set_years
+        set_years(cfg)
+        model_feats = [f for f in json.loads(bg.read_text(encoding="utf-8"))["features"] if f in have]
+        keep = pd.Index(fine.loc[fine["status"].isin(REASON_STATUSES), "h3"])
+        mx = pd.read_parquet(feat_path, columns=["h3", *model_feats]).set_index("h3")
+        data.model_X = mx[h3int.isin(mx.index, keep)].astype(float)      # float64 as in explain_zones.py (same splits)
+        data.explain_files = (model, bg)
     if (proc / "sites.parquet").exists():
         data.sites = pd.read_parquet(proc / "sites.parquet")
     from .search import build_index
