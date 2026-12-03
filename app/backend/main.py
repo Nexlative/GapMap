@@ -74,7 +74,8 @@ def get_data() -> webdata.MapData:
 
 def _warm_up():
     """Background start-up work: the data first (every page needs it), then what the first 3D view
-    (hex tile boundaries, ~1.8 s) and the first night-light tile (country mask, ~1.9 s) would wait for."""
+    (hex tile boundaries, ~1.8 s) and the first night-light tile (country mask, ~1.9 s; blurred raster
+    for the close zooms, ~0.5 s) would wait for."""
     try:
         get_data()
     except Exception as e:                    # the endpoints report it again on the first request
@@ -83,7 +84,9 @@ def _warm_up():
     t = time.perf_counter()
     try:
         _hex_tiles()._prepare()
-        _night_lights()
+        nl = _night_lights()
+        if nl is not None:
+            nl.log_smooth                      # the blurred raster of the close-zoom tiles (~0.5 s)
     except Exception as e:                    # optional layers: a missing file only disables them
         log.warning("GapMap tile warm-up failed: %s", e)
     log.info("GapMap tile layers ready in %.1f s", time.perf_counter() - t)
