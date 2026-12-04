@@ -37,6 +37,15 @@ OUTLINE_FILL_ALPHA = 28
 OUTLINE_SPARSE_FILL = (250, 250, 248, 12)
 
 
+@lru_cache(maxsize=1)
+def blank_png() -> bytes:
+    """A transparent 1 x 1 PNG: the empty tile for clients that cannot take a 204 (CesiumJS)."""
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGBA", (1, 1), (0, 0, 0, 0)).save(buf, "PNG")
+    return buf.getvalue()
+
+
 def outline_width(w: float) -> int:
     """Outline width in tile pixels (tiles are shown at half size) for hexes w tile pixels wide."""
     return 2 if w < EDGE_MIN_PX else 4 if w < 60 else 6

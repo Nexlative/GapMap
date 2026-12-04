@@ -168,6 +168,21 @@ def test_api_hex_tiles(client):
     assert client.get(f"/api/tiles/hexes/12/{x}/{y}.png?hide=served,underserved,high,medium,low,sparse").status_code == 204
     assert client.get("/api/tiles/hexes/12/0/0.png").status_code == 204          # no hex there
     assert client.get("/api/tiles/hexes/3/9/0.png").status_code == 400
+    # blank=1 (CesiumJS earth view): an empty tile is a transparent PNG, not a 204
+    r = client.get("/api/tiles/hexes/12/0/0.png?blank=1")
+    assert r.status_code == 200 and r.content.startswith(b"\x89PNG")
+
+
+def test_earth_page_and_config(client, monkeypatch):
+    from app.backend import main
+    from gapmap import imagery
+    assert "cesium" in client.get("/earth").text.lower()
+    monkeypatch.setattr(imagery, "env_value", lambda name, env_file=None: {"CESIUM_ION_TOKEN": "tok"}.get(name))
+    j = client.get("/api/earth").json()
+    assert j["ion_token"] == "tok" and j["imagery"]["provider"] == "eox"      # no Esri key -> EOX imagery
+    monkeypatch.setattr(imagery, "env_value", lambda name, env_file=None: None)
+    assert client.get("/api/earth").json()["ion_token"] is None
+    assert main.earth_config()["ion_token"] is None
 
 
 def test_prior_measurement_reaches_the_panel():

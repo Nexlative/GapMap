@@ -702,6 +702,29 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   - Headless check: `cdp_shots.py`-style DevTools script (websocket-client is installed) can type
     into the search box; plain `--screenshot` cannot.
 
+- **Earth view (user, 4 Dec 2026: the MapLibre 3D view "looks like a tilted map", wanted Google Earth;
+  branch `feature/earth-view`):** `app/frontend/earth.html` (single file, CesiumJS 1.148 from Cesium's
+  CDN, no build step), route `/earth?lat=&lon=&z=&h3=`, settings `/api/earth` (ion token + `/api/imagery`).
+  Cesium World Terrain + Cesium OSM Buildings via `CESIUM_ION_TOKEN` in `.env` (user's own ion token:
+  only `assets:read`, assets 1 and 96188, allowed URLs 127.0.0.1:8000 / localhost:8000 – so test on
+  port 8000; Community plan = non-commercial; the base layer is set explicitly because the token has
+  no access to ion's default Bing imagery, and the ion geocoder is off for the same reason). Imagery =
+  the map's satellite source (Esri / EOX, credit shown on screen), hexes = `/api/tiles/hexes` with
+  `blank=1` (a 1 px transparent PNG instead of 204: Cesium counts 204 as a failed tile), 512 px tiles,
+  outline style by default (Filled = fill tiles at alpha 0.8), sparse hidden like on the map. Buildings
+  are light grey (`#f1eee8`) and lit by a FIXED sun (21 Jun 2026 11:30 local): the real clock time
+  made them slate-blue in the evening. Click = `pickPosition` (ground or building) → res-8 hex →
+  `/api/hex` card (people, measured speed or gap score + chance, zone) with "Open on the map"
+  (`/?hex=…#z/lat/lon`) and the stats report; ground-clamped ink + white outline. Camera from the map
+  zoom: distance = metres per 512-px tile pixel × screen height × 0.866 (60° view), pitch −35° from
+  z ≥ 8, else top-down; `mapView()` turns the camera back into `#z/lat/lon` for "Back to the map", the
+  URL is kept shareable (`history.replaceState`). Map quick bar: **Earth** button (`earthUrl()`, keeps
+  a selected hex). Checked in headless Edge with GPU (Rize zone #17 tilted, Siverek z 15 with buildings,
+  country view, click → card): no console errors. Headless Edge needs the sandbox off to reach the CDNs.
+  Not in the earth view: zones, point layers, coverage scenario, search (open the map for those).
+  Google Photorealistic 3D Tiles were ruled out: Google Maps Platform ToS 3.2.3(e) forbids Google
+  content with or near a non-Google map. The same clause affects the Street View modal; the user
+  decided on 4 Dec 2026 to leave that as it is for now.
 - **Coverage scenario / RF simulator (Dec 2026, branch `feature/rf-simulator`, user choice "signal +
   people": no Mb/s, no costs).** `src/gapmap/rf.py`, config `rf` (profiles lte800 / lte1800: EIRP
   61 dBm = 46 dBm + 17 dBi − 2 dB, 10 / 20 MHz, mast 30 m; phone 1.5 m; margin 8 dB; radius 15 km;
