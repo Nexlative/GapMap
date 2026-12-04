@@ -147,17 +147,11 @@ def index():
     return FileResponse(FRONTEND / "index.html")
 
 
-@app.get("/earth")
-def earth():
-    """Full 3D globe (CesiumJS): terrain, OSM 3D buildings, satellite imagery and the hexes as draped tiles."""
-    return FileResponse(FRONTEND / "earth.html")
-
-
 @app.get("/api/earth")
 def earth_config():
-    """Settings for the earth view. ion_token = CESIUM_ION_TOKEN from .env (Cesium World Terrain + Cesium OSM
+    """Settings for the map's 3D view (CesiumJS). ion_token = CESIUM_ION_TOKEN from .env (Cesium World Terrain + Cesium OSM
     Buildings; a client token restricted to the app's URLs, sent to the browser like the Esri key - never
-    commit it). Without it the page draws a smooth globe without buildings."""
+    commit it). Without it the 3D view has flat ground and no buildings."""
     from gapmap.imagery import env_value, satellite
     return {"ion_token": env_value("CESIUM_ION_TOKEN"), "imagery": satellite()}
 
@@ -258,6 +252,15 @@ def search(q: str = Query("", max_length=120), limit: int = Query(8, ge=1, le=20
     return {"items": place_search.search(data.search_index, q, limit, data.resolution)}
 
 
+@app.get("/api/places")
+def places(bbox: str, types: str = Query("city,town", max_length=80), limit: int = Query(1500, ge=1, le=3000)):
+    """Named places in the box for the 3D view's labels (types: city, town, village, hamlet, neighbourhood)."""
+    data = get_data()
+    if data.search_index is None:
+        return {"items": []}
+    return {"items": place_search.place_labels(data.search_index, _parse_bbox(bbox), types.split(","), limit)}
+
+
 @app.get("/api/district/{key:path}")
 def district(key: str):
     """District summary + outline (key = district_key, e.g. sanliurfa/siverek)."""
@@ -281,14 +284,18 @@ def province(name: str):
 
 
 @app.get("/api/tiles/nightlights/{z}/{x}/{y}.png")
-def night_light_tile(z: int, x: int, y: int):
-    """VIIRS VNL night lights as map tiles, clipped to Türkiye (transparent outside; 204 = no pixel)."""
+def night_light_tile(z: int, x: int, y: int, blank: bool = False):
+    """VIIRS VNL night lights as map tiles, clipped to Türkiye (transparent outside; 204 = no pixel,
+    or with blank=1 a transparent 1 px PNG for the 3D view)."""
     nl = _night_lights()
     if nl is None:
         raise HTTPException(503, "No VIIRS raster - run scripts/build_viirs.py")
     if not (0 <= z <= 14 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
         raise HTTPException(400, "tile out of range")
     png = nl.png(z, x, y)
+    if png is None and blank:
+        from gapmap.hextiles import blank_png
+        png = blank_png()
     if png is None:
         return Response(status_code=204)
     return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

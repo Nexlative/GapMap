@@ -2,7 +2,7 @@
 import h3
 import pandas as pd
 
-from gapmap.search import build_index, fold, search
+from gapmap.search import build_index, fold, place_labels, search
 
 
 def _index():
@@ -64,3 +64,14 @@ def test_neighbourhoods_suffix_and_place_qualifier():
     # a village and the mahalle it became, mapped at the same spot -> one entry
     assert [x["name"] for x in search(idx, "kizilcaoren")] == ["Kızılcaören"]
     assert search(idx, "siverek")[0]["type"] == "district"   # qualifier logic leaves plain queries alone
+
+
+def test_place_labels_for_the_3d_view():
+    idx = _index()
+    box = (25.0, 35.0, 45.0, 43.0)
+    labels = place_labels(idx, box, ["town", "village"])
+    assert [x["name"] for x in labels] == ["Siverek", "Kızılcaören", "Fırat"]      # towns first; no schools
+    assert set(labels[0]) == {"name", "type", "lat", "lon"}
+    assert place_labels(idx, (30.0, 36.0, 35.0, 41.0), ["town"]) == []              # Siverek is not in this box
+    assert [x["type"] for x in place_labels(idx, box, ["neighbourhood"])] == ["neighbourhood", "neighbourhood"]
+    assert len(place_labels(idx, box, ["town", "village", "neighbourhood"], limit=2)) == 2

@@ -39,7 +39,7 @@ OUTLINE_SPARSE_FILL = (250, 250, 248, 12)
 
 @lru_cache(maxsize=1)
 def blank_png() -> bytes:
-    """A transparent 1 x 1 PNG: the empty tile for clients that cannot take a 204 (CesiumJS)."""
+    """A transparent 1 x 1 PNG: the empty tile for the 3D view (CesiumJS counts a 204 as a failed tile)."""
     from PIL import Image
     buf = io.BytesIO()
     Image.new("RGBA", (1, 1), (0, 0, 0, 0)).save(buf, "PNG")
