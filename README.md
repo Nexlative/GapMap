@@ -77,7 +77,7 @@ single hexagons). PDFs are rendered with WeasyPrint; the same pages print from t
 
 ### Backgrounds, 3D and layers
 The bar above the map switches the background – **Map**, **Physical** (elevation colours + relief), **Satellite** (Esri World Imagery with an `ESRI_API_KEY`, else the 10 m Sentinel-2 cloudless mosaic by EOX) and **Night lights** – turns the hexagons on / off and starts the **3D** view at the same place (CesiumJS): Cesium World
-Terrain, 3D buildings (Cesium OSM Buildings), the chosen background as imagery and the hexagons draped
+Terrain, the chosen background as imagery and the hexagons draped
 on the ground; the panel, filters, zones and the hexagon card keep working. On imagery the hexagons are
 drawn as coloured outlines so the ground stays visible. In 3D every background works (Physical with the same
 elevation colours) and place names (cities, towns, villages, neighbourhoods from OpenStreetMap) stand on
@@ -98,9 +98,9 @@ Layer, background and filter choices are kept in the browser between visits.
 `GOOGLE_STREETVIEW_KEY` (server only, Street View Static API, used for the free metadata lookup)
 and `GOOGLE_MAPS_EMBED_KEY` (browser, Maps Embed API, restricted to the app's address) – the Street
 View viewer inside the app; `CESIUM_ION_TOKEN` (browser, a Cesium ion token with only `assets:read` for
-Cesium World Terrain and Cesium OSM Buildings, restricted to the app's address) – terrain and buildings
+Cesium World Terrain, restricted to the app's address) – terrain
 in the 3D view. Without them the app falls back to the EOX mosaic, a Google Maps link and flat ground
-without buildings in 3D. WeasyPrint needs the Pango library for the PDF buttons (see [Quick start](#quick-start));
+in 3D. WeasyPrint needs the Pango library for the PDF buttons (see [Quick start](#quick-start));
 without it the reports still open as web pages.
 
 ### API
@@ -429,7 +429,7 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] "What is around" a hexagon and a zone: nearest named place, schools / hospitals / health centres /
       pharmacies mapped in OpenStreetMap, peaks, rivers, lakes, road bridges, terrain (Copernicus DEM)
 - [x] 3D terrain view: hexes, zones and the selection draped over the terrain (`?view=3d`)
-- [x] 3D view with CesiumJS (replaces the MapLibre terrain mode): terrain, 3D buildings, draped hexes, zones, selection
+- [x] 3D view with CesiumJS (replaces the MapLibre terrain mode): terrain, draped hexes, zones, selection
 - [x] Map layers: OpenCelliD mobile cells, OSM schools / health / pharmacies, terrain relief (hillshade),
       Street View / Mapillary / satellite links in the hex panel; `?layers=cells,services,relief` in the URL
 - [x] Offline search (provinces, districts, villages, schools / hospitals by name, `lat, lon`, H3 ids),

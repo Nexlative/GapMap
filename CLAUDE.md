@@ -709,7 +709,7 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   of `#map`, z-index 1, below panel / bar / card) over the map at the same place; `/earth` and
   `earth.html` are gone. Cesium 1.148 (~4 MB) loads from Cesium's CDN on the FIRST switch to 3D
   (`loadCesium`, `ensureGlobe`). `/api/earth` = `CESIUM_ION_TOKEN` from `.env` (user's ion token:
-  `assets:read`, assets 1 + 96188, allowed URLs 127.0.0.1:8000 / localhost:8000 → test on port 8000)
+  `assets:read`, asset 1 = World Terrain (96188 = OSM Buildings, no longer used), allowed URLs 127.0.0.1:8000 / localhost:8000 → test on port 8000)
   + `/api/imagery`. Without a token: flat ground, no buildings. `baseLayer: false` and no geocoder
   (the token has no access to ion's default imagery). Pieces (`syncGlobe`, called from redraw via sync3d):
   backgrounds = Map / Physical → **EOX Terrain Light** (CARTO's raster tiles now return "API KEY
@@ -736,8 +736,11 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   the draped hexes. Do not bring columns back unless asked. Lighting: `enableLighting` except on
   satellite, with a FIXED sun (22 Sep 2026 10:00 local, ~38° high): real time made buildings slate-blue
   at dusk; a noon sun left draped fills flat; a 25° sun darkened hexes enough to change their colour
-  class. OSM buildings `#f1eee8`, hidden on night lights and satellite (user, 4 Dec 2026: one-colour boxes
-  covered the real roofs in the photos like grey crates). Camera: zoom ↔ distance = metres per 512-px
+  class. **No 3D buildings (user, 4 Dec 2026):** Cesium OSM Buildings were first hidden on satellite
+  (one-colour boxes covered the real roofs like grey crates), then removed: their height comes from OSM
+  `height` / `building:levels`, which almost no Turkish building has (picked in headless Edge: central
+  Trabzon 0 + 4 of 333, Kadıköy 2 + 31 of 192), so nearly all were estimated 3–15 m boxes ("not
+  realistic"). Realistic buildings would need Google Photorealistic 3D Tiles – ruled out (ToS, above). Camera: zoom ↔ distance = metres per 512-px
   pixel × view height × 0.866; 3D starts at max(zoom, 10), pitch −40° (−65° below z 8); zoom-out limit
   900 km (never the whole globe), min 80 m. App moves while in 3D (search, zone list, province focus,
   fly buttons): `map.flyTo / easeTo / fitBounds` are wrapped to `animate: false` in 3D, and the map's

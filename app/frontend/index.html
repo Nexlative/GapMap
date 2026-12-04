@@ -689,7 +689,7 @@ function renderQuickbar() {
         ${k === "satellite" && imagery === null ? `disabled title="Satellite imagery is not available (the API did not answer)"` : ""}>${txt}</button>`).join("")}</span>
     <span class="sep"></span>
     <button class="tog ${state.hexesOn ? "on" : ""}" data-tog="hexes" title="Show or hide the hexes" aria-pressed="${state.hexesOn}">Hexes</button>
-    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D view: terrain and 3D buildings, here" aria-pressed="${state.view3d}">3D</button>`;
+    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D view: terrain relief, here" aria-pressed="${state.view3d}">3D</button>`;
   q.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => {
     state.background = b.dataset.bg; saveSettings(); setBackground(); refreshLayers();
     if (state.items) buildHexLayer();       // outlines on photo-like backgrounds, filled hexes on the map
@@ -713,7 +713,7 @@ function renderMapKey() {
     <span class="elev-lbl"><span>0.3</span><span>3</span><span>30</span><span>300 nW/cm²/sr</span></span>
     VIIRS annual average (Earth Observation Group, Payne Institute), drawn only inside Türkiye; one pixel is about 500 m, smoothed when zoomed in. A dark village is not necessarily offline.`);
   if (state.background === "satellite" && imagery) parts.push(`<b>Satellite</b><p>${esc(imagery.note)}</p>`);
-  if (state.view3d) parts.push(`<b>3D view</b><p>${G.cfg && !G.cfg.ion_token ? "No CESIUM_ION_TOKEN in .env: flat ground, no buildings. " : "Terrain: Cesium World Terrain · buildings: OpenStreetMap (not on satellite or night lights: the photos show the real roofs). "}Drag to move · wheel or right-drag to zoom · <b>Ctrl + drag</b> or the middle button to tilt and turn. Hexes are draped on the ground; point layers, hover info and the coverage scenario are 2D only.</p>`);
+  if (state.view3d) parts.push(`<b>3D view</b><p>${G.cfg && !G.cfg.ion_token ? "No CESIUM_ION_TOKEN in .env: flat ground. " : "Terrain: Cesium World Terrain. "}Drag to move · wheel or right-drag to zoom · <b>Ctrl + drag</b> or the middle button to tilt and turn. Hexes are draped on the ground; point layers, hover info and the coverage scenario are 2D only.</p>`);
   k.innerHTML = parts.join(`<div style="height:7px"></div>`);
   k.hidden = !parts.length;
 }
@@ -1405,17 +1405,19 @@ map.on("style.load", () => {
 
 // ---------- 3D view (CesiumJS) ---------------------------------------------------------------
 // User feedback (Dec 2026): MapLibre's terrain mode looked like a tilted map, not 3D. The 3D button
-// now lays a CesiumJS globe over the map at the same place: Cesium World Terrain and Cesium OSM
-// Buildings (Cesium ion, CESIUM_ION_TOKEN in .env via /api/earth), the background as imagery and the
+// now lays a CesiumJS globe over the map at the same place: Cesium World Terrain (Cesium ion,
+// CESIUM_ION_TOKEN in .env via /api/earth), the background as imagery and the
 // res-8 hexes as the server's raster tiles draped on the ground. Panel, filters, zones, selection and
 // the card stay; the camera cannot zoom out to the whole globe. Cesium (~4 MB) loads only on the first
-// switch to 3D. Map moves made by the app (search, zone list, province focus) are instant in 3D and
+// switch to 3D. No 3D buildings: Cesium OSM Buildings take their height from OSM tags, which almost no
+// building in Türkiye has (1% of 333 in central Trabzon, 16% of 192 in Kadıköy had building:levels), so
+// nearly all were the same estimated 3-15 m boxes (user, Dec 2026: "not realistic" -> removed). Map moves made by the app (search, zone list, province focus) are instant in 3D and
 // the globe flies there; moving the globe moves the hidden map (URL hash, zoom hints).
 const hexTileUrl = () => `${API}/api/tiles/hexes/{z}/{x}/{y}.png?hide=${[...state.hidden].sort().join(",")}`
   + (outlineMode() ? "&style=outline" : "") + (rasterHexes() ? "&emph=1" : "");
 const CESIUM_BASE = "https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/";
 const globeEl = document.getElementById("globe3d");
-const G = { viewer: null, loading: null, cfg: null, baseKey: null, base: [], hex: null, hexUrl: null, buildings: null,
+const G = { viewer: null, loading: null, cfg: null, baseKey: null, base: [], hex: null, hexUrl: null,
             zones: null, zonesBuilt: false, sel: null, selObj: undefined, pinObj: undefined, following: false };
 const EARTH_M = 40075016.686;
 // web-map zoom (512 px tiles) <-> distance of the camera from the ground it looks at (60° view)
@@ -1452,7 +1454,7 @@ function ensureGlobe() {
     v.scene.globe.depthTestAgainstTerrain = true;          // clicks hit the ground, not the ellipsoid
     v.scene.globe.maximumScreenSpaceError = 1.5;           // a little sharper terrain and imagery
     // shading follows the sun at the clock's time: a FIXED morning sun (about 38° high, from the
-    // east-south-east), not the real time (at dusk the buildings turned slate-blue and the ground dark;
+    // east-south-east), not the real time (at dusk the ground turned dark;
     // a high noon sun left the draped hexes looking flat)
     v.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-09-22T07:00:00Z");   // 10:00 in Türkiye; lower = darker shadows that change the hex colours
     v.clock.shouldAnimate = false;
@@ -1460,12 +1462,6 @@ function ensureGlobe() {
     ctl.minimumZoomDistance = 80; ctl.maximumZoomDistance = GLOBE_MAX_DIST;
     G.zones = new Cesium.CustomDataSource("zones"); G.sel = new Cesium.CustomDataSource("selection");
     v.dataSources.add(G.zones); v.dataSources.add(G.sel);
-    if (cfg.ion_token) {
-      try {
-        G.buildings = await Cesium.createOsmBuildingsAsync({ style: new Cesium.Cesium3DTileStyle({ color: "color('#f1eee8')" }) });
-        v.scene.primitives.add(G.buildings);
-      } catch (e) { G.buildings = null; }
-    }
     new Cesium.ScreenSpaceEventHandler(v.scene.canvas).setInputAction(e => globeClick(e.position), Cesium.ScreenSpaceEventType.LEFT_CLICK);
     v.camera.moveEnd.addEventListener(mapFollowsGlobe);
     v.camera.moveEnd.addEventListener(() => updateLabels());
@@ -1613,9 +1609,6 @@ function syncGlobe() {
     });
     G.baseKey = key;
     v.scene.globe.enableLighting = bg !== "satellite";       // relief shading (the photos have their own shadows)
-    // OSM buildings are plain one-colour boxes: on the photos they covered the real roofs like grey
-    // crates (user feedback, Dec 2026), and on night lights they read as lit blocks -> map / physical only
-    if (G.buildings) G.buildings.show = bg !== "night" && bg !== "satellite";
     G.labelSig = null; updateLabels();                       // light labels on night lights
   }
   // hexes (512 px tiles, as in 2D; blank=1: Cesium counts a 204 as a failed tile)
