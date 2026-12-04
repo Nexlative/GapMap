@@ -676,7 +676,8 @@ function renderQuickbar() {
         ${k === "satellite" && imagery === null ? `disabled title="Satellite imagery is not available (the API did not answer)"` : ""}>${txt}</button>`).join("")}</span>
     <span class="sep"></span>
     <button class="tog ${state.hexesOn ? "on" : ""}" data-tog="hexes" title="Show or hide the hexes" aria-pressed="${state.hexesOn}">Hexes</button>
-    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D terrain view" aria-pressed="${state.view3d}">3D</button>`;
+    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D terrain view" aria-pressed="${state.view3d}">3D</button>
+    <button data-earth title="Earth view: a full 3D globe with terrain, 3D buildings and satellite imagery (opens here, at this place)">Earth</button>`;
   q.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => {
     state.background = b.dataset.bg; saveSettings(); setBackground(); refreshLayers();
     if (state.items) buildHexLayer();       // outlines on photo-like backgrounds, filled hexes on the map
@@ -684,7 +685,14 @@ function renderQuickbar() {
   });
   q.querySelector('[data-tog="hexes"]').onclick = () => { state.hexesOn = !state.hexesOn; saveSettings(); refreshLegend(); redraw(); };
   q.querySelector('[data-tog="3d"]').onclick = () => { state.view3d = !state.view3d; set3d(true); refreshLayers(); };
+  q.querySelector("[data-earth]").onclick = () => { location.href = earthUrl(); };
   renderMapKey();
+}
+// the earth view (earth.html, CesiumJS) at the same place; a selected hex stays selected
+function earthUrl() {
+  const c = map.getCenter(), q = new URLSearchParams({ lat: c.lat.toFixed(5), lon: c.lng.toFixed(5), z: map.getZoom().toFixed(2) });
+  if (state.selected?.type === "hex" && state.selected.res === 8) q.set("h3", state.selected.h3);
+  return `${API}/earth?${q}`;
 }
 const NIGHT_RAMP = "rgb(10,12,24), rgb(38,34,58), rgb(120,72,40), rgb(222,150,52), rgb(255,222,120), rgb(255,255,235)";  // tiles.py RAMP
 function renderMapKey() {
