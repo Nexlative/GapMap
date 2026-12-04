@@ -79,7 +79,9 @@ single hexagons). PDFs are rendered with WeasyPrint; the same pages print from t
 The bar above the map switches the background – **Map**, **Physical** (elevation colours + relief), **Satellite** (Esri World Imagery with an `ESRI_API_KEY`, else the 10 m Sentinel-2 cloudless mosaic by EOX) and **Night lights** – turns the hexagons on / off and starts the **3D** view at the same place (CesiumJS): Cesium World
 Terrain, 3D buildings (Cesium OSM Buildings), the chosen background as imagery and the hexagons draped
 on the ground; the panel, filters, zones and the hexagon card keep working. On imagery the hexagons are
-drawn as coloured outlines so the ground stays visible.
+drawn as coloured outlines so the ground stays visible. In 3D every background works (Physical with the same
+elevation colours) and place names (cities, towns, villages, neighbourhoods from OpenStreetMap) stand on
+the ground, more of them as you zoom in.
 
 ![3D view with the physical background, Rize](docs/img/app/3d.jpg)
 
@@ -115,6 +117,7 @@ without it the reports still open as web pages.
 | `/api/streetview?lat=&lon=` | Nearest Street View panorama (needs the Google keys) |
 | `/api/tiles/hexes/…png`, `/api/tiles/nightlights/…png` | Raster tiles for the 3D view (`blank=1`), the zoomed-out filter view and night lights |
 | `/api/earth` | 3D view settings (Cesium ion token, imagery) |
+| `/api/places?bbox=&types=` | Place names for the 3D view's labels |
 | `/report/zone/{rank}`, `/report/hex/{h3}`, `/report/province/{name}`, `/report/district/{key}` | Reports; add `.pdf` for the PDF |
 
 ## Key findings so far

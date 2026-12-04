@@ -252,6 +252,15 @@ def search(q: str = Query("", max_length=120), limit: int = Query(8, ge=1, le=20
     return {"items": place_search.search(data.search_index, q, limit, data.resolution)}
 
 
+@app.get("/api/places")
+def places(bbox: str, types: str = Query("city,town", max_length=80), limit: int = Query(1500, ge=1, le=3000)):
+    """Named places in the box for the 3D view's labels (types: city, town, village, hamlet, neighbourhood)."""
+    data = get_data()
+    if data.search_index is None:
+        return {"items": []}
+    return {"items": place_search.place_labels(data.search_index, _parse_bbox(bbox), types.split(","), limit)}
+
+
 @app.get("/api/district/{key:path}")
 def district(key: str):
     """District summary + outline (key = district_key, e.g. sanliurfa/siverek)."""

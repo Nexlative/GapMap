@@ -82,6 +82,24 @@ def build_index(fine: pd.DataFrame, provinces: list[dict], districts: list[dict]
     return out.reset_index(drop=True)
 
 
+LABEL_TYPES = ["city", "town", "village", "hamlet", "neighbourhood"]      # 3D map labels, most important first
+
+
+def place_labels(index: pd.DataFrame, bbox: tuple[float, float, float, float], types: list[str],
+                 limit: int = 1500) -> list[dict]:
+    """Named OSM places in a box for the 3D view's labels (the 2D map has the basemap's own labels):
+    cities before towns before villages ..., larger places first, one entry per name within a res-6 cell."""
+    x0, y0, x1, y1 = bbox
+    d = index[index["type"].isin([t for t in types if t in LABEL_TYPES])
+              & index["lon"].between(x0, x1) & index["lat"].between(y0, y1)]
+    if d.empty:
+        return []
+    d = d.assign(rank=d["type"].map({t: i for i, t in enumerate(LABEL_TYPES)}))
+    d = d.sort_values(["rank", "people"], ascending=[True, False]).drop_duplicates(["folded", "near"]).head(limit)
+    return [{"name": r.name, "type": r.type, "lat": round(float(r.lat), 5), "lon": round(float(r.lon), 5)}
+            for r in d.itertuples(index=False)]
+
+
 def _where(cat: str, district, province) -> str:
     label = {"city": "City", "town": "Town", "village": "Village", "hamlet": "Hamlet", "neighbourhood": "Neighbourhood",
              "university": "University", "hospital": "Hospital", "school": "School"}.get(cat, cat)

@@ -720,7 +720,17 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   `/api/tiles/hexes?blank=1` (1 px transparent PNG instead of 204, which Cesium counts as failed),
   512 px tiles, `hide` = the legend's hidden categories, outline style off the Map background, alpha =
   hex opacity; zones = ground-clamped ink + white polylines and clamped rank labels (clickable,
-  `properties.rank`); selection outline + search pin the same way. Lighting: `enableLighting` except on
+  `properties.rank`); selection outline + search pin the same way. **Every background works in 3D + place names (user,
+  4 Dec 2026: "satellite ile uyumlu değil, şehir isimleri yazmıyor"):** Physical = the 2D elevation colours
+  (`colourDemTile`, shared with the 2D `physical://` protocol) through a `UrlTemplateImageryProvider` whose
+  `requestImage` returns a plain CANVAS (an ImageBitmap drew every tile upside down: Cesium does not flip
+  ImageBitmaps it did not make); sea = elevation ≤ 0 in `#a9c8e0` (inland lakes stay land-coloured in 3D).
+  Names = Cesium `LabelCollection` clamped to the ground from `/api/places` (`search.place_labels` on the
+  search index: city / town loaded once (~1,000), village / hamlet / neighbourhood around the view centre
+  when close); each type up to `LABEL_FAR` metres from the camera (city 900 km, town 300, village 45,
+  hamlet 18, neighbourhood 9); greedy screen-space declutter (important first) on camera moveEnd and when
+  terrain tiles finish loading; dark text + white halo, light text on night lights. Checked: Trabzon in all
+  four backgrounds, Central Anatolia far view (province centres), Kadıköy close (mahalle names). Lighting: `enableLighting` except on
   satellite, with a FIXED sun (22 Sep 2026 10:00 local, ~38° high): real time made buildings slate-blue
   at dusk; a noon sun left draped fills flat; a 25° sun darkened hexes enough to change their colour
   class. OSM buildings `#f1eee8`, hidden on night lights. Camera: zoom ↔ distance = metres per 512-px

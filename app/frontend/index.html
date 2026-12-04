@@ -389,19 +389,27 @@ const ELEV_LUT = (() => {          // RGB per metre from -500 to ELEV_MAX
   return lut;
 })();
 const DEM_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
-maplibregl.addProtocol("physical", async (params, abort) => {
-  const r = await fetch(params.url.replace("physical://", DEM_TILES), { signal: abort.signal });
-  if (!r.ok) throw new Error(`DEM tile ${r.status}`);
-  const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+// a terrarium tile -> elevation colours (2D protocol and the 3D view); sea = at or below 0 m in blue for
+// the 3D view (in 2D the basemap's water layer lies on top; inland lakes stay land-coloured in 3D)
+const SEA_RGB = [169, 200, 224];         // #a9c8e0, the 2D physical water colour
+async function colourDemTile(blob, sea = false) {
+  const bmp = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   const cv = new OffscreenCanvas(bmp.width, bmp.height), g = cv.getContext("2d", { willReadFrequently: true });
   g.drawImage(bmp, 0, 0);
   const img = g.getImageData(0, 0, bmp.width, bmp.height), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
     const e = Math.round(d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768);     // terrarium encoding
+    if (sea && e <= 0) { d[i] = SEA_RGB[0]; d[i + 1] = SEA_RGB[1]; d[i + 2] = SEA_RGB[2]; d[i + 3] = 255; continue; }
     const o = (Math.min(ELEV_MAX, Math.max(-500, e)) + 500) * 3;
     d[i] = ELEV_LUT[o]; d[i + 1] = ELEV_LUT[o + 1]; d[i + 2] = ELEV_LUT[o + 2]; d[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
+  return cv;
+}
+maplibregl.addProtocol("physical", async (params, abort) => {
+  const r = await fetch(params.url.replace("physical://", DEM_TILES), { signal: abort.signal });
+  if (!r.ok) throw new Error(`DEM tile ${r.status}`);
+  const cv = await colourDemTile(await r.blob());
   return { data: await (await cv.convertToBlob({ type: "image/png" })).arrayBuffer() };
 });
 let imagery;                 // undefined while loading, null if the API did not answer
@@ -1460,6 +1468,12 @@ function ensureGlobe() {
     }
     new Cesium.ScreenSpaceEventHandler(v.scene.canvas).setInputAction(e => globeClick(e.position), Cesium.ScreenSpaceEventType.LEFT_CLICK);
     v.camera.moveEnd.addEventListener(mapFollowsGlobe);
+    v.camera.moveEnd.addEventListener(() => updateLabels());
+    // clamped labels get their ground height once the terrain under them loads: tidy up again then
+    // (and the first look may come before the terrain under the view centre: villages need it)
+    v.scene.globe.tileLoadProgressEvent.addEventListener(n => {
+      if (n === 0 && G.labels) { clearTimeout(G.labelTimer); G.labelTimer = setTimeout(updateLabels, 250); }
+    });
     G.viewer = v;
     return v;
   })();
@@ -1561,11 +1575,26 @@ const EOX_LIGHT = { url: "https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_385
   maximumLevel: 16, credit: '<a href="https://maps.eox.at" target="_blank" rel="noopener">Terrain Light</a> { Data © OpenStreetMap contributors and others, Rendering © EOX }' };
 function globeBackgrounds(bg) {
   if (bg === "satellite" && imagery) return [{ url: imagery.tiles[0], maximumLevel: imagery.maxzoom ?? 18, credit: imagery.attribution }];
+  if (bg === "physical") return [{ physical: true, url: DEM_TILES + "{z}/{x}/{y}.png", maximumLevel: 12,
+    credit: "Elevation colours: Terrain Tiles (Mapzen / AWS; SRTM, GMTED2010 courtesy of the U.S. Geological Survey)" }];
   if (bg === "night") return [{ ...EOX_LIGHT, brightness: 0.22 }, { url: `${API}/api/tiles/nightlights/{z}/{x}/{y}.png?blank=1`, maximumLevel: 11,
     credit: "Night lights: VIIRS VNL, Earth Observation Group, Payne Institute for Public Policy" }];
   return [EOX_LIGHT];
 }
-const provider = o => new Cesium.UrlTemplateImageryProvider({ ...o, credit: new Cesium.Credit(o.credit, true) });
+function provider({ physical, ...o }) {
+  const p = new Cesium.UrlTemplateImageryProvider({ ...o, credit: new Cesium.Credit(o.credit, true) });
+  // Physical: the same browser-side elevation colours as the 2D map, from the terrarium DEM tiles
+  if (physical) p.requestImage = async (x, y, level) => {
+    const r = await fetch(`${DEM_TILES}${level}/${x}/${y}.png`);
+    if (!r.ok) throw new Error(`DEM tile ${r.status}`);
+    // a plain canvas: Cesium flips canvas / image sources for WebGL, but not an ImageBitmap it did not
+    // make itself (an ImageBitmap drew every tile upside down)
+    const src = await colourDemTile(await r.blob(), true), cv = document.createElement("canvas");
+    cv.width = src.width; cv.height = src.height; cv.getContext("2d").drawImage(src, 0, 0);
+    return cv;
+  };
+  return p;
+}
 function globeLine(ds, ring, width, color, z, props) {
   ds.entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()), clampToGround: true, width,
     zIndex: z, material: Cesium.Color.fromCssColorString(color) }, properties: props });
@@ -1585,6 +1614,7 @@ function syncGlobe() {
     G.baseKey = key;
     v.scene.globe.enableLighting = bg !== "satellite";       // relief shading (the photos have their own shadows)
     if (G.buildings) G.buildings.show = bg !== "night";
+    G.labelSig = null; updateLabels();                       // light labels on night lights
   }
   // hexes (512 px tiles, as in 2D; blank=1: Cesium counts a 204 as a failed tile)
   const url = state.hexesOn ? `${API}/api/tiles/hexes/{z}/{x}/{y}.png?blank=1&hide=${[...state.hidden].sort().join(",")}`
@@ -1627,6 +1657,71 @@ function syncGlobe() {
   }
   v.scene.requestRender();
 }
+// Place names in 3D (user feedback, Dec 2026: no city names in 3D). The 2D basemap's labels are
+// MapLibre-only, and draped raster labels would lie flat on the slopes, so the names come from our
+// OSM place index (/api/places) as Cesium labels standing up on the ground: cities and towns loaded
+// once, villages / hamlets / neighbourhoods around the view centre when close. Each type shows up to a
+// distance from the camera (LABEL_FAR); overlapping labels are hidden, more important first.
+const LABEL_FONT = { city: [15, "700"], town: [13, "600"], village: [12, "500"], hamlet: [11, "500"], neighbourhood: [11.5, "italic 600"] };
+const LABEL_FAR = { city: 900e3, town: 300e3, village: 45e3, hamlet: 18e3, neighbourhood: 9e3 };   // metres from the camera
+const LOCAL_TYPES = ["village", "hamlet", "neighbourhood"];
+async function updateLabels() {
+  const v = G.viewer;
+  if (!v || !state.view3d) return;
+  if (!G.labels) G.labels = v.scene.primitives.add(new Cesium.LabelCollection({ scene: v.scene }));
+  if (!G.bigPlaces) G.bigPlaces = fetch(`${API}/api/places?bbox=25,35,45.5,42.5&types=city,town&limit=3000`)
+    .then(r => r.ok ? r.json() : { items: [] }).then(j => j.items).catch(() => []);
+  const big = await G.bigPlaces;
+  const cv = v.scene.canvas, g = groundAt(new Cesium.Cartesian2(cv.clientWidth / 2, cv.clientHeight / 2));
+  const dist = g ? Cesium.Cartesian3.distance(v.camera.positionWC, g.pos) : v.camera.positionCartographic.height;
+  const local = g ? LOCAL_TYPES.filter(t => LABEL_FAR[t] > dist * 0.6) : [];
+  let near = [];
+  if (local.length) {
+    const km = LABEL_FAR[local[0]] / 1000, dy = km / 111, dx = km / (111 * Math.cos(g.lat * Math.PI / 180));
+    const key = `${local.join()}|${(g.lon / dx).toFixed(0)}|${(g.lat / dy).toFixed(0)}`;    // refetch after ~1 radius of movement
+    if (key !== G.nearKey) {
+      G.nearKey = key;
+      const box = [g.lon - 2 * dx, g.lat - 2 * dy, g.lon + 2 * dx, g.lat + 2 * dy].map(x => x.toFixed(4)).join(",");
+      G.near = await fetch(`${API}/api/places?bbox=${box}&types=${local.join(",")}&limit=2000`)
+        .then(r => r.ok ? r.json() : { items: [] }).then(j => j.items).catch(() => []);
+    }
+    near = G.near || [];
+  }
+  const night = state.background === "night", sig = `${big.length}|${local.length ? G.nearKey : ""}|${night}`;
+  if (sig !== G.labelSig) {           // rebuild only when the set of places or the style changed
+    G.labelSig = sig;
+    G.labels.removeAll();
+    const fill = Cesium.Color.fromCssColorString(night ? "#ecece8" : "#1f1f1f");
+    const halo = Cesium.Color.fromCssColorString(night ? "#1b1e27" : "#ffffff");
+    for (const p of [...big, ...near]) {
+      const [px, weight] = LABEL_FONT[p.type] || LABEL_FONT.village;
+      G.labels.add({ position: Cesium.Cartesian3.fromDegrees(p.lon, p.lat), text: p.name,
+        font: `${weight} ${px}px system-ui, "Segoe UI", sans-serif`, fillColor: fill, outlineColor: halo, outlineWidth: 3,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.CENTER,
+        horizontalOrigin: Cesium.HorizontalOrigin.CENTER, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY, show: false,
+        id: { place: p.name, type: p.type, w: p.name.length * px * 0.58 + 8, h: px + 6 } });
+    }
+  }
+  declutterLabels();
+}
+function declutterLabels() {
+  const v = G.viewer, sc = v.scene, cam = v.camera.positionWC, cv = sc.canvas;
+  const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, cam), kept = [];
+  for (let i = 0; i < G.labels.length; i++) {
+    const l = G.labels.get(i), t = l.id.type;
+    l.show = false;
+    if (Cesium.Cartesian3.distance(cam, l.position) > LABEL_FAR[t] || !occluder.isPointVisible(l.position)) continue;
+    const p = l.computeScreenSpacePosition(sc);
+    if (!p || p.x < -40 || p.y < -20 || p.x > cv.clientWidth + 40 || p.y > cv.clientHeight + 20) continue;
+    const w = l.id.w / 2, h = l.id.h / 2;
+    if (kept.some(b => p.x - w < b[2] && p.x + w > b[0] && p.y - h < b[3] && p.y + h > b[1])) continue;
+    kept.push([p.x - w, p.y - h, p.x + w, p.y + h]);
+    l.show = true;
+  }
+  sc.requestRender();
+}
+
 // 2D: the res-8 dot tiles when zoomed out with a coverage filter; 3D: the globe
 function sync3d() {
   syncGlobe();
