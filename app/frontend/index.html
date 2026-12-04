@@ -710,11 +710,11 @@ const SVC = { school: { letter: "S", label: "School" }, hospital: { letter: "H",
               clinic: { letter: "C", label: "Health centre / clinic" }, pharmacy: { letter: "P", label: "Pharmacy" } };
 const RADIO = { GSM: "2G (GSM)", UMTS: "3G (UMTS)", LTE: "4G (LTE)", NR: "5G (NR)" };
 const SERVICE_ZOOM = 10;     // services are fetched for the view only from this zoom (~50 k points in Türkiye)
-const TELECOM_ZOOM = 8;      // masts / exchanges (8 k points, loaded once) are drawn from this zoom
-// below these zooms services / masts are small rings without a letter: at city zoom 10–12 a
+const TELECOM_ZOOM = 8;      // towers / exchanges (8 k points, loaded once) are drawn from this zoom
+// below these zooms services / towers are small rings without a letter: at city zoom 10–12 a
 // lettered disc per school and pharmacy covered whole districts (user feedback, Dec 2026)
 const SERVICE_LETTER_ZOOM = 13, TELECOM_LETTER_ZOOM = 11;
-const TEL = { comm_mast: { letter: "M", label: "Communication mast" }, telecom: { letter: "E", label: "Telephone exchange" } };
+const TEL = { comm_mast: { letter: "T", label: "Communication tower" }, telecom: { letter: "E", label: "Telephone exchange" } };
 const OPERATORS = ["Turkcell", "Vodafone", "Türk Telekom"];
 // Base stations (user feedback, Dec 2026: one layer by technology). 4G = LTE eNodeB sites and 5G =
 // NR cell groups, loaded once; 2G / 3G = cell groups (~400 m), many and mostly old, so only for the
@@ -741,7 +741,7 @@ function layersHtml() {
     + row("stations", `<span class="mk-t mk-4g" style="margin:0 3.5px"></span>`, "Base stations (mobile)", stHint)
     + (L.stations ? `<div class="svc-key">${Object.keys(TECH).map(t => `<span class="svc-tog tech-tog${state.techHidden.has(t) ? " off" : ""}" data-tech="${t}" title="Click to show / hide">${techMark(t)}${t}${techCount(t) ? ` <span class="muted">${techCount(t)}</span>` : ""}</span>`).join("")}</div>` : "")
     + (L.stations ? `<div class="svc-key">${OPERATORS.map(o => `<span class="svc-tog op-tog${state.opHidden.has(o) ? " off" : ""}" data-op="${esc(o)}" title="Click to show / hide">${esc(o)}</span>`).join("")}</div>` : "")
-    + row("telecom", `<span class="mk-svc">M</span>`, "Masts and telephone exchanges", telHint)
+    + row("telecom", `<span class="mk-svc">T</span>`, "Communication towers and telephone exchanges", telHint)
     + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies", svcHint)
     + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
     + (reliefForced()
@@ -749,11 +749,11 @@ function layersHtml() {
       : row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)"))
     + `<div class="opacity-row" style="margin-top:6px"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
     + `<details class="info"><summary>About these layers</summary><p class="note">Base stations come from crowd-sourced phone measurements (Mozilla Location Service 2014–24 and OpenCelliD): a point is where phones saw the cells, not the antenna, often hundreds of metres off. OpenCelliD is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
-    + (lte ? ` <b>4G</b> = the cells of one base station (eNodeB); pointing at a site shows a circle as wide as its cells' estimates spread (at least 300 m). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
+    + (lte ? ` <b>4G</b> = the cells of one base station (eNodeB); pointing at a station shows a circle: for 4G as wide as its cells' estimates spread (at least 300 m), for 2G / 3G / 5G 300 m. The circle is how uncertain the position is, not the area the station covers (for that, simulate a site from a hex card). ${pct(lte.share_before_2021)} were last seen before 2021, and ${num(lte.dropped)} sites with cells more than ${lte.max_spread_km} km apart are left out.` : "")
     + (grp?.gsm ? ` <b>2G / 3G</b> = the cells of one operator within about 400 m drawn as one point, from zoom ${GROUP_ZOOM}; ${pct(grp.gsm.share_before_2021)} / ${pct(grp.umts.share_before_2021)} were last seen before 2021 and may be switched off.` : "")
     + (grp?.nr ? ` <b>5G</b> started in Türkiye on 1 April 2026; only ${num(grp.nr.cells)} 5G cells have been reported to OpenCelliD so far, so this is far from all 5G sites.` : "")
     + ` <b>4.5G</b> (LTE-Advanced) is how 4G sites combine their frequency bands (carrier aggregation); cell databases do not record it, so it cannot be shown separately.`
-    + ` Masts, exchanges and services come from OpenStreetMap and are only partly mapped (about a third of schools). None of these layers is a coverage map.</p></details>`;
+    + ` Towers, exchanges and services come from OpenStreetMap and are only partly mapped (about a third of schools). None of these layers is a coverage map.</p></details>`;
 }
 function cellsGap() {
   const c = state.summary?.cells;
@@ -1134,9 +1134,9 @@ function simHtml(sim) {
     const b = bh.best, kind = x => esc(x.label);
     h += `<h2>Backhaul</h2><p class="note" style="margin-top:0">` + ({
       fibre: () => `${kind(b)} ${b.dist_km} km away: a fibre tie-in looks possible (OSM maps only 57 exchanges in Türkiye).`,
-      microwave: () => `Clear microwave line of sight (${pct(a.backhaul.clearance)} of the first Fresnel zone, ${a.backhaul.freq_ghz} GHz, both masts ${a.mast_m} m) to ${kind(b)} ${b.dist_km} km away; ${bh.n_clear} of ${bh.n_candidates} sites / masts within ${a.backhaul.max_km} km are clear.`,
-      blocked: () => `No clear microwave path to any of the ${bh.n_candidates} sites / masts within ${a.backhaul.max_km} km; best: ${kind(b)} ${b.dist_km} km away, terrain ${num(b.obstruction_m)} m above the line. A relay mast or satellite backhaul would be needed.`,
-      none: () => `No existing 4G site or mast is mapped within ${a.backhaul.max_km} km.`,
+      microwave: () => `Clear microwave line of sight (${pct(a.backhaul.clearance)} of the first Fresnel zone, ${a.backhaul.freq_ghz} GHz, antennas ${a.mast_m} m high at both ends) to ${kind(b)} ${b.dist_km} km away; ${bh.n_clear} of ${bh.n_candidates} sites / towers within ${a.backhaul.max_km} km are clear.`,
+      blocked: () => `No clear microwave path to any of the ${bh.n_candidates} sites / towers within ${a.backhaul.max_km} km; best: ${kind(b)} ${b.dist_km} km away, terrain ${num(b.obstruction_m)} m above the line. A relay tower or satellite backhaul would be needed.`,
+      none: () => `No existing 4G site or tower is mapped within ${a.backhaul.max_km} km.`,
     }[bh.type])() + ` ${rec.action === "upgrade" ? "Checked from the existing site." : "Checked from the new site."}</p>`;
   }
   if (sim.upgrades.length) {
@@ -1146,7 +1146,7 @@ function simHtml(sim) {
           <span class="muted">${u.reaches_target ? "reaches this hex" : "does not reach this hex well"} · ${gp(u.summary.usable.gap_people)} gap-weighted people with a usable signal${u.share_of_new != null ? ` (${pct(u.share_of_new)} of new)` : ""}</span></div>`).join("");
   }
   h += `<div class="sim-row">${sim.show.i >= 0 ? `<button class="btn sim-show" data-i="-1">Show new site</button>` : ""}<button class="btn" id="sim-clear2">Clear scenario</button></div>
-    <p class="note">Illustrative mobile coverage scenario; tower positions are estimates. Assumptions: ${esc(a.label)}, ${a.carriers.length ? a.carriers.map(c => `${c.freq_mhz} MHz ${c.bandwidth_mhz} MHz wide`).join(" + ") : `${a.bandwidth_mhz} MHz wide`}, EIRP ${a.eirp_dbm} dBm${a.model === "tr38901" ? " (assumed massive-MIMO beam gain, as if the beam pointed at every hex)" : ""}, mast ${a.mast_m} m, phone ${a.rx_height_m} m outdoors, ${a.margin_db} dB margin; one antenna for all directions, no interference, no buildings or indoor loss. Model: ${a.model === "tr38901"
+    <p class="note">Illustrative mobile coverage scenario; tower positions are estimates. Assumptions: ${esc(a.label)}, ${a.carriers.length ? a.carriers.map(c => `${c.freq_mhz} MHz ${c.bandwidth_mhz} MHz wide`).join(" + ") : `${a.bandwidth_mhz} MHz wide`}, EIRP ${a.eirp_dbm} dBm${a.model === "tr38901" ? " (assumed massive-MIMO beam gain, as if the beam pointed at every hex)" : ""}, antenna ${a.mast_m} m high, phone ${a.rx_height_m} m outdoors, ${a.margin_db} dB margin; one antenna for all directions, no interference, no buildings or indoor loss. Model: ${a.model === "tr38901"
       ? "3GPP TR 38.901 (RMa in open land, UMa in towns and cities, LOS / NLOS weighted by its LOS probability; in open land it is clearly more cautious than the Hata formula used for the low bands, so compare 3.5 GHz with them only roughly)"
       : "Okumura-Hata / COST-231 Hata"} and one knife edge (ITU-R P.526) over the Copernicus DEM (90 m). Bands are rule-of-thumb LTE / 5G signal levels (RSRP / SS-RSRP), not speeds. Existing 4G sites are Mozilla Location Service + OpenCelliD position estimates, many last seen before 2021; no open data on 5G sites exists.${state.view3d ? " The scenario is drawn in the 2D view only." : ""}</p>`;
   return h;
@@ -1300,12 +1300,29 @@ function showTip(info) {             // deck onHover: info.x / info.y are relati
   if (y + h > innerHeight - 8) y = r.top + info.y - h - 14;
   tipEl.style.left = `${Math.max(8, x)}px`; tipEl.style.top = `${Math.max(8, y)}px`;
 }
-const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [], onHover: showTip,
+// Point layers are a few pixels wide: zoomed out the pointer had to hit the dot exactly, and 3 px
+// off the hex below won (user feedback, Dec 2026). A point within SNAP_PX of the pointer now wins.
+const SNAP_PX = 6, STATION_IDS = ["st-2g", "st-3g", "lte-site", "st-5g"];
+const SNAP_IDS = [...STATION_IDS, "telecom", "services"];
+function snapToPoint(info) {
+  if (!info || state.view3d || info.x < 0 || (info.object && SNAP_IDS.includes(info.layer?.id))) return info;
+  if (!(state.layers.stations || state.layers.telecom || state.layers.services)) return info;
+  let p = null;
+  try { p = overlay.pickObject({ x: info.x, y: info.y, radius: SNAP_PX, layerIds: SNAP_IDS }); } catch (e) { p = null; }
+  return p && p.object ? { ...p, x: info.x, y: info.y } : info;
+}
+// the station under the pointer gets a marker and its approximate-area circle
+function setStationHover(info) {
+  const o = info && info.object && STATION_IDS.includes(info.layer?.id) ? info.object : null;
+  if (o !== state.stHover) { state.stHover = o; state.stHoverLayer = o ? info.layer.id : null; redraw(); }
+}
+const overlay = new deck.MapboxOverlay({ interleaved: true, layers: [],
+  onHover: info => { const i = snapToPoint(info); setStationHover(i); showTip(i); },
   // 2D: a click with nothing picked (no hex, zone or point) clears the selection; 3D has its own handler
   onClick: info => { if (!info.object && !state.view3d && !rasterHexes()) clearSelection(); } });
 map.addControl(overlay);
 map.on("movestart", hideTip);
-map.getCanvasContainer().addEventListener("mouseleave", hideTip);
+map.getCanvasContainer().addEventListener("mouseleave", () => { hideTip(); setStationHover(null); });
 map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "bottom-right");   // the inspector card is top right
 map.on("style.load", () => {
   state.basemapIds = new Set(map.getStyle().layers.map(l => l.id));      // before our own layers
@@ -1557,15 +1574,27 @@ function tooltip({ object, layer }) {
   if (layer.id === "zones") return { html: `<b>Expansion zone #${object.properties.rank}</b><br>${esc(object.properties.province)}`, style };
   if (layer.id.startsWith("st-")) {
     const t = layer.id.slice(3).toUpperCase(), c = object.n_cells;
-    return { html: `<b>${esc(object.operator)}</b> · ${esc(RADIO[TECH[t].radio])} · ${num(c)} cell${c === 1 ? "" : "s"}<br><span style="color:#5f5f5f">Estimated position${t === "5G" ? "" : ", cells within ~400 m"} · last seen ${object.year}</span>`, style };
+    return { html: `<b>${esc(object.operator)}</b> · ${esc(RADIO[TECH[t].radio])} · ${num(c)} cell${c === 1 ? "" : "s"}<br><span style="color:#5f5f5f">Estimated position (circle: ~${STATION_MIN_M} m), cells grouped within ~400 m · last seen ${object.year}</span>${areaNote(object)}`, style };
   }
   if (layer.id === "services") return { html: `<b>${esc(SVC[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
   if (layer.id === "telecom") return { html: `<b>${esc(TEL[object.cat]?.label || object.cat)}</b>${object.name ? `<br>${esc(object.name)}` : ""}<br><span style="color:#5f5f5f">OpenStreetMap</span>`, style };
-  if (layer.id.startsWith("lte")) return { html: `<b>${esc(object.operator)}</b> · 4G site (${num(object.n_cells)} cell${object.n_cells === 1 ? "" : "s"})<br><span style="color:#5f5f5f">Approximate: cells spread ${object.spread_km < 1 ? Math.round(object.spread_km * 1000) + " m" : object.spread_km.toFixed(1) + " km"} · last seen ${object.year}</span>`, style };
+  if (layer.id.startsWith("lte")) return { html: `<b>${esc(object.operator)}</b> · 4G site (${num(object.n_cells)} cell${object.n_cells === 1 ? "" : "s"})<br><span style="color:#5f5f5f">Approximate position: cells spread ${object.spread_km < 1 ? Math.round(object.spread_km * 1000) + " m" : object.spread_km.toFixed(1) + " km"} (circle) · last seen ${object.year}</span>${areaNote(object)}`, style };
   if (layer.id === "sim") return { html: `<b>${SIM[object.tier].label} signal</b> · ${object.rsrp} dBm<br><span style="color:#5f5f5f">Line of sight ${object.los ? "clear" : "blocked by terrain"} · scenario, not today's coverage</span>`, style };
   if (layer.id === "sim-site") return { html: `<b>${esc(object.label)}</b>`, style };
   if (layer.id === "pin") return { html: `<b>${esc(object.name)}</b>`, style };
   return null;
+}
+
+// approximate-area circle of a station: 4G = spread of its cells' estimates, 2G / 3G / 5G groups
+// have no spread (cells binned in a ~400 m square) -> the same minimum as 4G
+const STATION_MIN_M = 300;
+const stationRadiusM = d => Math.max(STATION_MIN_M, 1000 * (d.spread_km || 0));
+function areaNote(d) {              // the circle can be wider than the view (spread of up to 10 km at city zoom)
+  const c = map.getCanvas(), mpp = 40075016.686 * Math.cos(d.lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
+  const rPx = stationRadiusM(d) / mpp, w = c.clientWidth, h = c.clientHeight;
+  if (rPx > 0.45 * Math.min(w, h)) return `<br><span style="color:#5f5f5f">The circle is wider than the view – zoom out to see it.</span>`;
+  if (rPx < 4) return `<br><span style="color:#5f5f5f">The circle is smaller than the dot – zoom in to see it.</span>`;
+  return "";
 }
 
 let hexLayer = null;
@@ -1651,7 +1680,7 @@ const lookDot = () => {
 
 function overlayLayers() {
   // `under` layers go below the basemap labels (interleaved), so place names stay on top;
-  // `points` (cells, sites, masts, services) go above the roads and buildings – under them the
+  // `points` (cells, sites, towers, services) go above the roads and buildings – under them the
   // streets cut the dots and discs apart at city zoom (user feedback, Dec 2026) – and still below
   // the place and street names
   const under = [], top = [], points = [];
@@ -1689,15 +1718,8 @@ function overlayLayers() {
   }
   if (techOn("4G") && state.points.lte) {
     const lte = byOp(state.points.lte);
-    // approximate area: a ring as wide as the spread of the site's cell estimates (>= 300 m), only
-    // for the site under the pointer – one ring per site drew a tangle of arcs over every city
-    const ring = state.lteHover && !state.opHidden.has(state.lteHover.operator) ? [state.lteHover] : [];
-    points.push(new deck.ScatterplotLayer({ id: "lte-area", data: ring, pickable: false, filled: true,
-      getPosition: d => [d.lon, d.lat], radiusUnits: "meters", getRadius: d => Math.max(300, 1000 * d.spread_km),
-      getFillColor: [...INK, 18], stroked: true, lineWidthUnits: "pixels", getLineWidth: 1.5, getLineColor: [...INK, 200] }));
     const r = z < 8 ? 0.9 : z < 12 ? 2 : 3;
     points.push(new deck.ScatterplotLayer({ id: "lte-site", data: lte, pickable: true, onClick: toHex,
-      onHover: ({ object }) => { if ((object || null) !== state.lteHover) { state.lteHover = object || null; redraw(); } },
       getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: r, getFillColor: [...INK, 210],
       stroked: z >= 12, lineWidthUnits: "pixels", getLineWidth: 1, getLineColor: [...WHITE, 220],
       updateTriggers: { getRadius: r } }));
@@ -1710,6 +1732,25 @@ function overlayLayers() {
     if (big) points.push(new deck.TextLayer({ id: "st-5g-label", data: nr, pickable: false, getPosition: d => [d.lon, d.lat],
       getText: () => "5G", getSize: 8.5, fontWeight: 700, getColor: [...WHITE, 255], fontSettings: { sdf: true }, characterSet: "5G" }));
   }
+  // the station under the pointer: its approximate-area circle (only this one – a circle per site
+  // drew a tangle of arcs over every city) and a ring marker, both with a white halo so they read
+  // on hexes, satellite and night lights
+  const hov = state.stHover && techOn(state.stHoverLayer === "lte-site" ? "4G" : state.stHoverLayer.slice(3).toUpperCase())
+    && !state.opHidden.has(state.stHover.operator) ? [state.stHover] : [];
+  if (hov.length) {
+    points.push(new deck.ScatterplotLayer({ id: "st-area-halo", data: hov, pickable: false, filled: false, stroked: true,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "meters", getRadius: stationRadiusM,
+      lineWidthUnits: "pixels", getLineWidth: 4.5, getLineColor: [...WHITE, 230] }));
+    points.push(new deck.ScatterplotLayer({ id: "st-area", data: hov, pickable: false, filled: true, stroked: true,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "meters", getRadius: stationRadiusM, getFillColor: [...INK, 22],
+      lineWidthUnits: "pixels", getLineWidth: 2, getLineColor: [...INK, 235] }));
+    points.push(new deck.ScatterplotLayer({ id: "st-hover", data: hov, pickable: false, filled: false, stroked: true,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: 9, lineWidthUnits: "pixels",
+      getLineWidth: 2.5, getLineColor: [...INK, 255] }));
+    points.push(new deck.ScatterplotLayer({ id: "st-hover-halo", data: hov, pickable: false, filled: false, stroked: true,
+      getPosition: d => [d.lon, d.lat], radiusUnits: "pixels", getRadius: 11.5, lineWidthUnits: "pixels",
+      getLineWidth: 2, getLineColor: [...WHITE, 255] }));
+  }
   if (state.layers.telecom && state.points.telecom && z >= TELECOM_ZOOM) {
     const big = z >= TELECOM_LETTER_ZOOM;
     points.push(new deck.ScatterplotLayer({ id: "telecom", data: state.points.telecom, pickable: true, onClick: toHex,
@@ -1718,7 +1759,7 @@ function overlayLayers() {
       updateTriggers: { getRadius: big, getLineWidth: big } }));
     if (big) points.push(new deck.TextLayer({ id: "telecom-letter", data: state.points.telecom, pickable: false,
       getPosition: d => [d.lon, d.lat], getText: d => TEL[d.cat]?.letter || "?", getSize: 8.5, fontWeight: 700,
-      getColor: [...INK, 255], fontSettings: { sdf: true }, characterSet: "ME?" }));
+      getColor: [...INK, 255], fontSettings: { sdf: true }, characterSet: "TE?" }));
   }
   if (state.layers.services && state.points.services && z >= SERVICE_ZOOM) {
     const svc = state.svcHidden.size ? state.points.services.filter(d => !state.svcHidden.has(d.cat)) : state.points.services;
@@ -1845,7 +1886,7 @@ async function loadPoints() {
       if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
       state.points[layer] = (await r.json()).items;
     } catch (e) {
-      if (e.name !== "AbortError") showStatus(`${{ lte: "4G sites", nr: "5G cells", gsm: "2G cells", umts: "3G cells", telecom: "Masts", services: "Services" }[layer]}: ${e.message}`);
+      if (e.name !== "AbortError") showStatus(`${{ lte: "4G sites", nr: "5G cells", gsm: "2G cells", umts: "3G cells", telecom: "Towers", services: "Services" }[layer]}: ${e.message}`);
       continue;
     }
   }

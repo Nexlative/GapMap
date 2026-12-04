@@ -638,6 +638,13 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     out, `LTE_MAX_SPREAD_KM`; 64% last seen before 2021), drawn as dots with operator toggles; the
     approximate-area ring (radius max(spread, 300 m)) is drawn only for the site under the pointer
     (one ring per site drew a tangle of arcs over cities, user feedback 3 Dec 2026).
+    **Hover snapping (user feedback 4 Dec 2026, branch `feature/station-hover`):** zoomed out the pointer
+    had to hit a 1–2 px dot exactly (3 px off the hex below won), and at city zoom a 4G ring of up to
+    10 km was wider than the screen. Now the overlay hover first picks point layers within
+    `SNAP_PX` = 6 px (`snapToPoint`, `overlay.pickObject` on `SNAP_IDS`); EVERY station (2G / 3G / 4G /
+    5G) gets the hover circle (4G spread, else 300 m = `STATION_MIN_M`) with a white halo plus a ring
+    marker; the tooltip says when the circle is wider than the view or smaller than the dot. The
+    circle = position uncertainty, not coverage (said in the layer note). Clicks are unchanged.
     **Point layers sit above roads and buildings** (deck `beforeId` = `state.nameLayerId`, still
     below place / street names): under `labelLayerId` the streets cut the dots and discs apart at
     city zoom (user feedback 3 Dec 2026, branch `fix/point-layers-readable`). Services are small
@@ -652,8 +659,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     `gsm` / `umts` (bbox, from zoom 10) and `nr`. Marks: 2G grey dot, 3G ring, 4G ink dot, 5G ink disc
     with "5G". **4.5G cannot be shown:** carrier aggregation is a site configuration, no cell database
     records it (said in the layer note). 5G: OpenCelliD (downloaded 30 Nov 2026) has 41 NR cells,
-    35 after the registry merge – mostly İstanbul, Kayseri / Nevşehir, Muğla. "Masts and telephone exchanges" = OSM comm_mast + telecom
-    (8,460), white discs M / E from zoom 8.
+    35 after the registry merge – mostly İstanbul, Kayseri / Nevşehir, Muğla. "Communication towers and telephone exchanges" (user: "tower" reads better than "mast"; letter T, data key still `comm_mast`; RF texts say "antenna … m high") = OSM comm_mast + telecom
+    (8,460), white discs T / E from zoom 8.
   - "The speed model agrees" note in the panel for high-band hexes whose raw stack prediction is
     below 10 Mb/s (5,227 hexes, user decision 2 Dec 2026: panel marker only, status logic and bands
     unchanged). The numbers come from `labelling_2026.csv` (ranked hexes: both agree 43.8% slow

@@ -386,15 +386,15 @@ def _target_row(cov: pd.DataFrame, target: str) -> dict | None:
 
 
 def backhaul_candidates(lte: pd.DataFrame | None, telecom: pd.DataFrame | None) -> pd.DataFrame:
-    """Existing 4G sites (MLS + OpenCelliD) and OSM masts / telephone exchanges as link ends."""
+    """Existing 4G sites (MLS + OpenCelliD) and OSM communication towers / telephone exchanges as link ends."""
     parts = []
     if lte is not None and len(lte):
         parts.append(pd.DataFrame({"lat": lte["lat"], "lon": lte["lon"], "kind": "lte_site",
                                    "label": "4G site (" + lte["operator"].astype(str) + ")"}))
     if telecom is not None and len(telecom):
-        kind = np.where(telecom["cat"] == "telecom", "exchange", "mast")
+        kind = np.where(telecom["cat"] == "telecom", "exchange", "tower")
         name = telecom["name"].fillna("").astype(str)
-        label = np.where(kind == "exchange", "Telephone exchange", "Communication mast")
+        label = np.where(kind == "exchange", "Telephone exchange", "Communication tower")
         parts.append(pd.DataFrame({"lat": telecom["lat"], "lon": telecom["lon"], "kind": kind,
                                    "label": np.where(name != "", label + " " + name, label)}))
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["lat", "lon", "kind", "label"])

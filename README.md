@@ -80,7 +80,7 @@ The bar above the map switches the background – **Map**, **Physical** (elevati
 
 ![3D view with the physical background, Rize](docs/img/app/3d.jpg)
 
-**Night lights** = VIIRS 2025 annual radiance (Earth Observation Group), clipped to Türkiye on a dark basemap. **Layers** (in the panel): expansion zones, base stations by technology (2G / 3G / 4G / 5G and per operator, MLS + OpenCelliD; 4G = eNodeB sites whose approximate area shows on hover; 4.5G cannot be told apart in cell data, 5G has only ~35 reported cells so far), masts and telephone exchanges, schools / health / pharmacies (OSM), terrain relief, and a hexagon opacity slider. A map key in the corner explains the active background.
+**Night lights** = VIIRS 2025 annual radiance (Earth Observation Group), clipped to Türkiye on a dark basemap. **Layers** (in the panel): expansion zones, base stations by technology (2G / 3G / 4G / 5G and per operator, MLS + OpenCelliD; 4G = eNodeB sites; pointing at a station (within a few pixels) shows its approximate-position circle; 4.5G cannot be told apart in cell data, 5G has only ~35 reported cells so far), communication towers and telephone exchanges, schools / health / pharmacies (OSM), terrain relief, and a hexagon opacity slider. A map key in the corner explains the active background.
 
 ![Night lights](docs/img/app/night.jpg)
 
@@ -105,7 +105,7 @@ without it the reports still open as web pages.
 | `/api/province/{name}`, `/api/district/{key}` | Area numbers and outline |
 | `/api/sites` | The 50 expansion zones (GeoJSON) |
 | `/api/search?q=` | Offline search |
-| `/api/points?layer=` | Base stations (`lte`, `gsm`, `umts`, `nr`), OpenCelliD cells, masts / exchanges, OSM services |
+| `/api/points?layer=` | Base stations (`lte`, `gsm`, `umts`, `nr`), OpenCelliD cells, communication towers / exchanges, OSM services |
 | `/api/simulate?lat=&lon=&profile=`, `/api/coverage` | Coverage scenario |
 | `/api/streetview?lat=&lon=` | Nearest Street View panorama (needs the Google keys) |
 | `/api/tiles/hexes/…png`, `/api/tiles/nightlights/…png` | Raster tiles for 3D and night lights |
