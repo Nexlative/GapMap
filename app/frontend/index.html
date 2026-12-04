@@ -522,7 +522,7 @@ const state = { summary: null, zones: null, res: null, items: [], hidden: new Se
                 layers: { zones: true, stations: false, services: false, telecom: false, relief: false },
                 points: { services: null, telecom: null, lte: null, nr: null, gsm: null, umts: null },
                 svcHidden: new Set(), opHidden: new Set(), techHidden: new Set(["2G", "3G"]),
-                background: "map", hexOpacity: 1, hexesOn: true, layersOpen: false, pin: null, view3d: false, hexTileUrl: null,
+                background: "map", hexOpacity: 1, hexesOn: true, columns: true, layersOpen: false, pin: null, view3d: false, hexTileUrl: null,
                 sim: null, simProfile: "lte800", simProfiles: { lte800: "4G macro, 800 MHz" } };      // the full list comes with /api/summary
 // The map settings (layers, background, hex opacity, hidden categories) are kept in this browser
 // (localStorage) between visits; a ?layers= link overrides them.
@@ -536,13 +536,14 @@ try {
     if (["map", "physical", "satellite", "night"].includes(s.background)) state.background = s.background;
     if (s.hexOpacity >= 0.1 && s.hexOpacity <= 1) state.hexOpacity = s.hexOpacity;
     if (s.hexesOn === false) state.hexesOn = false;
+    if (s.columns === false) state.columns = false;
     if (s.layersOpen) state.layersOpen = true;
     state.hidden = new Set(s.hidden || []); state.svcHidden = new Set(s.svcHidden || []); state.opHidden = new Set(s.opHidden || []);
   }
 } catch (e) { /* private mode or broken entry: defaults */ }
 function saveSettings() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ layers: state.layers, background: state.background, hexOpacity: state.hexOpacity, hexesOn: state.hexesOn, layersOpen: state.layersOpen,
+    localStorage.setItem(STORE_KEY, JSON.stringify({ layers: state.layers, background: state.background, hexOpacity: state.hexOpacity, hexesOn: state.hexesOn, columns: state.columns, layersOpen: state.layersOpen,
       hidden: [...state.hidden], svcHidden: [...state.svcHidden], opHidden: [...state.opHidden], techHidden: [...state.techHidden] }));
   } catch (e) { /* ignore */ }
 }
@@ -689,7 +690,8 @@ function renderQuickbar() {
         ${k === "satellite" && imagery === null ? `disabled title="Satellite imagery is not available (the API did not answer)"` : ""}>${txt}</button>`).join("")}</span>
     <span class="sep"></span>
     <button class="tog ${state.hexesOn ? "on" : ""}" data-tog="hexes" title="Show or hide the hexes" aria-pressed="${state.hexesOn}">Hexes</button>
-    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D view: terrain and 3D buildings, here" aria-pressed="${state.view3d}">3D</button>`;
+    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D view: terrain and 3D buildings, here" aria-pressed="${state.view3d}">3D</button>
+    ${state.view3d ? `<button class="tog ${state.columns ? "on" : ""}" data-tog="columns" title="3D: hexes as columns, height = people in the hex" aria-pressed="${state.columns}">Columns</button>` : ""}`;
   q.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => {
     state.background = b.dataset.bg; saveSettings(); setBackground(); refreshLayers();
     if (state.items) buildHexLayer();       // outlines on photo-like backgrounds, filled hexes on the map
@@ -697,6 +699,8 @@ function renderQuickbar() {
   });
   q.querySelector('[data-tog="hexes"]').onclick = () => { state.hexesOn = !state.hexesOn; saveSettings(); refreshLegend(); redraw(); };
   q.querySelector('[data-tog="3d"]').onclick = () => { state.view3d = !state.view3d; set3d(true); refreshLayers(); };
+  const colBtn = q.querySelector('[data-tog="columns"]');
+  if (colBtn) colBtn.onclick = () => { state.columns = !state.columns; saveSettings(); refreshLayers(); renderMapKey(); redraw(); };
   renderMapKey();
 }
 const NIGHT_RAMP = "rgb(10,12,24), rgb(38,34,58), rgb(120,72,40), rgb(222,150,52), rgb(255,222,120), rgb(255,255,235)";  // tiles.py RAMP
@@ -713,7 +717,7 @@ function renderMapKey() {
     <span class="elev-lbl"><span>0.3</span><span>3</span><span>30</span><span>300 nW/cm²/sr</span></span>
     VIIRS annual average (Earth Observation Group, Payne Institute), drawn only inside Türkiye; one pixel is about 500 m, smoothed when zoomed in. A dark village is not necessarily offline.`);
   if (state.background === "satellite" && imagery) parts.push(`<b>Satellite</b><p>${esc(imagery.note)}</p>`);
-  if (state.view3d) parts.push(`<b>3D view</b><p>${G.cfg && !G.cfg.ion_token ? "No CESIUM_ION_TOKEN in .env: flat ground, no buildings. " : "Terrain: Cesium World Terrain · buildings: OpenStreetMap (not on satellite or night lights: the photos show the real roofs). "}Drag to move · wheel or right-drag to zoom · <b>Ctrl + drag</b> or the middle button to tilt and turn. Hexes are draped on the ground; point layers, hover info and the coverage scenario are 2D only.</p>`);
+  if (state.view3d) parts.push(`<b>3D view</b><p>${G.cfg && !G.cfg.ion_token ? "No CESIUM_ION_TOKEN in .env: flat ground, no buildings. " : "Terrain: Cesium World Terrain · buildings: OpenStreetMap (not on satellite or night lights: the photos show the real roofs). "}Drag to move · wheel or right-drag to zoom · <b>Ctrl + drag</b> or the middle button to tilt and turn. Hexes are draped on the ground${state.columns ? "; near the view centre they stand up as <b>columns: height = people in the hex</b> (square root, so villages stay visible), colour = category" : ""}; point layers, hover info and the coverage scenario are 2D only.</p>`);
   k.innerHTML = parts.join(`<div style="height:7px"></div>`);
   k.hidden = !parts.length;
 }
@@ -1468,7 +1472,7 @@ function ensureGlobe() {
     }
     new Cesium.ScreenSpaceEventHandler(v.scene.canvas).setInputAction(e => globeClick(e.position), Cesium.ScreenSpaceEventType.LEFT_CLICK);
     v.camera.moveEnd.addEventListener(mapFollowsGlobe);
-    v.camera.moveEnd.addEventListener(() => updateLabels());
+    v.camera.moveEnd.addEventListener(() => { updateLabels(); updateColumns(); });
     // clamped labels get their ground height once the terrain under them loads: tidy up again then
     // (and the first look may come before the terrain under the view centre: villages need it)
     v.scene.globe.tileLoadProgressEvent.addEventListener(n => {
@@ -1493,6 +1497,10 @@ function globeClick(px) {
   const picked = G.viewer.scene.pick(px);
   const rank = picked?.id?.properties?.rank?.getValue?.();
   if (rank != null) { selectZone(rank); return; }
+  if (picked?.id?.h3) {                              // a column: its hex, at the point under its top
+    const c = picked.id;
+    selectHex(c.h3, false, true, [c.lon, c.lat]); return;
+  }
   const g = groundAt(px);
   if (!g) { clearSelection(); return; }
   selectHex(h3.latLngToCell(g.lat, g.lon, 8), false, true, [g.lon, g.lat]);     // uninhabited -> clear
@@ -1628,6 +1636,7 @@ function syncGlobe() {
     G.hexUrl = url;
   }
   if (G.hex) G.hex.alpha = state.hexOpacity;
+  updateColumns();
   // zones: ink outline with a white halo, number at the centre (clickable)
   if (state.zones && !G.zonesBuilt) {
     for (const f of state.zones.features) {
@@ -1659,6 +1668,70 @@ function syncGlobe() {
   }
   v.scene.requestRender();
 }
+// Hex columns in 3D (user feedback, Dec 2026: tilted towards the horizon the draped hexes looked
+// "pasted on the ground", not 3D). Around the view centre every res-8 hex of a shown category (not
+// sparse) stands up from the terrain as a prism: height = COL_M_PER_SQRT x sqrt(people) (100 people
+// 40 m, 1,000 ~130 m, 10,000 400 m; a res-8 hex is ~1 km across), colour = its category. Gap and
+// underserved columns are opaque; served ones see-through, as in 2D (else city blocks hide the gaps
+// behind them). The draped tiles stay underneath and cover everything farther away. Base / top follow
+// the terrain sampled at the hex's corners and centre (lowest - 5 m; highest + height): never floating.
+const COL_M_PER_SQRT = 4, COL_MIN_M = 15, COL_MAX_DIST = 90e3, COL_SHRINK = 0.9, COL_SERVED_ALPHA = 0.5;
+async function updateColumns() {
+  const v = G.viewer;
+  if (!v || !state.view3d) return;
+  const cv = v.scene.canvas, g = groundAt(new Cesium.Cartesian2(cv.clientWidth / 2, cv.clientHeight / 2));
+  const dist = g ? Cesium.Cartesian3.distance(v.camera.positionWC, g.pos) : Infinity;
+  const on = state.columns && state.hexesOn && dist < COL_MAX_DIST;
+  const r = Math.min(25, Math.max(5, dist / 1000 * 1.3));                        // half box, km
+  const dy = r / 111, dx = g ? r / (111 * Math.cos(g.lat * Math.PI / 180)) : 0;
+  // refetch after moving ~half a box; the colour inputs are part of the key
+  const key = on ? [Math.round(g.lon / dx * 2), Math.round(g.lat / dy * 2), Math.round(r), [...state.hidden].sort().join(),
+    outlineMode(), state.hexOpacity].join("|") : "off";
+  if (key === G.colKey) return;
+  G.colKey = key;
+  const seq = G.colSeq = (G.colSeq || 0) + 1;
+  if (!on) { if (G.cols) { v.scene.primitives.remove(G.cols); G.cols = null; v.scene.requestRender(); } return; }
+  const box = [g.lon - dx, g.lat - dy, g.lon + dx, g.lat + dy].map(x => x.toFixed(4)).join(",");
+  let items;
+  try {
+    const res = await fetch(`${API}/api/hexes?res=8&bbox=${box}`);
+    items = res.ok ? (await res.json()).items : [];
+  } catch (e) { items = []; }
+  items = items.filter(d => d.category !== "sparse" && !state.hidden.has(d.category) && d.population > 0);
+  // terrain under the corners and the centre of every hex (one batched query; level 11 ~ 70 m)
+  const shapes = items.map(d => {
+    const [la, lo] = h3.cellToLatLng(d.h3);
+    const ring = h3.cellToBoundary(d.h3).map(([a, b]) => [lo + (b - lo) * COL_SHRINK, la + (a - la) * COL_SHRINK]);
+    return { d, la, lo, ring };
+  });
+  const cartos = shapes.flatMap(s => [Cesium.Cartographic.fromDegrees(s.lo, s.la), ...s.ring.map(([x, y]) => Cesium.Cartographic.fromDegrees(x, y))]);
+  try { if (v.terrainProvider.availability) await Cesium.sampleTerrain(v.terrainProvider, 11, cartos); } catch (e) { /* sea level */ }
+  if (seq !== G.colSeq) return;                                                  // a newer request won
+  const alpha = Math.min(1, state.hexOpacity) * (outlineMode() ? 0.75 : 1), per = 7;
+  const instances = shapes.map((s, i) => {
+    const hs = cartos.slice(i * per, i * per + per).map(c => c.height || 0);
+    const lo = Math.min(...hs) - 5, top = Math.max(...hs) + Math.max(COL_MIN_M, COL_M_PER_SQRT * Math.sqrt(s.d.population));
+    const served = s.d.category === "served";
+    const c = Cesium.Color.fromCssColorString((CAT[s.d.category] || CAT.low).hex).withAlpha(served ? alpha * COL_SERVED_ALPHA : alpha);
+    const inst = new Cesium.GeometryInstance({
+      geometry: new Cesium.PolygonGeometry({ polygonHierarchy: new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(s.ring.flat())),
+        height: lo, extrudedHeight: top, vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT }),
+      attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(c) },
+      id: { h3: s.d.h3, lon: s.lo, lat: s.la } });
+    return [inst, served || alpha < 1];
+  });
+  // two primitives: opaque columns and see-through ones (one appearance each)
+  const coll = new Cesium.PrimitiveCollection();
+  for (const see of [false, true]) {
+    const part = instances.filter(x => x[1] === see).map(x => x[0]);
+    if (part.length) coll.add(new Cesium.Primitive({ geometryInstances: part,
+      appearance: new Cesium.PerInstanceColorAppearance({ translucent: see, closed: true }) }));
+  }
+  if (G.cols) v.scene.primitives.remove(G.cols);
+  G.cols = coll.length ? v.scene.primitives.add(coll) : null;
+  v.scene.requestRender();
+}
+
 // Place names in 3D (user feedback, Dec 2026: no city names in 3D). The 2D basemap's labels are
 // MapLibre-only, and draped raster labels would lie flat on the slopes, so the names come from our
 // OSM place index (/api/places) as Cesium labels standing up on the ground: cities and towns loaded

@@ -730,7 +730,15 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   when close); each type up to `LABEL_FAR` metres from the camera (city 900 km, town 300, village 45,
   hamlet 18, neighbourhood 9); greedy screen-space declutter (important first) on camera moveEnd and when
   terrain tiles finish loading; dark text + white halo, light text on night lights. Checked: Trabzon in all
-  four backgrounds, Central Anatolia far view (province centres), Kadıköy close (mahalle names). Lighting: `enableLighting` except on
+  four backgrounds, Central Anatolia far view (province centres), Kadıköy close (mahalle names).
+  **Hex columns in 3D (user, 4 Dec 2026: "tilted towards the horizon it looks pasted on the ground"):** around
+  the view centre (box ±5–25 km, camera < 90 km away) every res-8 hex of a shown category (not sparse) is a
+  prism (`updateColumns`, `/api/hexes?res=8&bbox=`, one batched Cesium Primitive per opacity group): height =
+  4 m × √people (100 → 40 m, 10,000 → 400 m), colour = category, served see-through (alpha 0.5, like 2D) and
+  the rest opaque, 0.75 alpha on photo backgrounds; base / top from the terrain sampled at corners + centre
+  (`sampleTerrain` level 11; lowest − 5 m, highest + height). Draped tiles stay for everything farther away.
+  Quick-bar **Columns** button (3D only, kept in settings as `columns`); a click on a column opens its hex.
+  7 m × √people was tried first: Siverek's city hexes became ~1 km walls at low angles. Lighting: `enableLighting` except on
   satellite, with a FIXED sun (22 Sep 2026 10:00 local, ~38° high): real time made buildings slate-blue
   at dusk; a noon sun left draped fills flat; a 25° sun darkened hexes enough to change their colour
   class. OSM buildings `#f1eee8`, hidden on night lights and satellite (user, 4 Dec 2026: one-colour boxes

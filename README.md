@@ -81,7 +81,8 @@ Terrain, 3D buildings (Cesium OSM Buildings), the chosen background as imagery a
 on the ground; the panel, filters, zones and the hexagon card keep working. On imagery the hexagons are
 drawn as coloured outlines so the ground stays visible. In 3D every background works (Physical with the same
 elevation colours) and place names (cities, towns, villages, neighbourhoods from OpenStreetMap) stand on
-the ground, more of them as you zoom in.
+the ground, more of them as you zoom in. Near the view centre the hexes stand up as columns (height = people in
+the hex, square root; colour = category); the **Columns** button switches them off.
 
 ![3D view with the physical background, Rize](docs/img/app/3d.jpg)
 
