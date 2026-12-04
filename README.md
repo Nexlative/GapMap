@@ -76,10 +76,10 @@ single hexagons). PDFs are rendered with WeasyPrint; the same pages print from t
 ![Coverage scenario from one site](docs/img/app/scenario.jpg)
 
 ### Backgrounds, 3D and layers
-The bar above the map switches the background – **Map**, **Physical** (elevation colours + relief), **Satellite** (Esri World Imagery with an `ESRI_API_KEY`, else the 10 m Sentinel-2 cloudless mosaic by EOX) and **Night lights** – turns the hexagons on / off and starts the **3D** view: terrain from the AWS terrain tiles (×1.5), hexagons draped as image tiles. On imagery and in 3D the hexagons are drawn as coloured outlines so the ground stays visible.
-**Earth** opens the earth view (`/earth`, CesiumJS) at the same place: a full 3D globe with Cesium World
-Terrain, 3D buildings (Cesium OSM Buildings), the same satellite imagery and the hexagons draped on the
-ground; a click shows a hexagon's numbers and links back to the map.
+The bar above the map switches the background – **Map**, **Physical** (elevation colours + relief), **Satellite** (Esri World Imagery with an `ESRI_API_KEY`, else the 10 m Sentinel-2 cloudless mosaic by EOX) and **Night lights** – turns the hexagons on / off and starts the **3D** view at the same place (CesiumJS): Cesium World
+Terrain, 3D buildings (Cesium OSM Buildings), the chosen background as imagery and the hexagons draped
+on the ground; the panel, filters, zones and the hexagon card keep working. On imagery the hexagons are
+drawn as coloured outlines so the ground stays visible.
 
 ![3D view with the physical background, Rize](docs/img/app/3d.jpg)
 
@@ -97,8 +97,8 @@ Layer, background and filter choices are kept in the browser between visits.
 and `GOOGLE_MAPS_EMBED_KEY` (browser, Maps Embed API, restricted to the app's address) – the Street
 View viewer inside the app; `CESIUM_ION_TOKEN` (browser, a Cesium ion token with only `assets:read` for
 Cesium World Terrain and Cesium OSM Buildings, restricted to the app's address) – terrain and buildings
-in the earth view. Without them the app falls back to the EOX mosaic, a Google Maps link and a smooth
-globe without buildings. WeasyPrint needs the Pango library for the PDF buttons (see [Quick start](#quick-start));
+in the 3D view. Without them the app falls back to the EOX mosaic, a Google Maps link and flat ground
+without buildings in 3D. WeasyPrint needs the Pango library for the PDF buttons (see [Quick start](#quick-start));
 without it the reports still open as web pages.
 
 ### API
@@ -113,8 +113,8 @@ without it the reports still open as web pages.
 | `/api/points?layer=` | Base stations (`lte`, `gsm`, `umts`, `nr`), OpenCelliD cells, communication towers / exchanges, OSM services |
 | `/api/simulate?lat=&lon=&profile=`, `/api/coverage` | Coverage scenario |
 | `/api/streetview?lat=&lon=` | Nearest Street View panorama (needs the Google keys) |
-| `/api/tiles/hexes/…png`, `/api/tiles/nightlights/…png` | Raster tiles for 3D, the earth view (`blank=1`) and night lights |
-| `/earth?lat=&lon=&z=&h3=`, `/api/earth` | Earth view (CesiumJS) and its settings (ion token, imagery) |
+| `/api/tiles/hexes/…png`, `/api/tiles/nightlights/…png` | Raster tiles for the 3D view (`blank=1`), the zoomed-out filter view and night lights |
+| `/api/earth` | 3D view settings (Cesium ion token, imagery) |
 | `/report/zone/{rank}`, `/report/hex/{h3}`, `/report/province/{name}`, `/report/district/{key}` | Reports; add `.pdf` for the PDF |
 
 ## Key findings so far
@@ -426,7 +426,7 @@ Ookla data is **non-commercial** (CC BY-NC-SA). This project is academic and non
 - [x] "What is around" a hexagon and a zone: nearest named place, schools / hospitals / health centres /
       pharmacies mapped in OpenStreetMap, peaks, rivers, lakes, road bridges, terrain (Copernicus DEM)
 - [x] 3D terrain view: hexes, zones and the selection draped over the terrain (`?view=3d`)
-- [x] Earth view (`/earth`, CesiumJS): terrain, 3D buildings, satellite imagery, draped hexes, click for numbers
+- [x] 3D view with CesiumJS (replaces the MapLibre terrain mode): terrain, 3D buildings, draped hexes, zones, selection
 - [x] Map layers: OpenCelliD mobile cells, OSM schools / health / pharmacies, terrain relief (hillshade),
       Street View / Mapillary / satellite links in the hex panel; `?layers=cells,services,relief` in the URL
 - [x] Offline search (provinces, districts, villages, schools / hospitals by name, `lat, lon`, H3 ids),

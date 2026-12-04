@@ -28,6 +28,10 @@
     [hidden] { display: none !important; }
     html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--plane); }
     #map { position: absolute; inset: 0; }
+    /* 3D view (CesiumJS) lies over the map in the same place; panel, bar and cards stay above it */
+    #globe3d { position: absolute; inset: 0; z-index: 1; background: #000; }
+    #globe3d .cesium-viewer-bottom { left: calc(var(--side) + 2 * var(--gap)); }
+    body.globe-on .maplibregl-ctrl-bottom-right, body.globe-on .maplibregl-ctrl-bottom-left { display: none; }
 
     /* ---------- floating panel (HUD) over a full-screen map (user feedback, Dec 2026: the old
        full-height side panel needed a lot of scrolling; Burak's floating cards looked tidier) ---------- */
@@ -292,9 +296,9 @@
 
     @media (max-width: 720px) {
       :root { --side: 100%; --gap: 0px; }
-      #map { inset: 0 0 52% 0; }
+      #map, #globe3d { inset: 0 0 52% 0; }
       #side { top: auto; bottom: 0; height: 52%; max-height: 52%; width: 100%; border-radius: 14px 14px 0 0; }
-      body.collapsed #map { inset: 0; }
+      body.collapsed #map, body.collapsed #globe3d { inset: 0; }
       #status { left: 50%; bottom: 54%; }
       #quickbar { left: 50%; top: 8px; max-width: calc(100% - 16px); overflow-x: auto; }
       #quickbar .res { display: none; }
@@ -328,6 +332,7 @@
 </aside>
 <button class="icon-btn" id="expand" title="Show panel" aria-label="Show panel" hidden>›</button>
 <div id="map"></div>
+<div id="globe3d" hidden></div>
 <div id="quickbar" role="toolbar" aria-label="Map view"></div>
 <div id="mapkey" hidden></div>
 <aside id="insp" hidden aria-label="Details of the selection">
@@ -676,8 +681,7 @@ function renderQuickbar() {
         ${k === "satellite" && imagery === null ? `disabled title="Satellite imagery is not available (the API did not answer)"` : ""}>${txt}</button>`).join("")}</span>
     <span class="sep"></span>
     <button class="tog ${state.hexesOn ? "on" : ""}" data-tog="hexes" title="Show or hide the hexes" aria-pressed="${state.hexesOn}">Hexes</button>
-    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D terrain view" aria-pressed="${state.view3d}">3D</button>
-    <button data-earth title="Earth view: a full 3D globe with terrain, 3D buildings and satellite imagery (opens here, at this place)">Earth</button>`;
+    <button class="tog ${state.view3d ? "on" : ""}" data-tog="3d" title="3D view: terrain and 3D buildings, here" aria-pressed="${state.view3d}">3D</button>`;
   q.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => {
     state.background = b.dataset.bg; saveSettings(); setBackground(); refreshLayers();
     if (state.items) buildHexLayer();       // outlines on photo-like backgrounds, filled hexes on the map
@@ -685,14 +689,7 @@ function renderQuickbar() {
   });
   q.querySelector('[data-tog="hexes"]').onclick = () => { state.hexesOn = !state.hexesOn; saveSettings(); refreshLegend(); redraw(); };
   q.querySelector('[data-tog="3d"]').onclick = () => { state.view3d = !state.view3d; set3d(true); refreshLayers(); };
-  q.querySelector("[data-earth]").onclick = () => { location.href = earthUrl(); };
   renderMapKey();
-}
-// the earth view (earth.html, CesiumJS) at the same place; a selected hex stays selected
-function earthUrl() {
-  const c = map.getCenter(), q = new URLSearchParams({ lat: c.lat.toFixed(5), lon: c.lng.toFixed(5), z: map.getZoom().toFixed(2) });
-  if (state.selected?.type === "hex" && state.selected.res === 8) q.set("h3", state.selected.h3);
-  return `${API}/earth?${q}`;
 }
 const NIGHT_RAMP = "rgb(10,12,24), rgb(38,34,58), rgb(120,72,40), rgb(222,150,52), rgb(255,222,120), rgb(255,255,235)";  // tiles.py RAMP
 function renderMapKey() {
@@ -708,7 +705,7 @@ function renderMapKey() {
     <span class="elev-lbl"><span>0.3</span><span>3</span><span>30</span><span>300 nW/cm²/sr</span></span>
     VIIRS annual average (Earth Observation Group, Payne Institute), drawn only inside Türkiye; one pixel is about 500 m, smoothed when zoomed in. A dark village is not necessarily offline.`);
   if (state.background === "satellite" && imagery) parts.push(`<b>Satellite</b><p>${esc(imagery.note)}</p>`);
-  if (state.view3d) parts.push(`<b>3D terrain</b><p>Tilt and turn: right-drag or Ctrl + drag, or the compass. Heights ×${TERRAIN_EXAGGERATION}, relief always on. Hexes are images draped on the terrain; point layers and hover info are 2D only.</p>`);
+  if (state.view3d) parts.push(`<b>3D view</b><p>${G.cfg && !G.cfg.ion_token ? "No CESIUM_ION_TOKEN in .env: flat ground, no buildings. " : "Terrain: Cesium World Terrain · buildings: OpenStreetMap. "}Drag to move · wheel or right-drag to zoom · <b>Ctrl + drag</b> or the middle button to tilt and turn. Hexes are draped on the ground; point layers, hover info and the coverage scenario are 2D only.</p>`);
   k.innerHTML = parts.join(`<div style="height:7px"></div>`);
   k.hidden = !parts.length;
 }
@@ -753,7 +750,7 @@ function layersHtml() {
     + row("services", `<span class="mk-svc">S</span>`, "Schools, health, pharmacies", svcHint)
     + (L.services ? `<div class="svc-key">${Object.entries(SVC).map(([k, s]) => `<span class="svc-tog${state.svcHidden.has(k) ? " off" : ""}" data-svc="${k}" title="Click to show / hide"><span class="mk-svc">${s.letter}</span>${s.label}</span>`).join("")}</div>` : "")
     + (reliefForced()
-      ? `<label class="layer-row"><input type="checkbox" checked disabled/><span class="mk-relief"></span><span>Terrain relief (hillshade)</span><span class="muted">always on ${state.view3d ? "in 3D" : "with Physical"}</span></label>`
+      ? `<label class="layer-row"><input type="checkbox" checked disabled/><span class="mk-relief"></span><span>Terrain relief (hillshade)</span><span class="muted">always on with Physical</span></label>`
       : row("relief", `<span class="mk-relief"></span>`, "Terrain relief (hillshade)"))
     + `<div class="opacity-row" style="margin-top:6px"><span>Hex opacity</span><input type="range" id="hex-opacity" min="10" max="100" step="5" value="${Math.round(100 * state.hexOpacity)}" aria-label="Hex opacity"/><span class="muted" id="hex-opacity-v">${Math.round(100 * state.hexOpacity)}%</span></div>`
     + `<details class="info"><summary>About these layers</summary><p class="note">Base stations come from crowd-sourced phone measurements (Mozilla Location Service 2014–24 and OpenCelliD): a point is where phones saw the cells, not the antenna, often hundreds of metres off. OpenCelliD is very uneven${cellsGap()}. An empty area means no data, not no mobile network.`
@@ -1387,121 +1384,273 @@ map.on("style.load", () => {
     attribution: "Night lights: VIIRS VNL, Earth Observation Group, Payne Institute for Public Policy" });
   map.addLayer({ id: "night", type: "raster", source: "night", layout: { visibility: "none" },
     paint: { "raster-resampling": "linear" } }, bgBelow);
-  // 3D terrain view: MapLibre terrain from the same open DEM tiles (own source, as MapLibre advises
-  // for terrain + hillshade). deck.gl layers do not follow the terrain (they stay a flat sheet at sea
-  // level), so in 3D the hexes come as raster tiles from the API (src/gapmap/hextiles.py), which
-  // drape, and zones / selection / pin are native MapLibre layers, which drape too.
-  map.addSource("dem3d", { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 12,
-    tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
-    attribution: "Terrain: Mapzen Terrain Tiles · SRTM, GMTED2010 courtesy of the U.S. Geological Survey" });
+  // res-8 hexes as raster tiles: the 2D country view with a coverage filter (dots, emph=1)
   state.hexTileUrl = hexTileUrl();
   map.addSource("hex3d", { type: "raster", tileSize: 256, minzoom: 5, maxzoom: 14, bounds: [25.49, 35.70, 45.0, 42.21],
     tiles: [state.hexTileUrl] });
   map.addLayer({ id: "hex3d", type: "raster", source: "hex3d", layout: { visibility: "none" },
     paint: { "raster-fade-duration": 0, "raster-opacity": state.hexOpacity } }, state.labelLayerId);
-  // 3D: terrain alone only tilts a flat-looking map (user feedback, Dec 2026), so the relief is
-  // always on in 3D, and on the map background a shadow-only hillshade lies over the hexes too:
-  // slopes facing away from the light darken the hex colours a little, so the hexes read as draped.
-  map.addLayer({ id: "shade3d", type: "hillshade", source: "dem", layout: { visibility: "none" },
-    paint: { "hillshade-exaggeration": 0.4, "hillshade-shadow-color": "rgba(35, 35, 30, 0.4)",
-             "hillshade-highlight-color": "rgba(255, 255, 255, 0)", "hillshade-accent-color": "rgba(0, 0, 0, 0)" } },
-    state.labelLayerId);
-  const none = { type: "FeatureCollection", features: [] };
-  for (const id of ["mask3d", "zones3d", "sel3d", "zonelbl3d", "pin3d", "selmark3d"]) map.addSource(id, { type: "geojson", data: none });
-  map.addLayer({ id: "mask3d", type: "fill", source: "mask3d", paint: { "fill-color": "#fafaf8", "fill-opacity": ["get", "a"] } }, state.labelLayerId);
-  map.addLayer({ id: "zones3d-halo", type: "line", source: "zones3d", layout: { "line-join": "round" },
-    paint: { "line-color": "#ffffff", "line-opacity": 0.86, "line-width": 4.5 } }, state.labelLayerId);
-  map.addLayer({ id: "zones3d", type: "line", source: "zones3d", layout: { "line-join": "round" },
-    paint: { "line-color": "#191919", "line-opacity": 0.86, "line-width": 1.6 } }, state.labelLayerId);
-  map.addLayer({ id: "sel3d-halo", type: "line", source: "sel3d", layout: { "line-join": "round" },
-    paint: { "line-color": "#ffffff", "line-width": ["get", "halo"] } }, state.nameLayerId);
-  map.addLayer({ id: "sel3d", type: "line", source: "sel3d", layout: { "line-join": "round" },
-    paint: { "line-color": "#191919", "line-width": ["get", "w"] } }, state.nameLayerId);
-  map.addLayer({ id: "zonelbl3d", type: "symbol", source: "zonelbl3d", minzoom: LABEL_ZOOM,
-    layout: { "text-field": ["to-string", ["get", "rank"]], "text-font": ["Montserrat SemiBold", "Open Sans Bold"],
-              "text-size": 12, "text-allow-overlap": true },
-    paint: { "text-color": "#191919", "text-halo-color": "#ffffff", "text-halo-width": 2 } });
-  // selection too small to outline: a ring marker (as in 2D)
-  map.addLayer({ id: "selmark3d-halo", type: "circle", source: "selmark3d",
-    paint: { "circle-radius": 10, "circle-opacity": 0, "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });
-  map.addLayer({ id: "selmark3d", type: "circle", source: "selmark3d",
-    paint: { "circle-radius": 7, "circle-opacity": 0, "circle-stroke-width": 2.5, "circle-stroke-color": "#191919" } });
-  map.addLayer({ id: "pin3d", type: "circle", source: "pin3d",
-    paint: { "circle-radius": 6, "circle-color": "#191919", "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" } });
   setRelief();
   setBackground();
-  set3d(state.view3d && map.getPitch() === 0);
+  if (state.view3d) set3d(true);
 });
 
-// ---------- 3D terrain view -----------------------------------------------------------------
-const TERRAIN_EXAGGERATION = 1.5;
+// ---------- 3D view (CesiumJS) ---------------------------------------------------------------
+// User feedback (Dec 2026): MapLibre's terrain mode looked like a tilted map, not 3D. The 3D button
+// now lays a CesiumJS globe over the map at the same place: Cesium World Terrain and Cesium OSM
+// Buildings (Cesium ion, CESIUM_ION_TOKEN in .env via /api/earth), the background as imagery and the
+// res-8 hexes as the server's raster tiles draped on the ground. Panel, filters, zones, selection and
+// the card stay; the camera cannot zoom out to the whole globe. Cesium (~4 MB) loads only on the first
+// switch to 3D. Map moves made by the app (search, zone list, province focus) are instant in 3D and
+// the globe flies there; moving the globe moves the hidden map (URL hash, zoom hints).
 const hexTileUrl = () => `${API}/api/tiles/hexes/{z}/{x}/{y}.png?hide=${[...state.hidden].sort().join(",")}`
   + (outlineMode() ? "&style=outline" : "") + (rasterHexes() ? "&emph=1" : "");
-function set3d(fly) {
-  hideTip();                           // no deck picking in 3D
-  if (!map.getSource("dem3d")) return;
-  const on = state.view3d;
-  map.setTerrain(on ? { source: "dem3d", exaggeration: TERRAIN_EXAGGERATION } : null);
-  setRelief();
-  if (on && state.res !== 8) { state.res = 8; refreshLegend(); }     // 3D always shows res-8 categories
-  if (fly) map.easeTo(on ? { pitch: 60, zoom: Math.max(map.getZoom(), 9.5), duration: 1200 } : { pitch: 0, bearing: 0, duration: 800 });
-  if (!on) loadHexes();
-  redraw();
+const CESIUM_BASE = "https://cesium.com/downloads/cesiumjs/releases/1.148/Build/Cesium/";
+const globeEl = document.getElementById("globe3d");
+const G = { viewer: null, loading: null, cfg: null, baseKey: null, base: [], hex: null, hexUrl: null, buildings: null,
+            zones: null, zonesBuilt: false, sel: null, selObj: undefined, pinObj: undefined, following: false };
+const EARTH_M = 40075016.686;
+// web-map zoom (512 px tiles) <-> distance of the camera from the ground it looks at (60° view)
+const camDist = (lat, z) => EARTH_M * Math.cos(lat * Math.PI / 180) / (512 * 2 ** z) * (globeEl.clientHeight || 800) * 0.866;
+const camZoom = (lat, d) => Math.log2(EARTH_M * Math.cos(lat * Math.PI / 180) * (globeEl.clientHeight || 800) * 0.866 / (512 * Math.max(d, 1)));
+const GLOBE_MAX_DIST = 900e3;            // never zoomed out to the whole globe (user feedback, Dec 2026)
+
+function loadCesium() {
+  if (window.Cesium) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = CESIUM_BASE + "Widgets/widgets.css";
+    document.head.appendChild(css);
+    const js = document.createElement("script"); js.src = CESIUM_BASE + "Cesium.js";
+    js.onload = resolve; js.onerror = () => reject(new Error("CesiumJS could not be loaded"));
+    document.head.appendChild(js);
+  });
 }
-// zones, selection, spotlight mask and search pin as native layers (empty in 2D)
-function sync3d() {
-  if (!map.getSource("sel3d")) return;
-  const on = state.view3d, sel = [], mask = [], mark = [];
-  const fc = f => ({ type: "FeatureCollection", features: on ? f : [] });
-  const withProps = (f, props) => ({ type: "Feature", geometry: f.geometry, properties: props });
-  const shape = on ? selectionShape() : null;          // same size rules as the 2D map
-  if (shape?.mode === "mark") {
-    mark.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: shape.centre } });
-  } else if (shape) {
-    const big = shape.mode === "spot" || (shape.type === "hex" && shape.size >= 40);
-    if (shape.mode === "spot") mask.push(withProps(zoneMask(shape.feature), { a: (shape.type === "zone" ? 150 : 120) / 255 }));
-    sel.push(withProps(shape.feature, big ? { w: shape.type === "area" ? 2 : shape.type === "hex" ? 3 : 2.5, halo: shape.type === "area" ? 6 : 7 }
-      : { w: shape.type === "area" ? 1.5 : 2, halo: shape.type === "area" ? 4 : 4.5 }));
+function ensureGlobe() {
+  if (!G.loading) G.loading = (async () => {
+    await loadCesium();
+    const cfg = G.cfg = await fetch(`${API}/api/earth`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    if (cfg.ion_token) Cesium.Ion.defaultAccessToken = cfg.ion_token;
+    let terrainProvider = new Cesium.EllipsoidTerrainProvider();
+    if (cfg.ion_token) {
+      try { terrainProvider = await Cesium.createWorldTerrainAsync({ requestVertexNormals: true }); }
+      catch (e) { showStatus(`3D terrain did not load (${e.message || e}): flat ground`); }
+    }
+    // baseLayer false: the backgrounds are added in syncGlobe (the restricted ion token has no access
+    // to ion's default imagery, and the ion geocoder is off for the same reason)
+    const v = new Cesium.Viewer(globeEl, { baseLayer: false, terrainProvider, baseLayerPicker: false, geocoder: false,
+      homeButton: false, sceneModePicker: false, navigationHelpButton: false, animation: false, timeline: false,
+      fullscreenButton: false, infoBox: false, selectionIndicator: false,
+      requestRenderMode: true, maximumRenderTimeChange: Infinity });      // draw only when something changes
+    v.scene.globe.depthTestAgainstTerrain = true;          // clicks hit the ground, not the ellipsoid
+    v.scene.globe.maximumScreenSpaceError = 1.5;           // a little sharper terrain and imagery
+    // shading follows the sun at the clock's time: a FIXED morning sun (about 38° high, from the
+    // east-south-east), not the real time (at dusk the buildings turned slate-blue and the ground dark;
+    // a high noon sun left the draped hexes looking flat)
+    v.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-09-22T07:00:00Z");   // 10:00 in Türkiye; lower = darker shadows that change the hex colours
+    v.clock.shouldAnimate = false;
+    const ctl = v.scene.screenSpaceCameraController;
+    ctl.minimumZoomDistance = 80; ctl.maximumZoomDistance = GLOBE_MAX_DIST;
+    G.zones = new Cesium.CustomDataSource("zones"); G.sel = new Cesium.CustomDataSource("selection");
+    v.dataSources.add(G.zones); v.dataSources.add(G.sel);
+    if (cfg.ion_token) {
+      try {
+        G.buildings = await Cesium.createOsmBuildingsAsync({ style: new Cesium.Cesium3DTileStyle({ color: "color('#f1eee8')" }) });
+        v.scene.primitives.add(G.buildings);
+      } catch (e) { G.buildings = null; }
+    }
+    new Cesium.ScreenSpaceEventHandler(v.scene.canvas).setInputAction(e => globeClick(e.position), Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    v.camera.moveEnd.addEventListener(mapFollowsGlobe);
+    G.viewer = v;
+    return v;
+  })();
+  return G.loading;
+}
+// the point on the ground (or on a building) under a screen position
+function groundAt(px) {
+  const sc = G.viewer.scene;
+  let p = sc.pickPositionSupported ? sc.pickPosition(px) : undefined;
+  if (!p) p = sc.globe.pick(G.viewer.camera.getPickRay(px), sc);
+  if (!p) return null;
+  const c = Cesium.Cartographic.fromCartesian(p);
+  return { lat: Cesium.Math.toDegrees(c.latitude), lon: Cesium.Math.toDegrees(c.longitude), pos: p };
+}
+// a click opens the zone whose outline / number is under the pointer, else the res-8 hex there
+function globeClick(px) {
+  const picked = G.viewer.scene.pick(px);
+  const rank = picked?.id?.properties?.rank?.getValue?.();
+  if (rank != null) { selectZone(rank); return; }
+  const g = groundAt(px);
+  if (!g) { clearSelection(); return; }
+  selectHex(h3.latLngToCell(g.lat, g.lon, 8), false, true, [g.lon, g.lat]);     // uninhabited -> clear
+}
+async function globeFlyTo(lon, lat, z, bearing = 0, duration = 1.2) {
+  const v = G.viewer;
+  let hgt = 0;
+  try {
+    const [c] = await Cesium.sampleTerrainMostDetailed(v.terrainProvider, [Cesium.Cartographic.fromDegrees(lon, lat)]);
+    hgt = c.height || 0;
+  } catch (e) { /* flat ground or terrain not reachable: sea level */ }
+  const pitch = z >= 8 ? -40 : -65;                       // tilted close up, steeper when far out
+  const range = Math.min(GLOBE_MAX_DIST, camDist(lat, z) * (z >= 8 ? 1.15 : 1));
+  v.camera.flyToBoundingSphere(new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon, lat, hgt), 0),
+    { offset: new Cesium.HeadingPitchRange(Cesium.Math.toRadians(bearing), Cesium.Math.toRadians(pitch), range), duration });
+}
+// the hidden 2D map follows the globe camera: URL hash, zoom-dependent hints, the view on leaving 3D
+function mapFollowsGlobe() { if (state.view3d && G.viewer) mapToGlobe(); }
+function mapToGlobe() {
+  const v = G.viewer, cv = v.scene.canvas;
+  const g = groundAt(new Cesium.Cartesian2(cv.clientWidth / 2, cv.clientHeight / 2));
+  let lat, lon, z;
+  if (g) { lat = g.lat; lon = g.lon; z = camZoom(lat, Cesium.Cartesian3.distance(v.camera.positionWC, g.pos)); }
+  else {
+    const c = v.camera.positionCartographic;
+    lat = Cesium.Math.toDegrees(c.latitude); lon = Cesium.Math.toDegrees(c.longitude); z = camZoom(lat, c.height);
   }
-  if (map.getSource("selmark3d")) map.getSource("selmark3d").setData(fc(mark));
-  const zones = state.layers.zones && state.zones ? state.zones.features : [];
-  map.getSource("sel3d").setData(fc(sel));
-  map.getSource("mask3d").setData(fc(mask));
-  map.getSource("zones3d").setData(fc(zones));
-  map.getSource("zonelbl3d").setData(fc(zones.map(f => ({ type: "Feature", properties: { rank: f.properties.rank },
-    geometry: { type: "Point", coordinates: [f.properties.lon, f.properties.lat] } }))));
-  map.getSource("pin3d").setData(fc(state.pin ? [{ type: "Feature", properties: {},
-    geometry: { type: "Point", coordinates: [state.pin.lon, state.pin.lat] } }] : []));
-  // hex raster tiles: in 3D (they drape), and in 2D zoomed out with a coverage filter (res-8 dots)
-  const raster = (on && state.hexesOn) || rasterHexes();
+  if (![lat, lon, z].every(Number.isFinite)) return;
+  G.following = true;
+  try { map.jumpTo({ center: [lon, lat], zoom: Math.max(4, Math.min(18, z)), bearing: Cesium.Math.toDegrees(v.camera.heading) }); }
+  finally { G.following = false; }
+}
+// map moves made by the app while in 3D: instant on the hidden map, then the globe flies there
+for (const fn of ["flyTo", "easeTo", "fitBounds"]) {
+  const orig = map[fn].bind(map);
+  map[fn] = (a, b) => !state.view3d ? orig(a, b) : fn === "fitBounds" ? orig(a, { ...(b || {}), animate: false }) : orig({ ...a, animate: false }, b);
+}
+map.on("moveend", () => {
+  if (state.view3d && G.viewer && !G.following) { const c = map.getCenter(); globeFlyTo(c.lng, c.lat, map.getZoom(), map.getBearing()); }
+});
+
+async function set3d(fly) {
+  hideTip();                           // no deck picking in 3D
+  const on = state.view3d;
+  document.body.classList.toggle("globe-on", on);
+  if (!on) {
+    if (G.viewer && !globeEl.hidden) {
+      mapToGlobe();                    // back in 2D where the globe looked (before hiding: size 0 = NaN)
+      G.following = true; map.jumpTo({ bearing: 0, pitch: 0 }); G.following = false;
+      G.viewer.useDefaultRenderLoop = false;                  // no drawing while hidden
+    }
+    globeEl.hidden = true;
+    renderMapKey(); loadHexes(); redraw();
+    return;
+  }
+  if (state.res !== 8) { state.res = 8; refreshLegend(); }    // 3D always shows res-8 categories
+  showStatus("Loading the 3D view…");
+  try { await ensureGlobe(); }
+  catch (e) {
+    G.loading = null; state.view3d = false; document.body.classList.remove("globe-on");
+    showStatus(`3D view: ${e.message || e}`); renderQuickbar(); return;
+  }
+  showStatus("");
+  if (!state.view3d) return;           // switched off again while loading
+  globeEl.hidden = false;
+  G.viewer.useDefaultRenderLoop = true;
+  G.viewer.resize();
+  syncGlobe();
+  const c = map.getCenter();
+  await globeFlyTo(c.lng, c.lat, fly ? Math.max(map.getZoom(), 10) : map.getZoom(), map.getBearing(), fly ? 1.5 : 0);
+  renderMapKey();
+}
+
+// backgrounds as imagery (the vector basemap and the browser-coloured physical tiles are MapLibre-only):
+// Map / Physical = EOX Terrain Light, shaded by the terrain; Satellite = the map's imagery source;
+// Night lights = Terrain Light darkened + our VIIRS tiles. (CARTO's raster tiles now need an API key:
+// they came back with "API KEY REQUIRED" drawn on them, Dec 2026.) EOX (maps.eox.at, read 4 Dec
+// 2026): "Just feel free to use them" with a link back and the credit below; rate-limited under load.
+const EOX_LIGHT = { url: "https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg",
+  maximumLevel: 16, credit: '<a href="https://maps.eox.at" target="_blank" rel="noopener">Terrain Light</a> { Data © OpenStreetMap contributors and others, Rendering © EOX }' };
+function globeBackgrounds(bg) {
+  if (bg === "satellite" && imagery) return [{ url: imagery.tiles[0], maximumLevel: imagery.maxzoom ?? 18, credit: imagery.attribution }];
+  if (bg === "night") return [{ ...EOX_LIGHT, brightness: 0.22 }, { url: `${API}/api/tiles/nightlights/{z}/{x}/{y}.png?blank=1`, maximumLevel: 11,
+    credit: "Night lights: VIIRS VNL, Earth Observation Group, Payne Institute for Public Policy" }];
+  return [EOX_LIGHT];
+}
+const provider = o => new Cesium.UrlTemplateImageryProvider({ ...o, credit: new Cesium.Credit(o.credit, true) });
+function globeLine(ds, ring, width, color, z, props) {
+  ds.entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()), clampToGround: true, width,
+    zIndex: z, material: Cesium.Color.fromCssColorString(color) }, properties: props });
+}
+// zones, selection, backgrounds and hexes on the globe (called from redraw)
+function syncGlobe() {
+  const v = G.viewer;
+  if (!v || !state.view3d) return;
+  const bg = state.background, key = bg === "satellite" ? `${bg}:${imagery?.provider}` : bg;
+  if (key !== G.baseKey) {
+    G.base.forEach(l => v.imageryLayers.remove(l, true));
+    G.base = globeBackgrounds(bg).map(({ brightness, ...o }, i) => {
+      const l = v.imageryLayers.addImageryProvider(provider(o), i);
+      if (brightness != null) l.brightness = brightness;
+      return l;
+    });
+    G.baseKey = key;
+    v.scene.globe.enableLighting = bg !== "satellite";       // relief shading (the photos have their own shadows)
+    if (G.buildings) G.buildings.show = bg !== "night";
+  }
+  // hexes (512 px tiles, as in 2D; blank=1: Cesium counts a 204 as a failed tile)
+  const url = state.hexesOn ? `${API}/api/tiles/hexes/{z}/{x}/{y}.png?blank=1&hide=${[...state.hidden].sort().join(",")}`
+    + (outlineMode() ? "&style=outline" : "") : null;
+  if (url !== G.hexUrl) {
+    if (G.hex) v.imageryLayers.remove(G.hex, true);
+    G.hex = url ? v.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({ url, tileWidth: 512, tileHeight: 512,
+      maximumLevel: 16, credit: new Cesium.Credit("Hexes: Speedtest® by Ookla® open data · WorldPop", true) })) : null;
+    G.hexUrl = url;
+  }
+  if (G.hex) G.hex.alpha = state.hexOpacity;
+  // zones: ink outline with a white halo, number at the centre (clickable)
+  if (state.zones && !G.zonesBuilt) {
+    for (const f of state.zones.features) {
+      const rank = f.properties.rank;
+      for (const ring of ringsOf(f.geometry)) {
+        globeLine(G.zones, ring, 4.5, "rgba(255,255,255,0.86)", 0, { rank });
+        globeLine(G.zones, ring, 1.6, "rgba(25,25,25,0.86)", 1, { rank });
+      }
+      G.zones.entities.add({ position: Cesium.Cartesian3.fromDegrees(f.properties.lon, f.properties.lat), properties: { rank },
+        label: { text: String(rank), font: "700 13px system-ui, sans-serif", fillColor: Cesium.Color.fromCssColorString("#191919"),
+          outlineColor: Cesium.Color.WHITE, outlineWidth: 3, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 400e3) } });
+    }
+    G.zonesBuilt = true;
+  }
+  G.zones.show = !!state.layers.zones;
+  // selection outline and search pin
+  if (state.selected !== G.selObj || state.pin !== G.pinObj) {
+    G.sel.entities.removeAll(); G.selObj = state.selected; G.pinObj = state.pin;
+    const shape = selectionShape(), area = shape?.type === "area";
+    if (shape) for (const ring of ringsOf(shape.feature.geometry)) {
+      globeLine(G.sel, ring, area ? 6 : 7, "#ffffff", 2);
+      globeLine(G.sel, ring, area ? 2 : 3, "#191919", 3);
+    }
+    if (state.pin) G.sel.entities.add({ position: Cesium.Cartesian3.fromDegrees(state.pin.lon, state.pin.lat),
+      point: { pixelSize: 12, color: Cesium.Color.fromCssColorString("#191919"), outlineColor: Cesium.Color.WHITE, outlineWidth: 3,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY } });
+  }
+  v.scene.requestRender();
+}
+// 2D: the res-8 dot tiles when zoomed out with a coverage filter; 3D: the globe
+function sync3d() {
+  syncGlobe();
+  if (!map.getLayer("hex3d")) return;
+  const raster = rasterHexes();
   map.setLayoutProperty("hex3d", "visibility", raster ? "visible" : "none");
   if (!raster) return;
   map.setPaintProperty("hex3d", "raster-opacity", state.hexOpacity);
   const url = hexTileUrl();
   if (url !== state.hexTileUrl) { map.getSource("hex3d").setTiles([url]); state.hexTileUrl = url; }
 }
-// in 3D a click opens the zone whose outline is under the pointer, else the res-8 hex there
-// (e.lngLat already follows the terrain)
+// 2D with res-8 dots (zoomed out with a filter): a click opens the res-8 hex under the pointer
 map.on("click", e => {
-  if (!state.view3d && !rasterHexes()) return;
-  // 2D with res-8 dots: a zone or point under the pointer took the click already (deck onClick)
-  if (!state.view3d && overlay.pickObject({ x: e.point.x, y: e.point.y, radius: 2 })) return;
-  const p = e.point, box = [[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]];
-  const z = state.layers.zones ? map.queryRenderedFeatures(box, { layers: ["zones3d"] })[0] : null;
-  if (z) selectZone(z.properties.rank);
-  else selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8), false, true, [e.lngLat.lng, e.lngLat.lat]);   // uninhabited -> clear
+  if (state.view3d || !rasterHexes()) return;
+  if (overlay.pickObject({ x: e.point.x, y: e.point.y, radius: 2 })) return;     // a zone or point took it
+  selectHex(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, 8), false, true, [e.lngLat.lng, e.lngLat.lat]);
 });
-// relief: the switch in 2D, always in 3D (stronger there); the shadow layer over the hexes only in
-// 3D on the map background (satellite imagery has its own shadows, night lights are dark already)
+// relief: the switch in 2D; always on with the physical background
 // The physical background always has its relief too (elevation colours alone look flat).
-const reliefForced = () => state.view3d || state.background === "physical";
+const reliefForced = () => state.background === "physical";
 function setRelief() {
   if (!map.getLayer("relief")) return;
-  const on3d = state.view3d;
   map.setLayoutProperty("relief", "visibility", state.layers.relief || reliefForced() ? "visible" : "none");
   map.setPaintProperty("relief", "hillshade-exaggeration", reliefForced() ? 0.5 : 0.35);
-  if (map.getLayer("shade3d"))
-    map.setLayoutProperty("shade3d", "visibility", on3d && state.background === "map" ? "visible" : "none");
 }
 // On physical / satellite / night lights the basemap's white roads would dominate (and on the dark
 // night raster they look like lit streets), so roads, bridges and buildings are hidden there.

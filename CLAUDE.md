@@ -675,7 +675,7 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   rows are tighter (`table.reasons`, 0.7 mm padding, 1.6 mm bar) – zone 19 (land-use warning + 6
   reasons) went to 3 pages. Now all 50 reports are exactly 2 A4 pages in WeasyPrint AND Edge.
   Fonts in the WeasyPrint PDF: Segoe UI via fontconfig, as in Edge.
-- **3D terrain view (Dec 2026, branch `feature/terrain-3d`):** Layers → "3D terrain view" (or
+- **3D terrain view (Dec 2026, branch `feature/terrain-3d`; REPLACED by the Cesium 3D view, see above):** Layers → "3D terrain view" (or
   `?view=3d`, not kept in localStorage). MapLibre `setTerrain` on its own raster-dem source
   (`dem3d`, same AWS terrarium tiles as the hillshade, exaggeration 1.5), pitch 60, zoom ≥ 9.5.
   deck.gl layers do not drape, so in 3D the deck overlay is emptied and:
@@ -702,29 +702,42 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   - Headless check: `cdp_shots.py`-style DevTools script (websocket-client is installed) can type
     into the search box; plain `--screenshot` cannot.
 
-- **Earth view (user, 4 Dec 2026: the MapLibre 3D view "looks like a tilted map", wanted Google Earth;
-  branch `feature/earth-view`):** `app/frontend/earth.html` (single file, CesiumJS 1.148 from Cesium's
-  CDN, no build step), route `/earth?lat=&lon=&z=&h3=`, settings `/api/earth` (ion token + `/api/imagery`).
-  Cesium World Terrain + Cesium OSM Buildings via `CESIUM_ION_TOKEN` in `.env` (user's own ion token:
-  only `assets:read`, assets 1 and 96188, allowed URLs 127.0.0.1:8000 / localhost:8000 – so test on
-  port 8000; Community plan = non-commercial; the base layer is set explicitly because the token has
-  no access to ion's default Bing imagery, and the ion geocoder is off for the same reason). Imagery =
-  the map's satellite source (Esri / EOX, credit shown on screen), hexes = `/api/tiles/hexes` with
-  `blank=1` (a 1 px transparent PNG instead of 204: Cesium counts 204 as a failed tile), 512 px tiles,
-  outline style by default (Filled = fill tiles at alpha 0.8), sparse hidden like on the map. Buildings
-  are light grey (`#f1eee8`) and lit by a FIXED sun (21 Jun 2026 11:30 local): the real clock time
-  made them slate-blue in the evening. Click = `pickPosition` (ground or building) → res-8 hex →
-  `/api/hex` card (people, measured speed or gap score + chance, zone) with "Open on the map"
-  (`/?hex=…#z/lat/lon`) and the stats report; ground-clamped ink + white outline. Camera from the map
-  zoom: distance = metres per 512-px tile pixel × screen height × 0.866 (60° view), pitch −35° from
-  z ≥ 8, else top-down; `mapView()` turns the camera back into `#z/lat/lon` for "Back to the map", the
-  URL is kept shareable (`history.replaceState`). Map quick bar: **Earth** button (`earthUrl()`, keeps
-  a selected hex). Checked in headless Edge with GPU (Rize zone #17 tilted, Siverek z 15 with buildings,
-  country view, click → card): no console errors. Headless Edge needs the sandbox off to reach the CDNs.
-  Not in the earth view: zones, point layers, coverage scenario, search (open the map for those).
-  Google Photorealistic 3D Tiles were ruled out: Google Maps Platform ToS 3.2.3(e) forbids Google
-  content with or near a non-Google map. The same clause affects the Street View modal; the user
-  decided on 4 Dec 2026 to leave that as it is for now.
+- **3D view = CesiumJS in place (user, 4 Dec 2026, branch `feature/earth-view`).** First the user said the
+  MapLibre 3D (terrain + pitch 60) "looks like a tilted map" → a separate `/earth` page with a Cesium globe
+  and an Earth button was built; the user rejected that ("not a new Earth button, seeing the whole world is
+  wrong; pressing 3D should really be 3D"). Now the **3D button** lays a Cesium viewer (`#globe3d`, sibling
+  of `#map`, z-index 1, below panel / bar / card) over the map at the same place; `/earth` and
+  `earth.html` are gone. Cesium 1.148 (~4 MB) loads from Cesium's CDN on the FIRST switch to 3D
+  (`loadCesium`, `ensureGlobe`). `/api/earth` = `CESIUM_ION_TOKEN` from `.env` (user's ion token:
+  `assets:read`, assets 1 + 96188, allowed URLs 127.0.0.1:8000 / localhost:8000 → test on port 8000)
+  + `/api/imagery`. Without a token: flat ground, no buildings. `baseLayer: false` and no geocoder
+  (the token has no access to ion's default imagery). Pieces (`syncGlobe`, called from redraw via sync3d):
+  backgrounds = Map / Physical → **EOX Terrain Light** (CARTO's raster tiles now return "API KEY
+  REQUIRED"; maps.eox.at, read 4 Dec 2026: "Just feel free to use them" with a link back + credit
+  "{ Data © OpenStreetMap contributors and others, Rendering © EOX }", rate-limited under load; Esri's
+  ibasemaps key serves World_Imagery only – Light Gray / Topo / Hillshade gave 404), Satellite → the
+  map's imagery, Night → Terrain Light at brightness 0.22 + `/api/tiles/nightlights?blank=1`; hexes =
+  `/api/tiles/hexes?blank=1` (1 px transparent PNG instead of 204, which Cesium counts as failed),
+  512 px tiles, `hide` = the legend's hidden categories, outline style off the Map background, alpha =
+  hex opacity; zones = ground-clamped ink + white polylines and clamped rank labels (clickable,
+  `properties.rank`); selection outline + search pin the same way. Lighting: `enableLighting` except on
+  satellite, with a FIXED sun (22 Sep 2026 10:00 local, ~38° high): real time made buildings slate-blue
+  at dusk; a noon sun left draped fills flat; a 25° sun darkened hexes enough to change their colour
+  class. OSM buildings `#f1eee8`, hidden on night lights. Camera: zoom ↔ distance = metres per 512-px
+  pixel × view height × 0.866; 3D starts at max(zoom, 10), pitch −40° (−65° below z 8); zoom-out limit
+  900 km (never the whole globe), min 80 m. App moves while in 3D (search, zone list, province focus,
+  fly buttons): `map.flyTo / easeTo / fitBounds` are wrapped to `animate: false` in 3D, and the map's
+  `moveend` flies the globe there; the globe's `camera.moveEnd` jumps the hidden map back
+  (`mapToGlobe`, `G.following` flag stops the loop) – keeps the URL hash and the view on leaving 3D
+  (call it BEFORE hiding `#globe3d`: hidden size 0 gave NaN zoom). Click = zone label / outline →
+  `selectZone`, else `pickPosition` → res-8 hex → `selectHex` (uninhabited clears). Not in 3D: point
+  layers, hover tooltips, coverage scenario, res-5–7 summary cells, physical colours, spotlight mask.
+  The old MapLibre terrain layers (`dem3d`, `shade3d`, `*3d` sources) are removed; `hex3d` raster stays
+  for the 2D zoomed-out filter view. Checked in headless Edge with GPU (sandbox off for the CDNs): Rize
+  #17 (relief), hex click → card, satellite, zone #14 fly, back to 2D at the same place, from the country
+  view → z ~10; no console errors besides aborted 2D tile fetches. Google Photorealistic 3D Tiles: ruled
+  out (Google Maps Platform ToS 3.2.3(e), no Google content with or near a non-Google map); the same clause
+  affects the Street View modal – user, 4 Dec 2026: leave it for now.
 - **Coverage scenario / RF simulator (Dec 2026, branch `feature/rf-simulator`, user choice "signal +
   people": no Mb/s, no costs).** `src/gapmap/rf.py`, config `rf` (profiles lte800 / lte1800: EIRP
   61 dBm = 46 dBm + 17 dBi − 2 dB, 10 / 20 MHz, mast 30 m; phone 1.5 m; margin 8 dB; radius 15 km;
