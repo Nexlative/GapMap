@@ -733,7 +733,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
   four backgrounds, Central Anatolia far view (province centres), Kadıköy close (mahalle names). Lighting: `enableLighting` except on
   satellite, with a FIXED sun (22 Sep 2026 10:00 local, ~38° high): real time made buildings slate-blue
   at dusk; a noon sun left draped fills flat; a 25° sun darkened hexes enough to change their colour
-  class. OSM buildings `#f1eee8`, hidden on night lights. Camera: zoom ↔ distance = metres per 512-px
+  class. OSM buildings `#f1eee8`, hidden on night lights and satellite (user, 4 Dec 2026: one-colour boxes
+  covered the real roofs in the photos like grey crates). Camera: zoom ↔ distance = metres per 512-px
   pixel × view height × 0.866; 3D starts at max(zoom, 10), pitch −40° (−65° below z 8); zoom-out limit
   900 km (never the whole globe), min 80 m. App moves while in 3D (search, zone list, province focus,
   fly buttons): `map.flyTo / easeTo / fitBounds` are wrapped to `animate: false` in 3D, and the map's
