@@ -75,6 +75,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | DEM download (once) | `python scripts/download_dem.py` | `data/raw/dem/*.tif` (118 tiles) |
 | Terrain | `python scripts/build_terrain.py` (~1.5 min) | `terrain_r{res}.parquet` → re-run build_features |
 | Forward validation | `download_ookla.py --year 2026 --quarter 1..3` → `combine_ookla.py --year 2026` → `python scripts/validate_forward.py` | `validation_forward_2026*.csv` (read by the web panel) |
+| Report figures (ROC / PR of the forward test; stops if the areas differ from the saved validation) | `python scripts/report_figures.py` (~5 s) | `docs/img/report/{roc,pr}_forward_2026.png` |
 | Earlier years (once, for `prior_*` features, before build_features) | `download_ookla.py --year 2024 --quarter 1..4`, `--year 2023 --quarter 2..4` → `combine_ookla.py --year 2024` / `2023` | `ookla_fixed_{2023,2024}_r8.parquet` |
 | Signal ablation (optional) | `python scripts/compare_signals.py` (~5 min) | `signal_ablation.csv` |
 | Province check vs BTK / TÜİK | `python scripts/validate_provinces.py` (TÜİK part only if `data/reference/tuik_province_2025.csv` exists) | `validation_provinces.csv`, `validation_provinces_corr.csv` |
