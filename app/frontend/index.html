@@ -30,7 +30,10 @@
     #map { position: absolute; inset: 0; }
     /* 3D view (CesiumJS) lies over the map in the same place; panel, bar and cards stay above it */
     #globe3d { position: absolute; inset: 0; z-index: 1; background: #000; }
-    #globe3d .cesium-viewer-bottom { left: calc(var(--side) + 2 * var(--gap)); }
+    /* Cesium's logo and credits must stay readable next to the panel; !important because Cesium writes
+       left: 5px into the element's style on every resize */
+    #globe3d .cesium-viewer-bottom { left: calc(var(--side) + 2 * var(--gap)) !important; }
+    body.collapsed #globe3d .cesium-viewer-bottom { left: var(--gap) !important; }
     body.globe-on .maplibregl-ctrl-bottom-right, body.globe-on .maplibregl-ctrl-bottom-left { display: none; }
 
     /* ---------- floating panel (HUD) over a full-screen map (user feedback, Dec 2026: the old
@@ -246,6 +249,7 @@
     #mapkey b { color: var(--ink); }
     #mapkey p { margin: 4px 0 0; }
     body.collapsed #mapkey { left: var(--gap); }
+    body.globe-on #mapkey { bottom: calc(var(--credit-h, 28px) + 6px); }   /* above the 3D credits, which can wrap */
     /* inspector card: what was clicked (hex, zone, province / district, summary cell), on the right
        like Burak's "zone banner"; its foot holds the two actions (stats PDF, Street View) */
     #insp { position: absolute; top: var(--gap); right: var(--gap); width: var(--insp); max-height: calc(100% - 2 * var(--gap) - 96px);
@@ -297,6 +301,7 @@
     @media (max-width: 720px) {
       :root { --side: 100%; --gap: 0px; }
       #map, #globe3d { inset: 0 0 52% 0; }
+      #globe3d .cesium-viewer-bottom { left: 5px !important; }
       #side { top: auto; bottom: 0; height: 52%; max-height: 52%; width: 100%; border-radius: 14px 14px 0 0; }
       body.collapsed #map, body.collapsed #globe3d { inset: 0; }
       #status { left: 50%; bottom: 54%; }
@@ -1400,7 +1405,9 @@ map.on("style.load", () => {
     paint: { "raster-fade-duration": 0, "raster-opacity": state.hexOpacity } }, state.labelLayerId);
   setRelief();
   setBackground();
-  if (state.view3d) set3d(true);
+  // The hexes can arrive before this style: they were then drawn without a place in the layer order
+  // (above the place names), and a saved coverage filter had no dots layer to show. Draw again.
+  if (state.view3d) set3d(true); else redraw();
 });
 
 // ---------- 3D view (CesiumJS) ---------------------------------------------------------------
@@ -1470,6 +1477,8 @@ function ensureGlobe() {
     v.scene.globe.tileLoadProgressEvent.addEventListener(n => {
       if (n === 0 && G.labels) { clearTimeout(G.labelTimer); G.labelTimer = setTimeout(updateLabels, 250); }
     });
+    // the credits wrap in narrower windows: the map key stands on top of them (--credit-h in the CSS)
+    new ResizeObserver(() => document.body.style.setProperty("--credit-h", `${v.bottomContainer.offsetHeight}px`)).observe(v.bottomContainer);
     G.viewer = v;
     return v;
   })();
