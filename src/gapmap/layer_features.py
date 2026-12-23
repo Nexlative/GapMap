@@ -1,4 +1,4 @@
-"""Candidate model features from the extra data layers (CLAUDE.md, "Burak's repo").
+"""Candidate model features from the extra data layers (none adopted, see README "Key findings").
 
 Every function adds columns to a hex table (needs h3, lat, lon, population; area_km2 optional)
 from the interim layer files, so the same columns can be tested by scripts/backtest_features.py

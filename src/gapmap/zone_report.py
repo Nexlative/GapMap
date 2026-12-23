@@ -18,7 +18,7 @@ from .around import zone_around
 from .reasons import LABELS
 from .webdata import CATEGORIES, CONTEXT, MapData
 
-# same colours as the web map (validated palette, see CLAUDE.md)
+# same colours as the web map (palette checked for colour-vision deficiency)
 COLOURS = {"served": "#c8c8c4", "underserved": "#e0362c", "high": "#611ba7", "medium": "#955be3", "low": "#c09aff",
            "sparse": "#9b9b97"}
 # sparse hexes are drawn as an outline, not a fill: any pale fill was within ΔE 5 of the served grey

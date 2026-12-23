@@ -51,7 +51,7 @@ def use_msys2_pango() -> str | None:
     if os.name != "nt" or os.environ.get("WEASYPRINT_DLL_DIRECTORIES"):
         return os.environ.get("WEASYPRINT_DLL_DIRECTORIES")
     for d in PANGO_DIRS:
-        if (Path(d) / "libpango-1.0-0.dll").exists():
+        if os.path.exists(os.path.join(d, "libpango-1.0-0.dll")):
             os.environ["WEASYPRINT_DLL_DIRECTORIES"] = d
             return d
     return None

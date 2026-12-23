@@ -3,7 +3,8 @@
 Usage:  python scripts/build_osm_infra.py [--res 8] [--pbf ...] [--reread]
 Needs:  data/raw/osm/turkey-latest.osm.pbf
 Writes: data/interim/osm_infra_{points,power_line,railway,motorway}.parquet (cache of the OSM pass)
-        data/interim/osm_infra_r{res}.parquet – not model features yet (feature-test step, CLAUDE.md)
+        data/interim/osm_infra_r{res}.parquet (map layer)
+Tested as model features in Dec 2026, not adopted (README "Key findings").
 """
 import time
 

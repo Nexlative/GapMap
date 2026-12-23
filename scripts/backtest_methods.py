@@ -30,7 +30,6 @@ from sklearn.model_selection import GroupKFold
 from gapmap.backtest import calibration_from, fit_lgbm_params, make_split, metrics, paired_bootstrap
 from gapmap.config import load_config, resolution_args
 from gapmap.forward import apply_calibration
-from gapmap.forward import year_files
 from gapmap.methods import (RECENCY_WEIGHTS, LocalMaternKriging, inverse_propensity_weights, precision_weights,
                             recency_panel, sampling_kappa, simplex_weights)
 from gapmap.model import spatial_groups, training_label

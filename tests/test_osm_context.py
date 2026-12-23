@@ -1,7 +1,6 @@
 import h3
 import numpy as np
 import pandas as pd
-import pytest
 
 from gapmap.osm_context import POI_CATS, context_features, poi_category
 

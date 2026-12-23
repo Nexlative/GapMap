@@ -4,7 +4,8 @@ Usage:  python scripts/build_viirs.py [--res 8] [--file data/raw/viirs/VNL_...av
 Needs:  the global annual file, downloaded by hand from https://eogdata.mines.edu/products/vnl/
         (free account; see data/README.md) into data/raw/viirs/. The newest file is used by default.
 Writes: data/interim/viirs_tur.tif (Turkey window, once) and data/interim/viirs_r{res}.parquet
-        (h3, viirs_mean, viirs_max, viirs_log, viirs_px). Not a model feature yet (CLAUDE.md).
+        (h3, viirs_mean, viirs_max, viirs_log, viirs_px).
+Tested as a model feature in Dec 2026, not adopted (README "Key findings"). The raster is the app's night-lights background.
 """
 import time
 from pathlib import Path

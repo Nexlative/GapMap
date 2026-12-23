@@ -1,7 +1,7 @@
 # Data
 
-Nothing in `data/` is committed to Git (see `.gitignore`): the files are large and have their own
-licences. Every team member downloads them with the steps below.
+Only the small official tables in `reference/` are committed (see `reference/README.md`). Everything
+else in `data/` stays out of Git (see `.gitignore`): the files are large and have their own licences. Every team member downloads them with the steps below.
 
 | Folder | Contents |
 |---|---|
@@ -46,11 +46,11 @@ then run `python scripts/build_population.py`. Licence CC BY 4.0.
 ## 5. OpenStreetMap
 <https://download.geofabrik.de/europe/turkey-latest.osm.pbf> → save to `raw/osm/`.
 
-## 6. Copernicus DEM GLO-30
-AWS open data, no account needed: `aws s3 ls --no-sign-request s3://copernicus-dem-30m/`
-Tiles covering lat 35–43 N, lon 25–45 E. Save to `raw/dem/`.
+## 6. Copernicus DEM GLO-90 – `scripts/download_dem.py`
+AWS open data, no account needed. The script downloads the 118 tiles that cover Turkey (~460 MB)
+to `raw/dem/`. Used for the terrain facts in the app and the coverage scenario, not by the model.
 
-## 7. Extra layers (not model features until tested, see CLAUDE.md)
+## 7. Extra layers (tested as model features, not adopted; some are map layers in the app)
 - Overture Maps buildings: read remotely from `s3://overturemaps-us-west-2/release/<release>/theme=buildings/`
   by `scripts/build_buildings.py` (DuckDB; release in `config.yaml` → `layers.overture_release`).
   CDLA-Permissive-2.0, OSM-derived parts ODbL.

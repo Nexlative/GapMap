@@ -686,8 +686,8 @@ function refreshLegend() {
 function renderQuickbar() {
   const q = document.getElementById("quickbar");
   if (!q) return;
-  const label = state.sim && !state.view3d ? "Coverage scenario" : state.view3d ? "H3 res 8 · ~0.74 km² hexes · 3D"
-    : state.res === 8 ? "H3 res 8 · ~0.74 km² hexes" : rasterHexes() ? "Res-8 hexes as dots" : `H3 res ${state.res ?? 5} summary cells`;
+  const label = state.sim && !state.view3d ? "Coverage scenario" : state.view3d ? "H3 res 8 · ~0.8 km² hexes · 3D"
+    : state.res === 8 ? "H3 res 8 · ~0.8 km² hexes" : rasterHexes() ? "Res-8 hexes as dots" : `H3 res ${state.res ?? 5} summary cells`;
   q.innerHTML = `<span class="res"><i></i>${label}</span><span class="sep"></span>
     <span class="seg" role="radiogroup" aria-label="Background">${Object.entries(BACKGROUNDS).map(([k, txt]) =>
       `<button data-bg="${k}" class="${state.background === k ? "on" : ""}" role="radio" aria-checked="${state.background === k}"
@@ -839,7 +839,7 @@ const insp = document.getElementById("insp");
 // clear at first sight). ONE set of definitions, used by the "i" popovers next to the terms and by the
 // introduction's term list.
 const GLOSSARY = {
-  hexagon:     ["Hexagon", "The map's unit: Türkiye is split into about 979,000 hexagons of 0.74 km² each (H3 resolution 8)."],
+  hexagon:     ["Hexagon", "The map's unit: Türkiye is split into about 979,000 hexagons of about 0.8 km² each (H3 resolution 8)."],
   measured:    ["Measured", "A hexagon with at least 5 fixed-broadband speed tests in 2025 (Ookla open data). Its speed is the test-weighted mean download."],
   unmeasured:  ["Not enough tests", "An inhabited hexagon with fewer than 5 speed tests in 2025. Its speed is unknown, so the model gives it a gap score instead."],
   served:      ["Served", "Measured, with a mean download speed of at least 10 Mb/s."],
@@ -889,7 +889,7 @@ function introHtml() {
   const measured = c ? c.served.hexes + c.underserved.hexes : null;
   const key = (k, text) => `<div class="key">${catSwatch(k)}<span><b>${esc(CAT[k].label)}</b> – ${text}</span></div>`;
   return `<h3>What the map shows</h3>
-    <p style="margin:0">Türkiye is split into small hexagons of 0.74 km²${inhabited ? ` (${num(inhabited)} of them have people)` : ""}.
+    <p style="margin:0">Türkiye is split into small hexagons of about 0.8 km²${inhabited ? ` (${num(inhabited)} of them have people)` : ""}.
       ${measured ? `${num(measured)} hexagons` : "Some hexagons"} have enough fixed-broadband speed tests (Ookla 2025) to be <b>measured</b>.
       For the rest, a model estimates how likely a slow connection is – the <b>gap score</b> – from population, roads,
       distance to cities, mobile cells, nearby measurements and earlier tests.</p>
@@ -2152,7 +2152,11 @@ async function loadPoints() {
 
 async function loadMeta() {
   try {
-    const [s, z] = await Promise.all([fetch(`${API}/api/summary`).then(r => r.json()),
+    const [s, z] = await Promise.all([fetch(`${API}/api/summary`).then(async r => {
+                                        const j = await r.json();
+                                        if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);   // e.g. no predictions yet
+                                        return j;
+                                      }),
                                       fetch(`${API}/api/sites`).then(r => r.ok ? r.json() : null)]);
     state.summary = s; state.zones = z;
     if (s.rf_profiles) state.simProfiles = s.rf_profiles;

@@ -14,7 +14,7 @@ rasterio>=1.3          # WorldPop / Copernicus DEM rasters
 osmium>=3.7            # OpenStreetMap .pbf parsing (pyosmium)
 
 # Machine learning + explainability
-scikit-learn>=1.4
+scikit-learn>=1.4,<1.14  # 1.14 removes LogisticRegression(C=...), used in classify.fit_platt
 lightgbm>=4.3
 shap>=0.45
 
