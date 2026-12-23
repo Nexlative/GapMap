@@ -357,6 +357,7 @@ python scripts/build_features.py                       # re-run: adds the OSM (a
 python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
 # forward test: 2026 quarters (download_ookla.py --year 2026 --quarter 1..3, combine_ookla.py --year 2026)
 python scripts/validate_forward.py                     # -> validation_forward_2026*.csv (shown in the map panel)
+python scripts/report_figures.py                       # ROC / PR curves of the forward test -> docs/img/report/*.png
 python scripts/validate_provinces.py                   # province check vs BTK (+ TÜİK if data/reference/tuik_province_2025.csv exists)
 python scripts/build_districts.py                      # district of every hex (geoBoundaries ADM2) -> districts_r8.parquet
 python scripts/validate_districts.py                   # district check: WorldPop vs TÜİK, data / model vs SEGE-2022
