@@ -144,7 +144,8 @@ def _parse_bbox(bbox: str | None):
 
 @app.get("/")
 def index():
-    return FileResponse(FRONTEND / "index.html")
+    # no-cache = ask the server every time: without it browsers kept the old page for days after an update
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/earth")

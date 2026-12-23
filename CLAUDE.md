@@ -624,6 +624,15 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
     Browser (headless Edge with GPU): hexes visible after 1.4 s with an empty cache, 0.5 s cached;
     with `--disable-gpu` (software WebGL) 3.1 s – do not judge load speed from that mode.
     Remaining first-load cost is the CDN scripts / CARTO style (~0.3–0.5 s each).
+  - **Load-order, credit and cache fixes (23 Dec 2026, branch `fix/label-order-cesium-credit`):**
+    (1) when the hex data arrived before the CARTO style, the hexes were drawn above the place names, and
+    a saved coverage filter showed no hexes at all, until the next redraw → `style.load` now ends with
+    `redraw()`. Test it by holding `positron-gl-style/style.json` back (DevTools `Fetch.enable`).
+    (2) Cesium writes `left: 5px` inline on every resize, so its logo / credits sat under the panel →
+    `!important` in the CSS; the map key stands on top of the credits (`--credit-h`, ResizeObserver).
+    (3) `/` is sent with `Cache-Control: no-cache`: without it browsers showed the old page after an
+    update. A browser that still holds an older copy needs one Ctrl+F5; headless scripts that reuse a
+    profile should call `Network.clearBrowserCache`.
   - **"Look around" at the clicked point (user feedback 2 Dec 2026, branch
     `feature/streetview-click-point`):** Street View / Mapillary / satellite / OSM links use the
     point that opened the hex (`selectHex(h3, fly, emptyClears, [lon, lat], how)` → `state.lookAt`:
