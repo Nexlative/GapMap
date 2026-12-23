@@ -7,7 +7,7 @@ Writes: data/processed/labelling_{year}.csv          (precision / recall per rul
         data/processed/labelling_{year}_matched.csv  (each speed rule vs the gap score at the same volume)
         data/processed/labelling_{year}_country.csv  (hexes / people each rule would flag nationwide)
 
-Question (CLAUDE.md, "Burak's repo"): Burak's version labels an unmeasured hex "underserved" when
+Question: the team's second prototype (Burak Evren) labels an unmeasured hex "underserved" when
 its PREDICTED download speed is < 10 Mb/s (labels.assign_serving_status). Ours gives unmeasured
 hexes a gap score and relative bands (high = top 10%, medium = next 20%) instead of a label.
 Test set = the same as validate_forward.py: inhabited hexes with < min_tests tests in the training

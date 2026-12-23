@@ -3,7 +3,7 @@
 Usage:  python scripts/build_buildings.py [--res 8]       (network; reads Overture on S3 with DuckDB)
 Writes: data/interim/buildings_r{res}.parquet  (h3, n_buildings, building_m2, n_buildings_osm)
 Prints a mapping-bias check: buildings per 1,000 people by province, all vs OSM-only.
-Not a model feature yet – candidates are tested in the feature-test step (CLAUDE.md).
+Tested as a model feature in Dec 2026, not adopted (README "Key findings").
 """
 import time
 

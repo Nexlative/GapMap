@@ -5,8 +5,8 @@ Needs:  data/raw/mls/MLS-full-cell-export-final.csv.gz (data/README.md), data/in
 Writes: data/interim/mls_tur.parquet (cache of the MLS scan), cells_registry.parquet (one row per cell),
         lte_sites.parquet (LTE cells grouped by eNodeB, with position spread),
         cell_groups.parquet (GSM / UMTS / NR cells grouped per operator in ~400 m squares; map layer)
-The model's cell features still come from opencellid_tur.parquet; registry-based candidates are
-tested in the feature-test step (CLAUDE.md).
+The model's cell features still come from opencellid_tur.parquet; registry-based candidates
+were tested in Dec 2026 and not adopted (README "Key findings").
 """
 import time
 

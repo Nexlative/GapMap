@@ -6,14 +6,14 @@ Writes: data/processed/feature_ablation{sfx}.csv, feature_ablation_ci{sfx}.csv
 
 Baseline = the features in config.yaml (minus any candidate below); every variant = baseline +
 one candidate set, evaluated on the SAME spatial folds, so differences are paired per fold.
-History: OSM roads + share_special were tested here and adopted (Dec 2026, see CLAUDE.md);
+History: OSM roads + share_special were tested here and adopted (Dec 2026, see README "Key findings");
 buildings_k1 and dist_telecom_km were rejected. Reported per variant:
   regression R² (log speed), all and lowest-density 25%;
   classifier (< 10 Mb/s) ROC-AUC and PR-AUC, all and lowest-density 25%;
   folds_better = in how many of the 5 folds the regression R² beat the baseline;
   95% CI of the difference to the baseline (R², ROC-AUC) from a paired BLOCK bootstrap: the
   res-4 CV blocks are resampled, so nearby hexes stay together (rows are spatially correlated).
-Spatial-CV numbers of the current model are inflated by the prior features (CLAUDE.md) – decide
+Spatial-CV numbers of the current model are inflated by the prior features (see README) – decide
 with scripts/backtest_features.py, use this as a second opinion.
 """
 import lightgbm as lgb

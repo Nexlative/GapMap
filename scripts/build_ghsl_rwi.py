@@ -4,7 +4,7 @@ Usage:  python scripts/build_ghsl_rwi.py [--res 8]      (after scripts/download_
 Writes: data/interim/ghsl_r{res}.parquet  h3, ghsl_height_m (mean over built pixels, 2018),
             ghsl_height_max_m, ghsl_volume_m3 (sum, 2020), ghsl_built_px (pixels with height > 0)
         data/interim/rwi_r{res}.parquet   h3, rwi, rwi_error, rwi_dist_km
-Not model features yet – candidates are tested in the feature-test step (CLAUDE.md).
+Tested as model features in Dec 2026, not adopted (README "Key findings").
 """
 import time
 

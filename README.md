@@ -46,7 +46,7 @@ A short **introduction** opens on the first visit: what the map shows (with live
 (*served*). Purple = hexagons with fewer than 5 tests, by **gap band**: dark = top 10% of the gap
 score (*high gap*), mid = next 20%, light = the other 70%. Grey outlines = *sparse* hexagons
 (≤ 15 people, not ranked). Black numbered outlines = the 50 expansion zones. The map adapts to
-the zoom: country summary cells (res 5) → res 6 → res 7 → single res-8 hexagons (~0.74 km²)
+the zoom: country summary cells (res 5) → res 6 → res 7 → single res-8 hexagons (~0.8 km²)
 from zoom 9.
 
 ### Find the gaps
@@ -152,6 +152,8 @@ they are exactly the kind of place the model has to predict, and none of them wa
 | Fewer people | 0.62 | 0.14 |
 | Random | 0.50 | 0.10 |
 
+<img src="docs/img/report/roc_forward_2026.png" width="49%" alt="ROC curve of the 2026 forward test"> <img src="docs/img/report/pr_forward_2026.png" width="49%" alt="Precision-recall curve of the 2026 forward test">
+
 | 2025 gap band | Hexagons in the 2026 test | Really below 10 Mb/s in 2026 |
 |---|---|---|
 | High (top 10%) | 375 | **37.1%** |
@@ -243,7 +245,12 @@ industrial / airport / military land improved both. Rejected: OSM building count
 varies about 55× per person between provinces, so the feature measures mapping effort, not
 housing), OSM telecom exchanges (only 57 mapped), and terrain slope / ruggedness from the
 Copernicus DEM (a small spatial-CV gain, but slightly worse in the forward test; flat plains
-and steep land are both slower than gently sloped towns).
+and steep land are both slower than gently sloped towns). Further data layers – Overture building
+footprints, GHSL built-up height / volume, VIIRS night lights, the Meta wealth index, the MLS cell
+registry, OSM power lines / railways / motorways and public institutions – were tested the same way
+(`scripts/backtest_features.py`) and not adopted: the best set (buildings + GHSL + night lights) gained
+R² +0.016 [0.007, 0.025] on the 2024 → 2025 backtest but only +0.005 [−0.002, 0.013] on 2026, with
+ROC-AUC −0.006 [−0.012, 0.001].
 
 The classifier's yes/no flags have low precision. Unmeasured
 hexagons therefore get a **gap score and a relative gap band** (high = top 10%, medium = next
@@ -281,8 +288,8 @@ flowchart LR
 |---|---|---|
 | 1. Grid | Turkey → H3 hexagons (res 8 = 979,081 cells for prediction, res 6 = 19,992 cells for siting; geoBoundaries outline) | `src/gapmap/grid.py` |
 | 2. Speed data | Ookla tiles → test-weighted mean speed per hex | `src/gapmap/ookla.py` |
-| 3. Labels | `underserved` (< 10 Mb/s), `served`, or `unmeasured` (too few tests) | `src/gapmap/labels.py` |
-| 4. Features | Distance to nearest site (any / 4G / 5G / per operator), sites within 5 km, population, roads, special land use, own sparse tests and earlier-year speed | `src/gapmap/features.py`, `src/gapmap/signals.py` |
+| 3. Labels | `underserved` (< 10 Mb/s), `served`, `unmeasured` (too few tests), `sparse` or `uninhabited` | `scripts/train_classifier.py`, `src/gapmap/classify.py` |
+| 4. Features | Distance to nearest cell (any / 4G / per operator), cells within 5 km, population, distance to towns / cities, BTK province rates, roads, special land use, own sparse tests, earlier-year speed and neighbours' speed | `src/gapmap/features.py`, `src/gapmap/signals.py` |
 | 5. Model | LightGBM "below 10 Mb/s" classifier (gap score) + LightGBM / XGBoost / CatBoost speed stack, validated with **spatial block cross-validation** and a forward test | `src/gapmap/model.py`, `src/gapmap/methods.py` |
 | 6. Explain | Interventional TreeSHAP against a sample of unmeasured hexagons → top-3 reasons and what lowers the score, in plain language | `src/gapmap/reasons.py` |
 | 7. Siting | Greedy maximal-coverage algorithm (≥ 63% of optimum guaranteed) | `src/gapmap/siting.py` |
@@ -294,12 +301,12 @@ flowchart LR
 │   ├── backend/main.py        # FastAPI: map data, search, tiles, Street View, coverage scenario, reports (see "API")
 │   └── frontend/index.html    # one page, no build step: MapLibre + deck.gl map, panel, cards, 3D
 ├── configs/config.yaml        # all parameters (resolutions, 10 Mb/s threshold, model, budget)
-├── data/                      # NOT committed – see data/README.md
+├── data/                      # not committed except data/reference/ – see data/README.md
 │   ├── raw/  interim/  processed/  external/
 ├── docs/
 │   ├── deliverables/          # proposal, presentation, literature/data/technology review
 │   └── img/                   # README figures (img/app = app screenshots)
-├── notebooks/                 # exploration and training notebooks
+├── notebooks/                 # exploration only (the pipeline is in scripts/)
 ├── reports/templates/         # HTML / CSS of the zone, area and hexagon reports
 ├── scripts/                   # pipeline steps: download, build, train, explain, validate, select sites
 ├── src/gapmap/                # the Python package
@@ -315,17 +322,18 @@ pip install -r requirements.txt
 pip install -e .                                       # makes `import gapmap` work
 pytest                                                 # all tests should pass
 
-# 1) put the Turkey outline at data/external/turkey_adm0.geojson (see data/README.md)
+# 1) outlines: put the geoBoundaries files in data/external/ (turkey_adm0 / adm1 / adm2.geojson, see data/README.md)
 python scripts/build_grid.py                           # -> data/interim/grid_r8.parquet, grid_r6.parquet
+python scripts/build_districts.py                      # district of every hex -> districts_r8.parquet
 
 # 2) speed data (reads the global file remotely, keeps Turkey only) – one run per quarter, then combine
-python scripts/download_ookla.py --type fixed --year 2025 --quarter 4   # repeat for quarters 1-3
-python scripts/combine_ookla.py --type fixed --year 2025                # -> ookla_fixed_2025_r8.parquet
-# earlier years for the own / earlier-test features (prior_*) – needed before build_features.py
-python scripts/download_ookla.py --type fixed --year 2024 --quarter 1   # repeat for quarters 2-4
+python scripts/download_ookla.py --type fixed --year 2025 --quarter 1   # repeat for quarters 2-4
+python scripts/download_ookla.py --type fixed --year 2024 --quarter 1   # repeat for quarters 2-4 (earlier-test features)
 python scripts/download_ookla.py --type fixed --year 2023 --quarter 2   # repeat for 3-4 (2023 Q1 lacks tile_x)
+python scripts/combine_ookla.py --type fixed --year 2025                # -> ookla_fixed_2025_r8.parquet
 python scripts/combine_ookla.py --type fixed --year 2024
 python scripts/combine_ookla.py --type fixed --year 2023
+# optional: mobile tests (--type mobile --year 2025, quarters 1-4) for the "no test at all" statistics
 # only to re-aggregate already downloaded tiles at another resolution (no download):
 # python scripts/regrid_ookla.py --res 7 [--year 2025]
 
@@ -336,35 +344,40 @@ python scripts/download_opencellid.py
 # 4) population (put the WorldPop GeoTIFF in data/raw/worldpop/, see data/README.md)
 python scripts/build_population.py                     # -> population_r8.parquet
 
-# 5) model table: one row per hex with features + fixed/mobile speed targets
-python scripts/build_features.py                       # -> data/processed/features_r8.parquet
+# 5) OpenStreetMap (put the Geofabrik extract in data/raw/osm/, see data/README.md)
+python scripts/build_landuse.py                        # industrial / airport / military areas -> landuse_r8.parquet
+python scripts/build_osm_features.py                   # roads (model features) -> osm_features_r8.parquet
+python scripts/build_osm_context.py                    # places, schools, health, rivers ... -> osm_context_*.parquet
+                                                       #   (search, "what is around", place names in 3D)
 
-# 6) models, reasons and expansion zones
-python scripts/train_model.py                          # regression -> predictions.parquet, cv_report.csv
+# 6) optional layers – the app works without them, the model does not use them
+python scripts/download_dem.py                         # Copernicus DEM GLO-90 (~460 MB): needed for the coverage scenario
+python scripts/build_terrain.py                        #   elevation / slope in the hexagon card
+python scripts/build_towers.py                         # base-station layer: MLS + OpenCelliD registry (see data/README.md)
+python scripts/build_osm_infra.py                      # communication towers / telephone exchanges layer
+python scripts/build_viirs.py                          # night-lights background (EOG file by hand, see data/README.md)
+python scripts/build_buildings.py                      # only for the feature tests: Overture buildings (~8 min, network)
+python scripts/download_ghsl_rwi.py                    # only for the feature tests: GHSL + Meta RWI
+python scripts/build_ghsl_rwi.py
+
+# 7) model table, models, reasons and expansion zones (in this order)
+python scripts/build_features.py                       # -> data/processed/features_r8.parquet
+python scripts/train_model.py                          # speed regression -> predictions.parquet, cv_report.csv
 python scripts/train_classifier.py                     # gap score + gap band -> predictions.parquet
 python scripts/explain_zones.py                        # SHAP reasons -> reasons.parquet, models/reasons_background.json (~5-7 min)
-python scripts/build_landuse.py                        # OSM industrial/airport/military areas -> landuse_r8.parquet
-python scripts/build_osm_features.py                   # OSM roads -> osm_features_r8.parquet
-python scripts/download_dem.py                         # optional: Copernicus DEM GLO-90 (~460 MB), terrain is
-python scripts/build_terrain.py                        #   built but not used by the model (see Key findings)
-python scripts/build_buildings.py                      # optional (~8 min, network): Overture buildings -> buildings_r8.parquet
-python scripts/download_ghsl_rwi.py                    # optional: GHSL height / volume tiles + Meta RWI CSV
-python scripts/build_ghsl_rwi.py                       #   -> ghsl_r8.parquet, rwi_r8.parquet (not model features yet)
-python scripts/build_viirs.py                          # optional: VIIRS night lights (EOG file by hand, see data/README.md)
-python scripts/build_towers.py                         # optional: MLS + OpenCelliD cell registry, LTE eNodeB sites
-python scripts/build_osm_infra.py                      # optional: OSM power / rail / motorway / telecom / public -> osm_infra_r8.parquet
-python scripts/build_features.py                       # re-run: adds the OSM (and terrain) columns
 python scripts/select_sites.py                         # 50 expansion zones -> sites.parquet, sites.csv
-# forward test: 2026 quarters (download_ookla.py --year 2026 --quarter 1..3, combine_ookla.py --year 2026)
+
+# 8) validation
+# forward test: download_ookla.py --year 2026 --quarter 1..3, then combine_ookla.py --year 2026
 python scripts/validate_forward.py                     # -> validation_forward_2026*.csv (shown in the map panel)
 python scripts/report_figures.py                       # ROC / PR curves of the forward test -> docs/img/report/*.png
-python scripts/validate_provinces.py                   # province check vs BTK (+ TÜİK if data/reference/tuik_province_2025.csv exists)
-python scripts/build_districts.py                      # district of every hex (geoBoundaries ADM2) -> districts_r8.parquet
+python scripts/validate_provinces.py                   # province check vs BTK and TÜİK
 python scripts/validate_districts.py                   # district check: WorldPop vs TÜİK, data / model vs SEGE-2022
-python scripts/compare_signals.py                      # optional (~5 min): own / neighbour / earlier-test ablation -> signal_ablation.csv
+# feature and method experiments (optional): backtest_features.py, backtest_methods.py, backtest_intervals.py,
+# compare_features.py, compare_labelling.py, compare_signals.py
 
-# 7) run the app
-uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8000
+# 9) run the app
+uvicorn app.backend.main:app                           # open http://127.0.0.1:8000
 ```
 > Reports open at `http://127.0.0.1:8000/report/zone/1` (also `/report/hex/<h3>`,
 > `/report/province/<name>`, `/report/district/<key>`); the **Stats PDF** button in a card downloads
@@ -388,15 +401,15 @@ uvicorn app.backend.main:app --reload                  # open http://127.0.0.1:8
 | [OpenCelliD](https://opencellid.org) | Cell sites, MCC 286 (Turkcell 01, Vodafone 02, Türk Telekom 03) | CC BY-SA 4.0 |
 | [WorldPop](https://www.worldpop.org) | Population per 100 m cell | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org) via [Geofabrik](https://download.geofabrik.de/europe/turkey.html) | Roads, settlements, schools | ODbL |
-| [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) | Elevation, slope | Copernicus licence |
+| [Copernicus DEM GLO-90](https://registry.opendata.aws/copernicus-dem/) | Terrain facts, coverage scenario (tested as features, not used) | Copernicus licence |
 | [geoBoundaries](https://www.geoboundaries.org) | Country / province / district outlines | see dataset page (ADM2: ODbL) |
 | [SEGE-2022](https://www.geka.gov.tr/uploads/news_v/sege-2022.pdf) (Sanayi ve Teknoloji Bakanlığı) | District development index – validation only | public report |
-| [Mozilla Location Service](https://archive.org/details/MLS_Full_Cell_Export_Final) final cell export (2014–2024) | Cell registry (layer, under test) | CC0 |
-| [Overture Maps](https://overturemaps.org) buildings | Building count and footprint per hex (layer, under test) | CDLA-Permissive-2.0 (OSM parts ODbL) |
-| [GHSL R2023A](https://human-settlement.emergency.copernicus.eu/) | Built-up height and volume (layer, under test) | CC BY 4.0 |
-| [VIIRS night lights, EOG VNL V2](https://eogdata.mines.edu/products/vnl/) | Night-time radiance (layer, under test) | CC BY 4.0 |
-| [Meta Relative Wealth Index](https://data.humdata.org/dataset/76f2a2ea-ba50-40f5-b79c-db95d668b843) | Relative wealth (layer, under test) | CC BY-NC 4.0 |
-| [BTK](https://www.btk.gov.tr) and [TÜİK](https://data.tuik.gov.tr) | Validation only (province / region statistics) | public statistics |
+| [Mozilla Location Service](https://archive.org/details/MLS_Full_Cell_Export_Final) final cell export (2014–2024) | Base-station layer in the app | CC0 |
+| [Overture Maps](https://overturemaps.org) buildings | Building count and footprint per hex (tested as features, not used) | CDLA-Permissive-2.0 (OSM parts ODbL) |
+| [GHSL R2023A](https://human-settlement.emergency.copernicus.eu/) | Built-up height and volume (tested as features, not used) | CC BY 4.0 |
+| [VIIRS night lights, EOG VNL V2](https://eogdata.mines.edu/products/vnl/) | Night-lights background in the app (tested as a feature, not used) | CC BY 4.0 |
+| [Meta Relative Wealth Index](https://data.humdata.org/dataset/76f2a2ea-ba50-40f5-b79c-db95d668b843) | Relative wealth (tested as a feature, not used) | CC BY-NC 4.0 |
+| [BTK](https://www.btk.gov.tr) and [TÜİK](https://data.tuik.gov.tr) | BTK province rates (3 model features) and validation; TÜİK population for validation only | public statistics |
 
 Map services used by the web app (loaded by the browser, nothing stored): CARTO Positron basemap,
 AWS Terrain Tiles (relief, physical colours, 3D), Esri World Imagery (with a key) or EOxCloudless

@@ -2,7 +2,7 @@
 
 Overture's buildings theme conflates OpenStreetMap with machine-learned footprints (in Turkey:
 Microsoft ML Buildings; OSM wins where both exist). We keep the OSM / ML split because OSM
-building mapping is very uneven across provinces (CLAUDE.md: 55× per person), so a feature built
+building mapping is very uneven across provinces (55× per person, see README), so a feature built
 from all footprints must be checked for the same bias.
 
 The query reads the public GeoParquet on S3 with DuckDB (httpfs, spatial, h3 community
