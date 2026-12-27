@@ -287,8 +287,8 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 - Terrain (Dec 2026, Copernicus DEM GLO-90, `download_dem.py` 118 tiles / 464 MB / < 1 min from
   AWS, `build_terrain.py`): slope + ruggedness gave a small spatial-CV gain but the forward test
   leaned negative → **user decision: not in the model** (features still built; re-test with
-  2026 Q4). Finding worth keeping: slowness is **U-shaped** in slope – flat plains (< 1°) 6.8%
-  slow, gentle slopes 3.8%, steep (> 11°) 9.7%; not a Şanlıurfa artefact. `elev_mean_m` was
+  2026 Q4). Finding worth keeping: slowness is **U-shaped** in slope – flat (< 1°) 6.2%
+  slow, 1–3° 4.4%, 3–6° 4.2%, 6–11° 6.5%, steep (> 11°) 9.7% (`notebooks/01_eda.ipynb`); not a Şanlıurfa artefact. `elev_mean_m` was
   weakest and a likely location proxy.
 
 - OSM features (Dec 2026, `build_osm_features.py`, ablation `compare_features.py` →
