@@ -32,7 +32,7 @@ decisions, numbers and working rules.
 - **Never use paths with non-ASCII characters or spaces.** LightGBM's C library cannot write to
   them on Windows (the folder used to be `sıc capstone`). Models are therefore saved with
   `Path.write_text(booster.model_to_string())`, not `save_model()`. Keep it that way.
-- `pytest` must pass before every commit (76 tests as of the hex context).
+- `pytest` must pass before every commit (170 tests as of January 2027).
 - Windows PowerShell 5.1 mangles double quotes in arguments to native programs: write
   multi-line commit messages to a file and use `git commit -F <file>`.
 - WeasyPrint (PDF reports) needs Pango on Windows: installed with MSYS2 (`C:\msys64`,
@@ -77,6 +77,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Forward validation | `download_ookla.py --year 2026 --quarter 1..3` → `combine_ookla.py --year 2026` → `python scripts/validate_forward.py` | `validation_forward_2026*.csv` (read by the web panel) |
 | Report figures (ROC / PR of the forward test; stops if the areas differ from the saved validation) | `python scripts/report_figures.py` (~5 s) | `docs/img/report/{roc,pr}_forward_2026.png` |
 | Earlier years (once, for `prior_*` features, before build_features) | `download_ookla.py --year 2024 --quarter 1..4`, `--year 2023 --quarter 2..4` → `combine_ookla.py --year 2024` / `2023` | `ookla_fixed_{2023,2024}_r8.parquet` |
+| Robustness of the 2026 test (read only, trains nothing for the app) | `python scripts/validate_robustness.py` | `robustness_2026.md` (simple rules, never-tested hexes, row vs block intervals, zones vs a simple choice and an upper bound) |
 | Signal ablation (optional) | `python scripts/compare_signals.py` (~5 min) | `signal_ablation.csv` |
 | Province check vs BTK / TÜİK | `python scripts/validate_provinces.py` (TÜİK part only if `data/reference/tuik_province_2025.csv` exists) | `validation_provinces.csv`, `validation_provinces_corr.csv` |
 | Feature ablation (optional) | `python scripts/compare_features.py` (~10 min) | `feature_ablation.csv` |
@@ -91,7 +92,7 @@ then get a `_rN` suffix so they never overwrite the main ones.
 | Method tests (IPW, EB, XGBoost / CatBoost / stack, kriging, 8-quarter panel) | `python scripts/backtest_methods.py [--only NAME ...]` (~15 min; `--only` overwrites the CSVs with fewer rows) | `backtest_methods{,_ci,_labelling}.csv` |
 | P10–P90 interval test (CQR, report only) | `python scripts/backtest_intervals.py` (~2 min) | `backtest_intervals{,_groups}.csv` |
 | Labelling rules vs bands (report only) | `python scripts/compare_labelling.py` (~1 min) | `labelling_2026{,_matched,_country}.csv` |
-| Expansion zones | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
+| Expansion zones (~10 s since Jan 2027, was minutes; same zones) | `python scripts/select_sites.py [--n 50]` | `sites.parquet`, `sites.csv` |
 | Web app | `uvicorn app.backend.main:app --reload` | http://127.0.0.1:8000 |
 
 Data inputs (not in Git; see `data/README.md`): geoBoundaries ADM0/ADM1 in `data/external/`,
@@ -237,6 +238,25 @@ paired): OSM vs before ROC +0.014 [−0.000, +0.028]; terrain vs OSM −0.008 [�
 Test set is skewed to the west coast (İzmir, Antalya, Muğla, Aydın) and to the low band.
 Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 
+- **Bootstrap over spatial blocks (Jan 2027, branch `fix/review-january`):** neighbouring hexes are alike, so
+  resampling single rows makes intervals too narrow. `model.resampler(n, groups)` resamples whole res-4
+  blocks; `validate_forward.py`, `backtest_features.py` and `backtest_methods.py` now use it. All intervals
+  quoted from Dec 2026 in this file are **row** intervals – do not compare them with new ones.
+- **Robustness of the 2026 test (2 Jan 2027, user's machine, `validate_robustness.py`, block intervals):**
+  (1) Model vs simple rules, ROC / PR / R²: GapMap 0.776 / 0.290 / 0.291; own 1–4 tests else neighbours'
+  speed 0.695 / 0.202 / 0.152; LightGBM with nb* only 0.669 / 0.195 / 0.150; neighbours' speed 0.656 /
+  0.178 / 0.130 – all differences exclude 0, so the model is not "just the neighbours".
+  (2) **Main weakness: hexes never tested** (no own, no prior; 49% of blind-spot people, 1,116 test hexes,
+  15.2% slow): ROC 0.638 [0.591, 0.682], PR 0.269 (random 0.152), neighbours' speed 0.621; with own /
+  prior tests 0.801. Nothing measured within ~4 km either (10% of people): only 14 slow test hexes, too
+  few. The own + prior model of early Dec had 0.678 in this group (not a paired comparison) – open
+  question whether nb* / sparse priors cost something there. If this is tried: choose on the 2024 → 2025
+  backtest, never on 2026.
+  (3) Row vs block intervals differ little: R² [0.268, 0.313] → [0.265, 0.318], ROC [0.758, 0.795] →
+  [0.756, 0.796], stack gain [0.002, 0.014] → [0.002, 0.013]. Submitted PDFs need no change.
+  (4) 50 zones: 70 of 409 hexes measured in 2026 slow (17.1%, 14,551 people) vs 34 of 510 (6.7%, 10,334)
+  for the 50 zones with the most unmeasured people, which cover more unmeasured people (1.93 vs 1.29 M).
+  200 zones: 14.4% vs 8.4%. Greedy ≥ 98.3% (50) / 97.9% (200) of the LP upper bound.
 - **Backtest harness (Dec 2026, branch `feature/model-backtest`):** `src/gapmap/backtest.py` +
   `scripts/backtest_features.py` (candidates in `CANDIDATES`, optional per-year `builders`). Decide on
   the backtest (train 2024 → its blind spots measured in 2025: 27,411 training rows, 5,863 test
@@ -417,6 +437,13 @@ Ookla 2026 Q1–Q3 download: < 2 min (S3); Q4 not published yet (Dec 2026).
 - deck.gl's `dist.min.js` needs `h3-js` loaded first as a global – without it hexes silently fail.
 - Data loading must not wait for the MapLibre `load` event (it waits for all basemap tiles).
 - Basemap: CARTO Positron (free, attribution, non-commercial). URL hash `#zoom/lat/lon` = shareable view.
+  **Key (Jan 2027, branch `fix/review-january`):** CARTO's raster tiles need a key since 25 Sep 2026;
+  the vector style we use still loads without one, but CARTO says the rule may reach vector tiles too
+  (docs.carto.com/faqs/carto-basemaps). Optional free `CARTO_KEY` in `.env` → `imagery.basemap_style()` →
+  `/api/basemap.js` (loaded before the map, so no extra request chain). Without streets the hexes and
+  zones still draw.
+- First view (Jan 2027): the map fits all of Türkiye beside the panel (`TURKIYE`, `firstViewPadding()`);
+  before, the panel covered İzmir at 1536 px and İstanbul + İzmir at 1366 px.
 - Visual check without a GUI: headless Edge `--screenshot --virtual-time-budget=60000`.
 - **Map layers (Dec 2026, branch `feature/map-layers`):** Overview → Layers has switches for zones,
   OpenCelliD cells (ink dots, all 20,164 in one `/api/points?layer=cells` request), OSM services
